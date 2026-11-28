@@ -37,7 +37,7 @@ jobs:
         if: env.CLICKMASSA_EMAIL != ''
       - uses: oven-sh/setup-bun@v2
         if: env.CLICKMASSA_EMAIL != ''
-      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun install --ignore-scripts
         if: env.CLICKMASSA_EMAIL != ''
       - name: Sincronizar pelo script (fora da Vercel)
         if: env.CLICKMASSA_EMAIL != ''
