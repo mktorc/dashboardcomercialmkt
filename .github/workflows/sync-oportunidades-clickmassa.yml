@@ -2,11 +2,11 @@ name: Sincronizar oportunidades (ClickMassa)
 
 on:
   schedule:
-    # A cada 30 min: o webhook do ClickMassa não avisa quando uma tarefa é criada,
+    # De hora em hora: o webhook do ClickMassa não avisa quando uma tarefa é criada,
     # então total_tasks (usado em "Oportunidades sem tarefas") só se atualiza por esta sincronização.
-    # Minutos 7 e 37 (não :00/:30, os mais disputados, que o GitHub mais pula). Se mesmo assim pular,
+    # Minuto 7 (não :00/:30, os mais disputados, que o GitHub mais pula). Se mesmo assim pular,
     # o Monitor dos dados de precificação dispara esta rotina quando ela passa de 2 h sem rodar.
-    - cron: '7,37 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
     inputs:
       from:
@@ -23,9 +23,30 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
+    env:
+      # Roda no próprio GitHub Actions (scripts/sync/clickmassa.ts), sem gastar o CPU da Vercel.
+      # Sem os secrets do ClickMassa, cai no caminho antigo (chamar a rota na Vercel).
+      CLICKMASSA_BASE_URL: ${{ secrets.CLICKMASSA_BASE_URL }}
+      CLICKMASSA_EMAIL: ${{ secrets.CLICKMASSA_EMAIL }}
+      CLICKMASSA_PASSWORD: ${{ secrets.CLICKMASSA_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
-      - name: Chamar a sincronização de oportunidades
+      - uses: actions/checkout@v4
+        if: env.CLICKMASSA_EMAIL != ''
+      - uses: oven-sh/setup-bun@v2
+        if: env.CLICKMASSA_EMAIL != ''
+      - run: bun install --frozen-lockfile --ignore-scripts
+        if: env.CLICKMASSA_EMAIL != ''
+      - name: Sincronizar pelo script (fora da Vercel)
+        if: env.CLICKMASSA_EMAIL != ''
+        env:
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: bun scripts/sync/clickmassa.ts oportunidades "$FROM" "$TO"
+      - name: Chamar a sincronização de oportunidades (fallback na Vercel)
+        if: env.CLICKMASSA_EMAIL == ''
         env:
           SYNC_CRON_TOKEN: ${{ secrets.SYNC_CRON_TOKEN }}
           FROM: ${{ inputs.from }}

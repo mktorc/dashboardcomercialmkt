@@ -2,10 +2,10 @@ name: Sincronizar contatos (ClickMassa)
 
 on:
   schedule:
-    # De hora em hora (minuto 22): percorre TODAS as páginas de contatos em blocos de 100.
+    # A cada 3 h (minuto 22): percorre TODAS as páginas de contatos.
     # A listagem do ClickMassa não vem ordenada por data, então ler só as primeiras páginas
     # deixa contatos novos sem conexão (e o funil do Google subconta os contatos).
-    - cron: '22 * * * *'
+    - cron: '22 */3 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -16,8 +16,26 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Roda no próprio GitHub Actions (scripts/sync/clickmassa.ts), sem gastar o CPU da Vercel.
+      # Sem os secrets do ClickMassa, cai no caminho antigo (chamar a rota na Vercel).
+      CLICKMASSA_BASE_URL: ${{ secrets.CLICKMASSA_BASE_URL }}
+      CLICKMASSA_EMAIL: ${{ secrets.CLICKMASSA_EMAIL }}
+      CLICKMASSA_PASSWORD: ${{ secrets.CLICKMASSA_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
     steps:
-      - name: Chamar a sincronização de contatos (todas as páginas)
+      - uses: actions/checkout@v4
+        if: env.CLICKMASSA_EMAIL != ''
+      - uses: oven-sh/setup-bun@v2
+        if: env.CLICKMASSA_EMAIL != ''
+      - run: bun install --frozen-lockfile --ignore-scripts
+        if: env.CLICKMASSA_EMAIL != ''
+      - name: Sincronizar pelo script (fora da Vercel)
+        if: env.CLICKMASSA_EMAIL != ''
+        run: bun scripts/sync/clickmassa.ts contatos
+      - name: Chamar a sincronização de contatos (todas as páginas) (fallback na Vercel)
+        if: env.CLICKMASSA_EMAIL == ''
         env:
           SYNC_CRON_TOKEN: ${{ secrets.SYNC_CRON_TOKEN }}
         run: |

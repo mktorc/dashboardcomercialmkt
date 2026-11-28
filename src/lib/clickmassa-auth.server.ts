@@ -6,7 +6,7 @@
 // antigo (CLICKMASSA_API_TOKEN / CLICKMASSA_API_KEY).
 
 export function clickMassaBase(): string {
-  return (process.env["CLICKMASSA_BASE_URL"] ?? "").replace(/\/$/, "");
+  return (process.env["CLICKMASSA_BASE_URL"] ?? "").trim().replace(/\/$/, "");
 }
 
 export function clickMassaConfigured(): boolean {
@@ -24,7 +24,8 @@ export function clickMassaConfigured(): boolean {
 export async function getClickMassaToken(): Promise<string> {
   const base = clickMassaBase();
   const email = process.env["CLICKMASSA_EMAIL"];
-  const password = process.env["CLICKMASSA_PASSWORD"];
+  // Secrets colados no GitHub costumam vir com quebra de linha no fim.
+  const password = process.env["CLICKMASSA_PASSWORD"]?.replace(/[\r\n]+$/, "");
   if (base && email && password) {
     const r = await fetch(`${base}/auth/login/`, {
       method: "POST",
