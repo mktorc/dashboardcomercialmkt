@@ -1,0 +1,30 @@
+name: Sincronizar Base de Conhecimento (Drive)
+
+# Antes rodava pelo Vercel Cron (/api/kb/sync). Agora roda aqui (scripts/sync/rota.ts), sem gastar o
+# CPU da Vercel. Sem mudança no Drive, só lista as pastas (sem custo de IA).
+on:
+  schedule:
+    # 06h de Brasília (09 UTC), minuto 7.
+    - cron: '7 9 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-base-conhecimento
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - run: bun scripts/sync/rota.ts kb "" GET
+        env:
+          SYNC_CRON_TOKEN: ${{ secrets.SYNC_CRON_TOKEN }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          DRIVE_FOLDER_IDS: ${{ secrets.DRIVE_FOLDER_IDS }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}

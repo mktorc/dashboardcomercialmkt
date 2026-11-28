@@ -1,0 +1,56 @@
+name: Sincronizar Meta, Google e HQ
+
+# Antes rodava pelo Vercel Cron (/api/public/sync/cron). Agora roda aqui, chamando o mesmo código das
+# rotas (scripts/sync/rota.ts), para não gastar o CPU do plano gratuito da Vercel.
+on:
+  schedule:
+    # 08h, 12h e 16h de Brasília (11, 15 e 19 UTC), no minuto 13 (horários cheios o GitHub mais atrasa/pula).
+    - cron: '13 11,15,19 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-painel
+  cancel-in-progress: false
+
+env:
+  SYNC_CRON_TOKEN: ${{ secrets.SYNC_CRON_TOKEN }}
+  SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+  SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # O HQ limita as chamadas por janela: hqrentals e hq-rates rodam em sequência no mesmo job.
+        grupo: [meta-ads, google-ads, hq]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - name: Meta Ads
+        if: matrix.grupo == 'meta-ads'
+        run: bun scripts/sync/rota.ts meta-ads "days=7"
+        env:
+          META_AD_ACCOUNT_ID: ${{ secrets.META_AD_ACCOUNT_ID }}
+          META_ADS_SYSTEM_USER_TOKEN: ${{ secrets.META_ADS_SYSTEM_USER_TOKEN }}
+      - name: Google Ads
+        if: matrix.grupo == 'google-ads'
+        run: bun scripts/sync/rota.ts google-ads "days=7"
+        env:
+          GOOGLE_ADS_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_CUSTOMER_ID }}
+          GOOGLE_ADS_DEVELOPER_TOKEN: ${{ secrets.GOOGLE_ADS_DEVELOPER_TOKEN }}
+          GOOGLE_ADS_CLIENT_ID: ${{ secrets.GOOGLE_ADS_CLIENT_ID }}
+          GOOGLE_ADS_CLIENT_SECRET: ${{ secrets.GOOGLE_ADS_CLIENT_SECRET }}
+          GOOGLE_ADS_REFRESH_TOKEN: ${{ secrets.GOOGLE_ADS_REFRESH_TOKEN }}
+      - name: HQ Rentals (reservas e taxas)
+        if: matrix.grupo == 'hq'
+        run: |
+          bun scripts/sync/rota.ts hqrentals "days=7"
+          bun scripts/sync/rota.ts hq-rates
+        env:
+          HQ_BASE_URL: ${{ secrets.HQ_BASE_URL }}
+          HQ_TENANT_TOKEN: ${{ secrets.HQ_TENANT_TOKEN }}
+          HQ_USER_TOKEN: ${{ secrets.HQ_USER_TOKEN }}
