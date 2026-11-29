@@ -282,7 +282,8 @@ def parse_florida(texto, dias=7):
                   promo=diaria < cheia)
         m = re.search(r"Total US\$\s*([\d.,]+) por (\d+) diárias, taxas incluídas", "\n".join(linhas[j:]))
         if m:
-            it.update(total=_usd_br(m.group(1)), dias=int(m.group(2)), tipo="preço com taxas incluídas (o site não mostra sem taxas)")
+            it.update(total=_usd_br(m.group(1)), dias=int(m.group(2)), taxas_incluidas=True,
+                      tipo="preço COM taxas (o site só mostra o valor com taxas incluídas)")
         out.append(it)
     return out
 
@@ -954,7 +955,7 @@ def linhas_banco(itens, mapa, concorrente, local, notas, protecoes):
             _concorrente=concorrente, source="coleta automática (motor de reservas público)", source_url=it["url"], location=local,
             source_category=it["categoria"], normalized_category=it.get("normalizada") or mapa.get(it["categoria"]),
             collected_at=it["coletado_em"].isoformat(), pickup_at=f"{it['retirada']}T10:00:00", return_at=f"{it['devolucao']}T10:00:00",
-            total_price=it["total"], daily_price=it["diaria"], currency="USD", taxes_included=False,
+            total_price=it["total"], daily_price=it["diaria"], currency="USD", taxes_included=bool(it.get("taxas_incluidas")),
             protections=protecoes, mileage=None, cancellation_policy=None, payment_conditions=None,
             available=True, equivalence="parcial", equivalence_notes="; ".join(extra)))
     return rows
@@ -964,8 +965,8 @@ FONTES = {
     "up": ("UP Rent a Car", coleta_up, UP_LOCAL, "Preço sem taxas e seguros; franquia de km não informada", "não incluídas (preço exclui taxas e seguros)"),
     "ally": ("Allycar", coleta_ally, ALLY_LOCAL, "Preço sem taxas; proteções e franquia de km não informadas", "não informadas (preço exclui taxas)"),
     "florida": ("Florida Rental Car", coleta_florida, FLORIDA_LOCAL,
-                "Preço sem taxas e seguros; km livre; preço com cupom GER20 quando válido; motorista adicional não listado (0)",
-                "não incluídas (preço exclui taxas e seguros)"),
+                "Sem seguros; km livre; motorista adicional não listado (0)",
+                "não incluídas (preço exclui seguros)"),
     "avis": ("Avis", coleta_avis, AVIS_LOCAL,
              "Seguro Essencial (avislac.com, USD); taxas não separadas: a API informa totalTax 0; km livre; motorista adicional incluso (0)",
              "Seguro Essencial: proteção do carro (CDW/LDW) e contra roubo (TP) incluídas"),

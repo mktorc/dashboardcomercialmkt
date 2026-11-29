@@ -341,7 +341,8 @@ Escolher →
         r = C.parse_florida(txt)
         self.assertEqual([x["categoria"] for x in r], ["SUV Elite 7L", "Van 12L"])
         self.assertEqual((r[0]["diaria"], r[0]["total"], r[0]["dias"], r[0]["promo"]), (205.82, 1646.52, 8, False))
-        self.assertIn("taxas incluídas", r[0]["tipo"])
+        self.assertIn("COM taxas", r[0]["tipo"])
+        self.assertTrue(r[0]["taxas_incluidas"])
 
     def test_extras_cadeirinha(self):
         e = C.parse_extras_florida(FLORIDA_EXTRAS)

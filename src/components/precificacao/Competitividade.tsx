@@ -807,6 +807,11 @@ export function Competitividade({
                             style={{ background: colorOf(r.competitor) }}
                           />
                           {r.competitor}
+                          {r.taxesIncluded ? (
+                            <span className="ml-1.5 rounded bg-amber-500/15 px-1 text-[10px] text-amber-400">
+                              com taxas
+                            </span>
+                          ) : null}
                         </td>
                         {showCatCol ? <td className="truncate px-2 py-1">{c.category}</td> : null}
                         <td className="truncate px-2 py-1">{r.sourceCategory ?? "—"}</td>
@@ -866,6 +871,11 @@ function QuoteDetails({
       <div className="font-medium">
         {r.competitor} · {r.sourceCategory ?? "—"}
       </div>
+      {r.taxesIncluded ? (
+        <div className="text-amber-400">
+          Preço com taxas: o site deste concorrente só mostra o valor com taxas incluídas
+        </div>
+      ) : null}
       <div>
         {c.category} · retirada {br(c.date)} → {br(c.returnDate)}
       </div>

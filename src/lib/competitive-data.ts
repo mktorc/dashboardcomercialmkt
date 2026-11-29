@@ -22,6 +22,8 @@ export type SnapshotRow = Snapshot & {
   protections: string | null;
   mileage: string | null;
   cancellation: string | null;
+  /** Preço já vem com taxas (ex.: Florida, cujo site só mostra o valor com taxas). */
+  taxesIncluded: boolean;
 };
 
 type RawSnapshot = {
@@ -43,6 +45,7 @@ type RawSnapshot = {
   mileage: string | null;
   cancellation_policy: string | null;
   equivalence_notes: string | null;
+  taxes_included: boolean | null;
   competitors: { name: string } | null;
 };
 
@@ -59,7 +62,7 @@ export function useCompetitorSnapshots() {
         supabase
           .from("competitor_price_snapshots")
           .select(
-            "id,source,source_url,location,normalized_category,source_category,collected_at,pickup_at,return_at,total_price,daily_price,currency,available,equivalence,protections,mileage,cancellation_policy,equivalence_notes,competitors(name)",
+            "id,source,source_url,location,normalized_category,source_category,collected_at,pickup_at,return_at,total_price,daily_price,currency,available,equivalence,protections,mileage,cancellation_policy,equivalence_notes,taxes_included,competitors(name)",
           )
           .gte("collected_at", desde)
           // Sem categoria nossa a coleta não entra em tela nenhuma (~80% das linhas, quase tudo DiscoverCars sem par):
@@ -94,6 +97,12 @@ export function useCompetitorSnapshots() {
         mileage: r.mileage,
         cancellation: r.cancellation_policy,
         notes: r.equivalence_notes ?? null,
+        // coletas são imutáveis: as da Florida gravadas em 29/11 antes da coluna ser preenchida só têm a nota
+        taxesIncluded:
+          r.taxes_included === true ||
+          /o site (não mostra sem taxas|só mostra o valor com taxas)/.test(
+            r.equivalence_notes ?? "",
+          ),
       }));
     },
   });
