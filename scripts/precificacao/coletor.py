@@ -813,6 +813,8 @@ def coleta_discovercars(pickups, dias):
 
 
 NOSSO_NOME = "Orlando Rent Car"
+NOSSO_HQ_STEP1 = ("https://orlando-rent-car.us5.hqrentals.app/public/car-rental/reservations/step1"
+                  "?new=1&brand=7sx9apj6-gfxi-hiaf-6lva-d6ergrybvo6p&forced_locale=pt")
 NOSSO_FORMULARIO = "https://orlandorentcar.com/reservations/"
 _ROTULOS_NOSSO = re.compile(r"^(\d+|Datas|Veículos|Características|Cliente|Confirme|Pagamentos|Classe de Veículo Disponível|Ultimas Unidades|Excl\..*)$", re.I)
 
@@ -875,16 +877,10 @@ def coleta_nosso(pickups, dias):
             itens, f2, extras = [], None, None
             for tentativa in range(2):  # o formulário às vezes não carrega: tenta de novo e, falhando, pula só esta data
                 try:
-                    pg.goto(NOSSO_FORMULARIO, wait_until="networkidle", timeout=90000)
-                    # o iframe do HQ abre em 'recover-last-booking' e só depois vai ao step1 (lento nos IPs do GitHub): espera até 40 s
-                    fr = None
-                    for _ in range(20):
-                        pg.wait_for_timeout(2000)
-                        fr = next((f for f in pg.frames if "reservations/step1" in f.url), None)
-                        if fr:
-                            break
-                    if not fr:
-                        raise RuntimeError("formulário step1 não carregou; frames: " + ", ".join(f.url.split("?")[0][-50:] for f in pg.frames))
+                    # direto no motor do HQ: a página do WordPress às vezes nem carrega o iframe nos IPs do GitHub
+                    pg.goto(NOSSO_HQ_STEP1, wait_until="networkidle", timeout=90000)
+                    pg.wait_for_selector("#pick_up_date", timeout=40000)
+                    fr = pg.main_frame
                     _clica_dia(fr, pg, "pick_up_date", d)
                     _clica_dia(fr, pg, "return_date", fim)
                     for campo in ("pick_up_time", "return_time"):
