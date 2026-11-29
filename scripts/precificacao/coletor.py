@@ -319,6 +319,10 @@ def coleta_florida(pickups, dias):
                 dialogo = pg.query_selector("dialog[open] input[autocomplete=given-name]")
                 consultar = pg.query_selector("button:has-text('Consultar carros'):not([disabled])")
                 inicio = pg.query_selector(".intro-launcher button")
+                # Desde 29/11/2026: aviso opcional do TikTok (Recusar/Permitir); recusa quando não há formulário por cima.
+                recusar = pg.query_selector("button:text-is('Recusar')")
+                if recusar and recusar.is_visible() and not pg.query_selector("dialog[open]"):
+                    recusar.click()
                 if dialogo and not contato_enviado:
                     pg.fill("dialog[open] input[autocomplete=given-name]", nome)
                     pg.fill("dialog[open] input[type=tel]", fone)
@@ -344,6 +348,10 @@ def coleta_florida(pickups, dias):
             except Exception:
                 print(f"  {d}: lista de carros não carregou em 60 s")
             itens = parse_florida(pg.inner_text("body"), dias)
+            if not itens and not res:  # lista na tela mas nada lido: mostra o trecho para ajustar o parser ao layout novo
+                t = pg.inner_text("body")
+                k = t.find("Valor da diária")
+                print(f"  {d}: lista sem preços lidos; trecho da tela: {t[max(0, k - 600):k + 900]!r}")
             # os adicionais são os mesmos em todas as datas: lidos uma vez só, tentando nas datas seguintes se a leitura falhar
             if itens and extras is None and tentativas < 3:
                 tentativas += 1
