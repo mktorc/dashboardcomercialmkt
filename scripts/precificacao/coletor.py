@@ -261,22 +261,29 @@ def _usd_br(s):
 
 
 def parse_florida(texto, dias=7):
-    """Lê o passo 'Escolha sua categoria' da Florida Rental Car: [{categoria, diaria, diaria_cheia, total, dias, promo}].
-    A diária gravada é a COM cupom (a tela mostra cheia e com cupom; fora da validade do cupom só há um preço). Sem preço = fora."""
+    """Lê o passo 'Escolha sua categoria' da Florida Rental Car: [{categoria, diaria, diaria_cheia, total, dias, promo, tipo}].
+    Desde 29/11/2026 o carro disponível mostra 'Por dia, com taxas' + 'Total US$ X por N diárias, taxas incluídas' (sem cupom e sem
+    preço sem taxas); 'Valor da diária' ficou só nos esgotados. Layout antigo (diária cheia e com cupom) segue aceito. Sem preço = fora."""
     out = []
     for bloco in texto.replace("\xa0", " ").split("Escolher →")[:-1]:
         linhas = [ln.strip() for ln in bloco.splitlines() if ln.strip()]
-        if "Valor da diária" not in linhas:
+        rotulo = next((r for r in ("Por dia, com taxas", "Valor da diária") if r in linhas), None)
+        if not rotulo:
             continue
-        j = linhas.index("Valor da diária")
+        j = linhas.index(rotulo)
         lugares = [i for i, ln in enumerate(linhas[:j]) if "lugares" in ln]
         precos = [_usd_br(m) for ln in linhas[j + 1:j + 3] for m in re.findall(r"US\$\s*([\d.,]+)/dia", ln)]
         if not lugares or lugares[-1] < 2 or not precos:
             continue
         cheia, diaria = precos[0], precos[-1]
-        if diaria > 0:
-            out.append(dict(categoria=linhas[lugares[-1] - 2], diaria=diaria, diaria_cheia=cheia, total=round(diaria * dias, 2),
-                            dias=dias, promo=diaria < cheia))
+        if diaria <= 0:
+            continue
+        it = dict(categoria=linhas[lugares[-1] - 2], diaria=diaria, diaria_cheia=cheia, total=round(diaria * dias, 2), dias=dias,
+                  promo=diaria < cheia)
+        m = re.search(r"Total US\$\s*([\d.,]+) por (\d+) diárias, taxas incluídas", "\n".join(linhas[j:]))
+        if m:
+            it.update(total=_usd_br(m.group(1)), dias=int(m.group(2)), tipo="preço com taxas incluídas (o site não mostra sem taxas)")
+        out.append(it)
     return out
 
 
@@ -869,8 +876,15 @@ def coleta_nosso(pickups, dias):
             for tentativa in range(2):  # o formulário às vezes não carrega: tenta de novo e, falhando, pula só esta data
                 try:
                     pg.goto(NOSSO_FORMULARIO, wait_until="networkidle", timeout=90000)
-                    pg.wait_for_timeout(5000)
-                    fr = next(f for f in pg.frames if "reservations/step1" in f.url)
+                    # o iframe do HQ abre em 'recover-last-booking' e só depois vai ao step1 (lento nos IPs do GitHub): espera até 40 s
+                    fr = None
+                    for _ in range(20):
+                        pg.wait_for_timeout(2000)
+                        fr = next((f for f in pg.frames if "reservations/step1" in f.url), None)
+                        if fr:
+                            break
+                    if not fr:
+                        raise RuntimeError("formulário step1 não carregou; frames: " + ", ".join(f.url.split("?")[0][-50:] for f in pg.frames))
                     _clica_dia(fr, pg, "pick_up_date", d)
                     _clica_dia(fr, pg, "return_date", fim)
                     for campo in ("pick_up_time", "return_time"):
@@ -887,7 +901,7 @@ def coleta_nosso(pickups, dias):
                     extras = _extras_apos_escolher(pg, f2, "Alugar este Veículo") if itens and f2 else None
                     break
                 except Exception as e:
-                    print(f"  {d}: tentativa {tentativa + 1} falhou ({type(e).__name__} {str(e)[:60]})")
+                    print(f"  {d}: tentativa {tentativa + 1} falhou ({type(e).__name__} {str(e)[:200]})")
             else:
                 continue
             print(f"Nosso site {d}: {len(itens)} categorias com preço; extras: {'lidos' if extras else 'NÃO lidos'}")

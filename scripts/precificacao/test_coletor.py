@@ -304,6 +304,45 @@ class Florida(unittest.TestCase):
         self.assertEqual((r[0]["diaria"], r[0]["diaria_cheia"], r[0]["total"], r[0]["promo"]), (66.4, 83.0, 464.8, True))
         self.assertEqual((r[1]["diaria"], r[1]["promo"]), (1157.0, False))  # fora da validade do cupom: só um preço
 
+    def test_layout_com_taxas_29_11(self):
+        txt = """CATEGORIA
+SUV Elite 7L
+
+Ford Expedition Max ou similar
+
+7 lugares
+5 malas
+Km livre
+Por dia, com taxas
+US$\xa0205,82/dia
+Total US$\xa01.646,52 por 8 diárias, taxas incluídas · R$\xa08.216,11 em até 10x sem juros e sem IOF
+Escolher →
+CATEGORIA
+SUV Luxo
+
+Volvo XC90 ou similar
+
+5 lugares
+Valor da diária
+US$\xa0113,00/dia
+Taxas obrigatórias somadas ao consultar as datas
+Esgotado para estas datas
+CATEGORIA
+Van 12L
+
+Ford Transit ou similar
+
+12 lugares
+Por dia, com taxas
+US$\xa0255,13/dia
+Total US$\xa02.041,04 por 8 diárias, taxas incluídas
+Escolher →
+"""
+        r = C.parse_florida(txt)
+        self.assertEqual([x["categoria"] for x in r], ["SUV Elite 7L", "Van 12L"])
+        self.assertEqual((r[0]["diaria"], r[0]["total"], r[0]["dias"], r[0]["promo"]), (205.82, 1646.52, 8, False))
+        self.assertIn("taxas incluídas", r[0]["tipo"])
+
     def test_extras_cadeirinha(self):
         e = C.parse_extras_florida(FLORIDA_EXTRAS)
         self.assertEqual((e["bebe"], e["motorista"]), ((19.99, "uma_vez"), (0.0, "uma_vez")))
