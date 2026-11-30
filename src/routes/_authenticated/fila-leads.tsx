@@ -46,6 +46,7 @@ type Vendedor = {
   forcar_ativo?: boolean;
   pausado_ate?: string | null;
   horarios?: Horarios | null;
+  cobre_fora_expediente?: boolean;
 };
 
 // Mesma regra do SQL (fila_recebendo): a chave "Recebendo leads" do painel.
@@ -100,6 +101,10 @@ const REGRAS: [string, string][] = [
     "Pausa até o fim do turno de hoje. No próximo turno volta sozinha.",
   ],
   ["Folga, férias ou atestado", "Tire o dia do horário programado (ícone do relógio)."],
+  [
+    "Ninguém no horário (noite, fim de semana)",
+    "Os leads vão em rodízio para quem tem \"Recebe fora do expediente\" marcado no relógio.",
+  ],
   ["Vendedor sem horário programado", "A chave é só manual: ligada recebe, desligada não."],
 ];
 
@@ -124,7 +129,7 @@ function ComoFunciona() {
         ))}
       </dl>
       <p className="mt-3 text-xs text-muted-foreground">
-        Se ninguém estiver recebendo (noite e fim de semana sem plantão), a IA fica sem vendedor
+        Se ninguém estiver recebendo e ninguém cobrir fora do expediente, a IA fica sem vendedor
         para entregar o lead.
       </p>
     </details>
@@ -144,8 +149,12 @@ function situacao(v: Vendedor): string {
 
 // Mesma ordem e regra da função SQL fila_proximo: ativo + dentro do horário programado;
 // quem nunca recebeu primeiro, depois o mais antigo.
+// Se ninguém está no horário, vale a cobertura fora do expediente (sem pausa vigente).
+const cobrindo = (v: Vendedor) =>
+  !!v.cobre_fora_expediente && !(v.pausado_ate && new Date(v.pausado_ate) > new Date());
 function ordenarFila(vs: Vendedor[]) {
-  return vs.filter(disponivel).sort((a, b) => {
+  const normal = vs.filter(disponivel);
+  return (normal.length ? normal : vs.filter(cobrindo)).sort((a, b) => {
     if (!a.ultimo_lead_at !== !b.ultimo_lead_at) return a.ultimo_lead_at ? 1 : -1;
     const d = (a.ultimo_lead_at ?? "").localeCompare(b.ultimo_lead_at ?? "");
     return d || a.id - b.id;
@@ -387,6 +396,9 @@ function EquipeTab({
                   Plantão fora do horário
                 </Badge>
               ) : null}
+              {v.cobre_fora_expediente ? (
+                <Badge variant="outline">Cobre fora do expediente</Badge>
+              ) : null}
             </div>
             <p className="text-xs text-muted-foreground">{situacao(v)}</p>
             <p className="text-xs text-muted-foreground">
@@ -518,6 +530,7 @@ function HorarioDialog({
   onErr: (e: Error) => void;
 }) {
   const [usar, setUsar] = useState(!!vendedor.usar_horario);
+  const [cobre, setCobre] = useState(!!vendedor.cobre_fora_expediente);
   const [linhas, setLinhas] = useState<Record<number, Linha>>(() => {
     const h = vendedor.horarios ?? {};
     const out: Record<number, Linha> = {};
@@ -548,7 +561,7 @@ function HorarioDialog({
         if (L(d).on) horarios[String(d)] = { ini: L(d).ini, fim: L(d).fim };
       return api(`vendedores/${vendedor.id}`, {
         method: "PATCH",
-        body: { usar_horario: usar, horarios },
+        body: { usar_horario: usar, horarios, cobre_fora_expediente: cobre },
       });
     },
     onSuccess: () => {
@@ -621,6 +634,20 @@ function HorarioDialog({
           {invalido ? (
             <p className="text-xs text-destructive">O início precisa ser antes do fim.</p>
           ) : null}
+        </div>
+        <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">Recebe fora do expediente</p>
+            <p className="text-xs text-muted-foreground">
+              Quando ninguém está no horário (ex.: depois das 22:30 e fim de semana), os leads vão
+              em rodízio para quem tem esta opção, para atender no próximo turno.
+            </p>
+          </div>
+          <Switch
+            checked={cobre}
+            onCheckedChange={setCobre}
+            aria-label="Recebe fora do expediente"
+          />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

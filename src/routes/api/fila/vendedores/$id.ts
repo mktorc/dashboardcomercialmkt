@@ -24,6 +24,11 @@ export const Route = createFileRoute("/api/fila/vendedores/$id")({
           if (typeof b["forcar_ativo"] !== "boolean") return fail("forcar_ativo inválido");
           patch["forcar_ativo"] = b["forcar_ativo"];
         }
+        if (b && "cobre_fora_expediente" in b) {
+          if (typeof b["cobre_fora_expediente"] !== "boolean")
+            return fail("cobre_fora_expediente inválido");
+          patch["cobre_fora_expediente"] = b["cobre_fora_expediente"];
+        }
         if (!Object.keys(patch).length) return fail("Nada para salvar");
         const { data, error } = await db
           .from("vendedores")
