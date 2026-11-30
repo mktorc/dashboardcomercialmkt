@@ -17,7 +17,6 @@ import {
 } from "recharts";
 import {
   ArrowLeft,
-  ArrowUpDown,
   DollarSign,
   Gauge,
   Maximize2,
@@ -31,6 +30,9 @@ import {
 import { guardPage } from "@/lib/roles";
 import { SyncButton } from "@/components/dashboard/SyncButton";
 import { KpiCard } from "@/components/dashboard/KpiCard";
+import { CampaignTable } from "@/components/dashboard/CampaignTable";
+import { AttributionTable } from "@/components/dashboard/AttributionTable";
+import { Segmented, CHANNEL_OPTIONS } from "@/components/dashboard/Segmented";
 import { Card } from "@/components/ui/card";
 import { PeriodoPicker } from "@/components/PeriodoPicker";
 import { Input } from "@/components/ui/input";
@@ -121,17 +123,6 @@ const getPriorYearDates = (from: string, to: string) => {
   };
 };
 
-type AttributionSortKey =
-  | "utm"
-  | "investimento"
-  | "leads"
-  | "cpl"
-  | "reservas"
-  | "conversao"
-  | "faturamento"
-  | "roas"
-  | "cac";
-
 function useIsMainReady() {
   const qc = useQueryClient();
   const [ready, setReady] = useState(false);
@@ -190,10 +181,6 @@ function Dashboard() {
   const [channelMode, setChannelMode] = useState<ChannelComparisonMode>("both");
   // O funil tem seu próprio seletor (independe do filtro de origem do topo).
   const [funnelMode, setFunnelMode] = useState<ChannelComparisonMode>("both");
-  const [attributionSort, setAttributionSort] = useState<{ key: AttributionSortKey; dir: 1 | -1 }>({
-    key: "investimento",
-    dir: -1,
-  });
   const priorYear = getPriorYearDates(from, to);
   const { data, isLoading, isFetching, refetch, error } = useQuery({
     queryKey: ["analytics", from, to],
@@ -377,15 +364,7 @@ function Dashboard() {
     [data12, channelMode, last12Key, teamCosts],
   );
   const series = originData ? computeTimeseries(originData, from) : [];
-  let attribution = originData ? computeAttribution(originData) : [];
-  attribution = attribution.sort((a, b) => {
-    const va = a[attributionSort.key];
-    const vb = b[attributionSort.key];
-    if (va === null || vb === null) return (vb === null ? 1 : 0) - (va === null ? 1 : 0);
-    const cmp =
-      typeof va === "string" ? va.localeCompare(vb as string) : (va as number) - (vb as number);
-    return cmp * attributionSort.dir;
-  });
+  const attribution = originData ? computeAttribution(originData) : [];
   // "Todas as Origens": uma única série consolidada (atual vs. anterior), sem barras por origem.
   const originSources =
     originFilter === "all"
@@ -538,6 +517,10 @@ function Dashboard() {
             Incluir investimento da equipe de marketing (Investimento total, CPL, CAC e ROAS)
           </label>
 
+          <SectionHeading
+            title="Resultado do período"
+            hint="Mídia paga, oportunidades e reservas no período escolhido no topo."
+          />
           <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <KpiCard
               icon={Wallet}
@@ -677,64 +660,89 @@ function Dashboard() {
             />
           </section>
 
+          <SectionHeading title="Evolução no período" />
           <section className="grid gap-4">
-            <ExpandableChartPanel title="Evolução diária — Investimento x Faturamento">
+            <ExpandableChartPanel
+              title="Evolução diária: faturamento e investimento"
+              subtitle="Dois gráficos alinhados pelo mesmo dia, cada um na sua escala. Passe o mouse para ver o dia nos dois."
+            >
               {(expanded) => (
-                <div style={{ height: expanded ? "70vh" : 288 }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={series} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={CHART_PRIMARY} stopOpacity={0.5} />
-                          <stop offset="95%" stopColor={CHART_PRIMARY} stopOpacity={0} />
-                        </linearGradient>
-                        <linearGradient id="inv" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor={CHART_SECONDARY} stopOpacity={0.7} />
-                          <stop offset="95%" stopColor={CHART_SECONDARY} stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.34 0.045 155)" />
-                      <XAxis dataKey="label" {...axis} />
-                      <YAxis
-                        yAxisId="revenue"
-                        {...axis}
-                        tickFormatter={(value: number) => `$${Math.round(value / 1000)}k`}
-                      />
-                      <YAxis
-                        yAxisId="spend"
-                        orientation="right"
-                        {...axis}
-                        domain={[0, "auto"]}
-                        tickFormatter={(value: number) => `$${Math.round(value)}`}
-                      />
-                      <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => brl(v)} />
-                      <Area
-                        isAnimationActive={false}
-                        type="monotone"
-                        dataKey="faturamento"
-                        yAxisId="revenue"
-                        name="Faturamento"
-                        stroke={CHART_PRIMARY}
-                        fill="url(#rev)"
-                        strokeWidth={2}
-                      />
-                      <Line
-                        isAnimationActive={false}
-                        type="monotone"
-                        dataKey="investimento"
-                        yAxisId="spend"
-                        name="Investimento"
-                        stroke={CHART_SECONDARY}
-                        strokeWidth={2.5}
-                        dot={false}
-                      />
-                    </ComposedChart>
-                  </ResponsiveContainer>
+                <div className="flex flex-col gap-1">
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className="size-2 rounded-full" style={{ background: CHART_PRIMARY }} />
+                    Faturamento
+                  </p>
+                  <div style={{ height: expanded ? "42vh" : 190 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart
+                        data={series}
+                        syncId="evolucao"
+                        margin={{ top: 4, right: 8, left: 8, bottom: 0 }}
+                      >
+                        <defs>
+                          <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor={CHART_PRIMARY} stopOpacity={0.35} />
+                            <stop offset="95%" stopColor={CHART_PRIMARY} stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid vertical={false} stroke="var(--border)" />
+                        <XAxis dataKey="label" {...axis} hide />
+                        <YAxis
+                          {...axis}
+                          width={56}
+                          tickFormatter={(value: number) => `$${Math.round(value / 1000)}k`}
+                        />
+                        <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => brl(v)} />
+                        <Area
+                          isAnimationActive={false}
+                          type="monotone"
+                          dataKey="faturamento"
+                          name="Faturamento"
+                          stroke={CHART_PRIMARY}
+                          fill="url(#rev)"
+                          strokeWidth={2}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <span className="size-2 rounded-full" style={{ background: CHART_SECONDARY }} />
+                    Investimento em mídia
+                  </p>
+                  <div style={{ height: expanded ? "24vh" : 110 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={series}
+                        syncId="evolucao"
+                        margin={{ top: 4, right: 8, left: 8, bottom: 0 }}
+                      >
+                        <CartesianGrid vertical={false} stroke="var(--border)" />
+                        <XAxis dataKey="label" {...axis} />
+                        <YAxis
+                          {...axis}
+                          width={56}
+                          tickFormatter={(value: number) => `$${Math.round(value)}`}
+                        />
+                        <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => brl(v)} />
+                        <Bar
+                          isAnimationActive={false}
+                          dataKey="investimento"
+                          name="Investimento"
+                          fill={CHART_SECONDARY}
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
                 </div>
               )}
             </ExpandableChartPanel>
           </section>
 
+          <SectionHeading
+            title="Oportunidades e canais"
+            hint="Os comparativos com o ano anterior usam o ano todo, de janeiro até hoje."
+          />
           <section className="grid min-w-0 gap-4 xl:grid-cols-2">
             <OriginMonthlyChart
               title="Oportunidades criadas (Ano Atual vs. Ano Anterior)"
@@ -774,7 +782,7 @@ function Dashboard() {
                             data={metaConversationsDaily}
                             margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
                           >
-                            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                            <CartesianGrid vertical={false} stroke="var(--border)" />
                             <XAxis dataKey="label" minTickGap={8} {...axis} />
                             <YAxis allowDecimals={false} {...axis} />
                             <Tooltip
@@ -814,24 +822,12 @@ function Dashboard() {
               title="Comparativo de Conversão e CAC % (Marketing)"
               subtitle="Desde janeiro · Conversão = ganhas ÷ criadas · CAC % = investimento ÷ faturamento em rack rate."
               actions={
-                <div className="flex gap-1">
-                  {(
-                    [
-                      ["meta", "Meta Ads"],
-                      ["google", "Google Ads"],
-                      ["both", "Consolidado"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <Button
-                      key={key}
-                      size="sm"
-                      variant={channelMode === key ? "default" : "outline"}
-                      onClick={() => setChannelMode(key)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
+                <Segmented
+                  label="Canal"
+                  value={channelMode}
+                  onChange={setChannelMode}
+                  options={CHANNEL_OPTIONS}
+                />
               }
             >
               {(expanded) => (
@@ -842,7 +838,7 @@ function Dashboard() {
                         data={channelMonthly}
                         margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                        <CartesianGrid vertical={false} stroke="var(--border)" />
                         <XAxis dataKey="month" interval={0} tick={{ fontSize: 11 }} />
                         <YAxis tickFormatter={(v: number) => `${v}%`} tick={{ fontSize: 12 }} />
                         <Tooltip
@@ -907,24 +903,12 @@ function Dashboard() {
               title="Funil de marketing"
               subtitle="Cada etapa é contada pela sua própria data de criação no período: contatos (pessoas), oportunidades criadas (um contato pode ter mais de uma, ou ser anterior ao período) e oportunidades ganhas, as mesmas do gráfico de Comparativo de CAC. Por isso uma etapa pode superar a anterior. A primeira etapa de mídia aparece para Meta Ads (leads) e Google Ads (cliques e conversões)."
               actions={
-                <div className="flex gap-1">
-                  {(
-                    [
-                      ["meta", "Meta Ads"],
-                      ["google", "Google Ads"],
-                      ["both", "Consolidado"],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <Button
-                      key={key}
-                      size="sm"
-                      variant={funnelMode === key ? "default" : "outline"}
-                      onClick={() => setFunnelMode(key)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
+                <Segmented
+                  label="Canal"
+                  value={funnelMode}
+                  onChange={setFunnelMode}
+                  options={CHANNEL_OPTIONS}
+                />
               }
             >
               {() => (
@@ -934,7 +918,11 @@ function Dashboard() {
                       <div className="mt-6 flex flex-col items-center gap-2">
                         {dynamicFunnel.stages.map((stage, index) => {
                           const base = dynamicFunnel.stages[0]?.count ?? 0;
-                          const w = base ? Math.max(40, (stage.count / base) * 100) : 40;
+                          // Escala log: impressões são ordens de grandeza maiores que as outras etapas.
+                          const w =
+                            base && stage.count > 0
+                              ? 40 + 60 * (Math.log10(stage.count + 1) / Math.log10(base + 1))
+                              : 40;
                           return (
                             <div
                               key={index}
@@ -967,7 +955,7 @@ function Dashboard() {
                           </div>
                         ))}
                       </div>
-                      {funnelOrigin === "meta" && !dynamicFunnel.stages[0]?.count ? (
+                      {funnelOrigin === "meta" && !dynamicFunnel.stages[1]?.count ? (
                         <p className="mt-3 text-xs text-muted-foreground">
                           Leads do Meta aparecem após a próxima sincronização do Meta Ads.
                         </p>
@@ -983,220 +971,29 @@ function Dashboard() {
             </ExpandableChartPanel>
           </section>
 
-          <Card className="overflow-hidden">
-            <div className="flex items-center justify-between border-b border-border px-5 py-4">
-              <div>
-                <h2 className="text-sm font-semibold text-foreground">
-                  Atribuição e CAC por UTM / Campanha
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Mídia paga → oportunidades ClickMassa → reservas fechadas no HQ. CAC "—" = sem
-                  investimento ou nenhuma reserva chegou com a UTM desta campanha.
-                </p>
-              </div>
-              {isLoading ? (
-                <span className="text-xs text-muted-foreground">Carregando…</span>
-              ) : null}
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-sm">
-                <thead className="bg-secondary/60 text-xs uppercase tracking-wide text-muted-foreground">
-                  <tr>
-                    <th className="px-5 py-3 text-left font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "utm",
-                            dir: s.key === "utm" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        UTM / Campanha
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "utm" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground float-right"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "investimento",
-                            dir: s.key === "investimento" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        Investimento
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "investimento" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground float-right"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "leads",
-                            dir: s.key === "leads" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        Leads / Oportunidades
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "leads" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground float-right"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "cpl",
-                            dir: s.key === "cpl" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        CPL
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "cpl" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground float-right"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "reservas",
-                            dir: s.key === "reservas" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        Reservas
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "reservas" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground float-right"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "conversao",
-                            dir: s.key === "conversao" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        Conversão
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "conversao" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground float-right"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "faturamento",
-                            dir: s.key === "faturamento" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        Faturamento
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "faturamento" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-right font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground float-right"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "roas",
-                            dir: s.key === "roas" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        ROAS
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "roas" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-5 py-3 text-right font-medium">
-                      <button
-                        className="inline-flex items-center gap-1 hover:text-foreground float-right"
-                        onClick={() =>
-                          setAttributionSort((s) => ({
-                            key: "cac",
-                            dir: s.key === "cac" ? ((s.dir * -1) as 1 | -1) : -1,
-                          }))
-                        }
-                      >
-                        CAC
-                        <ArrowUpDown
-                          className={`size-3 ${attributionSort.key === "cac" ? "text-accent" : ""}`}
-                        />
-                      </button>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {attribution.map((row) => (
-                    <tr key={row.utm} className="border-t border-border">
-                      <td className="max-w-[360px] px-5 py-2.5">
-                        <p
-                          className="truncate text-[11px] font-medium text-foreground"
-                          title={row.utm}
-                        >
-                          {row.utm}
-                        </p>
-                      </td>
-                      <td className="px-4 py-2.5 text-right">{brl(row.investimento)}</td>
-                      <td className="px-4 py-2.5 text-right">{row.leads}</td>
-                      <td className="px-4 py-2.5 text-right">{brl(row.cpl)}</td>
-                      <td className="px-4 py-2.5 text-right">{row.reservas}</td>
-                      <td className="px-4 py-2.5 text-right">{pct(row.conversao)}</td>
-                      <td className="px-4 py-2.5 text-right font-medium text-accent">
-                        {brl(row.faturamento)}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        {row.roas === null ? "—" : `${row.roas.toFixed(2)}x`}
-                      </td>
-                      <td className="px-5 py-2.5 text-right">
-                        {row.cac === null ? (
-                          <span
-                            className="text-muted-foreground"
-                            title="Sem investimento ou sem reservas com esta UTM"
-                          >
-                            —
-                          </span>
-                        ) : (
-                          brl(row.cac)
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {!attribution.length && !isLoading ? (
-                    <tr>
-                      <td colSpan={9} className="px-5 py-10 text-center text-muted-foreground">
-                        Nenhum dado no período selecionado.
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          <SectionHeading
+            title="Campanhas"
+            hint="Atribuição pelo CRM e pelo HQ, e o detalhe de cada campanha pelos números das plataformas."
+          />
+          <AttributionTable rows={attribution} loading={isLoading} />
+
+          <CampaignTable
+            meta={data?.current.meta ?? []}
+            google={data?.current.google ?? []}
+            loading={isLoading}
+          />
         </div>
       </main>
+    </div>
+  );
+}
+
+/** Título de grupo: separa a página em blocos que se leem de cima para baixo. */
+function SectionHeading({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-border pb-2 pt-4">
+      <h2 className="text-lg font-semibold text-foreground">{title}</h2>
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }
@@ -1335,7 +1132,7 @@ function OriginMonthlyChart({
                   barCategoryGap="20%"
                   margin={{ top: 22, right: 12, left: 0, bottom: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.34 0.045 155)" />
+                  <CartesianGrid vertical={false} stroke="var(--border)" />
                   <XAxis
                     dataKey="monthLabel"
                     interval="preserveStartEnd"

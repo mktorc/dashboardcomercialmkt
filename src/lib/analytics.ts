@@ -1187,6 +1187,16 @@ export function buildMarketingFunnel(
     const conversions = Math.round(d.google.reduce((s, r) => s + (Number(r.conversions) || 0), 0));
     const spend = d.google.reduce((s, r) => s + r.spend, 0);
     const clicks = d.google.reduce((s, r) => s + (Number(r.clicks) || 0), 0);
+    const impressions = d.google.reduce((s, r) => s + (Number(r.impressions) || 0), 0);
+    stages.push({
+      label: "Impressões no Google Ads",
+      count: impressions,
+      hint: impressions ? `CPM ${usd2((spend / impressions) * 1000)}` : undefined,
+    });
+    metrics.push({
+      label: "Taxa de Clique (Impressão → Clique)",
+      value: ratio(clicks, impressions),
+    });
     stages.push({
       label: "Cliques no Google Ads",
       count: clicks,
@@ -1209,6 +1219,16 @@ export function buildMarketingFunnel(
     const clicks = d.meta.reduce((s, r) => s + (Number(r.clicks) || 0), 0);
     const metaLeads = nativeLeads || conversations || clicks;
     const spend = d.meta.reduce((s, r) => s + r.spend, 0);
+    const impressions = d.meta.reduce((s, r) => s + (Number(r.impressions) || 0), 0);
+    stages.push({
+      label: "Impressões no Meta Ads",
+      count: impressions,
+      hint: impressions ? `CPM ${usd2((spend / impressions) * 1000)}` : undefined,
+    });
+    metrics.push({
+      label: "Taxa de Lead (Impressão → Lead)",
+      value: ratio(metaLeads, impressions),
+    });
     const fallback = nativeLeads
       ? undefined
       : conversations
@@ -1243,7 +1263,7 @@ export function buildMarketingFunnel(
   });
   if (contacts !== null) {
     const denom =
-      key === "meta" ? stages[0]!.count : key === "google" ? stages[1]!.count : contacts;
+      key === "meta" ? stages[1]!.count : key === "google" ? stages[2]!.count : contacts;
     metrics.push({
       label:
         key === "meta"
