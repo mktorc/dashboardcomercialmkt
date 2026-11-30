@@ -64,3 +64,20 @@ export function resumoHorarios(h: Horarios | null): string {
     )
     .join(" · ");
 }
+
+/** Mesma regra da função SQL fila_recebendo: está recebendo leads agora? */
+export function recebendo(
+  v: {
+    ativo: boolean;
+    usar_horario?: boolean;
+    horarios?: Horarios | null;
+    forcar_ativo?: boolean;
+    pausado_ate?: string | null;
+  },
+  agora = new Date(),
+): boolean {
+  if (!v.usar_horario) return v.ativo;
+  if (v.forcar_ativo) return true;
+  const pausado = !!v.pausado_ate && new Date(v.pausado_ate) > agora;
+  return noHorario(true, v.horarios ?? null, agora) && !pausado;
+}

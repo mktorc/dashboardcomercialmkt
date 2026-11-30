@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Clock, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Clock, Info, Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { guardPage } from "@/lib/roles";
-import { DIAS, noHorario, resumoHorarios, type Horarios } from "@/lib/fila-horario";
+import { DIAS, recebendo, resumoHorarios, type Horarios } from "@/lib/fila-horario";
 
 export const Route = createFileRoute("/_authenticated/fila-leads")({
   head: () => ({
@@ -44,12 +44,18 @@ type Vendedor = {
   ultimo_lead_at: string | null;
   usar_horario?: boolean;
   forcar_ativo?: boolean;
+  pausado_ate?: string | null;
   horarios?: Horarios | null;
 };
 
-// Mesma regra do SQL: ativo E (plantão OU dentro do horário programado).
-const disponivel = (v: Vendedor) =>
-  v.ativo && (!!v.forcar_ativo || noHorario(!!v.usar_horario, v.horarios ?? null));
+// Mesma regra do SQL (fila_recebendo): a chave "Recebendo leads" do painel.
+const disponivel = (v: Vendedor) => recebendo(v);
+const hhmm = (iso: string) =>
+  new Date(iso).toLocaleTimeString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 type Historico = {
   id: string;
   created_at: string;
@@ -83,6 +89,58 @@ const fmt = (iso: string) =>
     hour: "2-digit",
     minute: "2-digit",
   });
+
+// Mini documentação da chave "Recebendo leads", recolhida por padrão.
+const REGRAS: [string, string][] = [
+  ["Começa o turno do horário programado", "A chave liga sozinha e a pessoa entra na fila."],
+  ["Termina o turno", "A chave desliga sozinha e a pessoa para de receber."],
+  ["Você liga a chave fora do horário", "Plantão: recebe até alguém desligar."],
+  [
+    "Você desliga a chave dentro do turno",
+    "Pausa até o fim do turno de hoje. No próximo turno volta sozinha.",
+  ],
+  ["Folga, férias ou atestado", "Tire o dia do horário programado (ícone do relógio)."],
+  ["Vendedor sem horário programado", "A chave é só manual: ligada recebe, desligada não."],
+];
+
+function ComoFunciona() {
+  return (
+    <details className="group rounded-lg border bg-card p-4 text-sm">
+      <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-foreground">
+        <Info className="size-4 shrink-0 text-primary" />
+        Como funciona a chave "Recebendo leads"
+        <span className="ml-auto text-xs text-muted-foreground group-open:hidden">ver</span>
+      </summary>
+      <p className="mt-3 text-muted-foreground">
+        A chave mostra quem está recebendo leads <strong>agora</strong>. Os leads vão em rodízio:
+        recebe primeiro quem está há mais tempo sem receber.
+      </p>
+      <dl className="mt-3 divide-y">
+        {REGRAS.map(([quando, entao]) => (
+          <div key={quando} className="grid gap-1 py-2 sm:grid-cols-2 sm:gap-4">
+            <dt className="font-medium text-foreground">{quando}</dt>
+            <dd className="text-muted-foreground">{entao}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Se ninguém estiver recebendo (noite e fim de semana sem plantão), a IA fica sem vendedor
+        para entregar o lead.
+      </p>
+    </details>
+  );
+}
+
+// Frase curta embaixo do nome: o que está acontecendo e o que vem a seguir.
+function situacao(v: Vendedor): string {
+  if (!v.usar_horario)
+    return v.ativo ? "Recebendo (sem horário programado)" : "Parado (sem horário programado)";
+  if (v.forcar_ativo) return "Recebendo fora do horário até alguém desligar";
+  if (recebendo(v)) return "Recebendo agora pelo horário programado";
+  const pausa = v.pausado_ate && new Date(v.pausado_ate) > new Date();
+  if (pausa) return `Pausado até ${hhmm(v.pausado_ate!)} — volta sozinho no próximo turno`;
+  return "Fora do horário — liga sozinho no próximo turno";
+}
 
 // Mesma ordem e regra da função SQL fila_proximo: ativo + dentro do horário programado;
 // quem nunca recebeu primeiro, depois o mais antigo.
@@ -148,7 +206,11 @@ function FilaLeadsPage() {
             <TabsTrigger value="historico">Histórico</TabsTrigger>
           </TabsList>
           <TabsContent value="externo">
-            <ExternoTab ativos={lista.filter((v) => v.ativo)} onDone={refresh} onErr={onErr} />
+            <ExternoTab
+              ativos={lista.filter((v) => v.usar_horario || v.ativo)}
+              onDone={refresh}
+              onErr={onErr}
+            />
           </TabsContent>
           <TabsContent value="equipe">
             <EquipeTab
@@ -260,13 +322,7 @@ function EquipeTab({
   const [editarHorario, setEditarHorario] = useState<Vendedor | null>(null);
 
   const toggle = useMutation({
-    mutationFn: (v: Vendedor) => api("toggle", { method: "POST", body: { userId: v.cm_user_id } }),
-    onSuccess: onDone,
-    onError: onErr,
-  });
-  const plantao = useMutation({
-    mutationFn: (v: Vendedor) =>
-      api(`vendedores/${v.id}`, { method: "PATCH", body: { forcar_ativo: !v.forcar_ativo } }),
+    mutationFn: (v: Vendedor) => api("toggle", { method: "POST", body: { id: v.id } }),
     onSuccess: onDone,
     onError: onErr,
   });
@@ -309,6 +365,7 @@ function EquipeTab({
           )}
         </p>
       </Card>
+      <ComoFunciona />
       <div className="flex justify-end">
         <Button size="sm" onClick={() => setAberto(true)}>
           <Plus className="mr-1 size-4" /> Adicionar vendedor
@@ -324,15 +381,14 @@ function EquipeTab({
                 <Badge variant={posicao.get(v.id) === 1 ? "default" : "secondary"}>
                   {posicao.get(v.id) === 1 ? "Próximo" : `${posicao.get(v.id)}º`}
                 </Badge>
-              ) : v.ativo ? (
-                <Badge variant="outline">Fora do horário</Badge>
-              ) : (
-                <Badge variant="outline">Inativo</Badge>
-              )}
-              {v.ativo && v.usar_horario && v.forcar_ativo ? (
-                <Badge className="bg-amber-500 text-white hover:bg-amber-500">Plantão</Badge>
+              ) : null}
+              {v.usar_horario && v.forcar_ativo ? (
+                <Badge className="bg-amber-500 text-white hover:bg-amber-500">
+                  Plantão fora do horário
+                </Badge>
               ) : null}
             </div>
+            <p className="text-xs text-muted-foreground">{situacao(v)}</p>
             <p className="text-xs text-muted-foreground">
               Último lead: {v.ultimo_lead_at ? fmt(v.ultimo_lead_at) : "—"}
             </p>
@@ -344,24 +400,18 @@ function EquipeTab({
               <Clock className="size-3 shrink-0" />
               {v.usar_horario ? resumoHorarios(v.horarios ?? null) : "Sem horário programado"}
             </button>
-            {v.ativo && v.usar_horario ? (
-              <Button
-                variant={v.forcar_ativo ? "default" : "outline"}
-                size="sm"
-                className="mt-2 h-7 text-xs"
-                disabled={plantao.isPending}
-                onClick={() => plantao.mutate(v)}
-              >
-                {v.forcar_ativo ? "Encerrar plantão (voltar ao horário)" : "Ligar fora do horário"}
-              </Button>
-            ) : null}
           </div>
-          <Switch
-            checked={v.ativo}
-            disabled={toggle.isPending}
-            onCheckedChange={() => toggle.mutate(v)}
-            aria-label={`${v.ativo ? "Desativar" : "Ativar"} ${v.nome}`}
-          />
+          <div className="flex flex-col items-center gap-1">
+            <Switch
+              checked={disponivel(v)}
+              disabled={toggle.isPending}
+              onCheckedChange={() => toggle.mutate(v)}
+              aria-label={`${disponivel(v) ? "Parar de receber" : "Receber leads"}: ${v.nome}`}
+            />
+            <span className="text-[10px] leading-tight text-muted-foreground">
+              {disponivel(v) ? "Recebendo" : "Parado"}
+            </span>
+          </div>
           <Button
             variant="ghost"
             size="icon"
