@@ -58,12 +58,23 @@ export const Route = createFileRoute("/api/kb/ask")({
         // Histórico: a pergunta atual + a última pergunta do usuário ajudam a buscar em continuações.
         const history = parseHistory(body?.["history"]);
         const lastUser = [...history].reverse().find((m) => m.role === "user")?.content ?? "";
-        const searcher = await kb.getSearcher(u.area);
-        let hits = searcher.search(question, TOP_K);
+        // Busca em três camadas, em paralelo: sinônimos (fixos + do time), termos reescritos pelo
+        // Gemini e vetor da pergunta (significado). Se o Gemini falhar, sobram as palavras.
+        const { rewriteQuery } = await import("@/lib/kb/rewrite.server");
+        const { embedQuery } = await import("@/lib/kb/embed.server");
+        const [searcher, groups, rewritten, vec] = await Promise.all([
+          kb.getSearcher(u.area),
+          kb.synonymGroups(),
+          rewriteQuery(apiKey, question, lastUser),
+          embedQuery(apiKey, lastUser ? `${lastUser}\n${question}` : question),
+        ]);
+        const { expandSynonyms } = await import("@/lib/kb/search");
+        const extra = [expandSynonyms(`${question} ${rewritten}`, groups), rewritten].join(" ");
+        let hits = searcher.searchHybrid({ text: question, extra, vec }, TOP_K);
         if (hits.length < TOP_K && lastUser) {
-          const extra = searcher.search(`${question} ${lastUser}`, TOP_K);
+          const more = searcher.searchHybrid({ text: `${question} ${lastUser}`, extra }, TOP_K);
           const ids = new Set(hits.map((h) => h.id));
-          hits = [...hits, ...extra.filter((h) => !ids.has(h.id))].slice(0, TOP_K);
+          hits = [...hits, ...more.filter((h) => !ids.has(h.id))].slice(0, TOP_K);
         }
 
         const sources = [

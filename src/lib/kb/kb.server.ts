@@ -12,7 +12,13 @@ import {
   type FileArea,
 } from "./drive.server";
 import { parseTemplatesMarkdown, TEMPLATES_DOC_RE } from "./templates";
-import { Bm25Searcher, type KbChunk, type Searcher } from "./search";
+import {
+  HybridSearcher,
+  parseSynonymLine,
+  SINONIMOS_PADRAO,
+  type KbChunk,
+  type Searcher,
+} from "./search";
 
 // As tabelas kb_* (sql-para-gravar/base_conhecimento.sql) ainda não estão em types.ts.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -214,6 +220,11 @@ export async function runSync(origem: "manual" | "cron") {
       }
     };
     await Promise.all(Array.from({ length: SYNC_PARALLEL }, worker));
+    // Busca por significado: vetor para os trechos novos (segundos; falha não derruba a sync).
+    (stats as Record<string, unknown>)["vetores"] = await fillMissingEmbeddings().catch((e) => {
+      console.error("[kb] vetores falharam", e);
+      return `erro: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200);
+    });
     await syncTemplates(files);
     // Artigos: arquivo novo/alterado (inclusive pasta nova) vira artigo; o resto é reaproveitado.
     const { regenerateArticles } = await import("./articles-gen.server");
@@ -352,7 +363,7 @@ async function loadChunks(version: string) {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db
       .from("kb_chunks")
-      .select("id, file_id, idx, content")
+      .select("id, file_id, idx, content, embedding")
       .order("id")
       .range(from, from + PAGE - 1);
     if (error) throw new Error(error.message);
@@ -369,6 +380,7 @@ async function loadChunks(version: string) {
         link: m.link,
         modifiedTime: m.mod,
         area: m.area,
+        embedding: Array.isArray(c.embedding) ? c.embedding : null,
       });
     }
     if (!data || data.length < PAGE) break;
@@ -383,9 +395,76 @@ export async function getSearcher(area: KbArea): Promise<Searcher> {
   if (hit?.version === version) return hit.searcher;
   // Isolamento estrito: cada área só enxerga os arquivos da própria pasta do Drive.
   const chunks = (await loadChunks(version)).filter((c) => c.area === area);
-  const searcher = new Bm25Searcher(chunks);
+  const searcher = new HybridSearcher(chunks);
   searchers.set(area, { version, searcher });
   return searcher;
+}
+
+/**
+ * Calcula o vetor dos trechos que ainda não têm (novos ou de arquivo alterado).
+ * Nome e pasta do arquivo entram no texto, como na busca por palavras.
+ */
+export async function fillMissingEmbeddings(limit = 2000): Promise<number> {
+  const apiKey = process.env["GEMINI_API_KEY"];
+  if (!apiKey) return 0;
+  const { data: rows, error } = await db
+    .from("kb_chunks")
+    .select("id, file_id, content")
+    .is("embedding", null)
+    .order("id")
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  if (!rows?.length) return 0;
+  const ids = [...new Set(rows.map((r: { file_id: string }) => r.file_id))];
+  const { data: files } = await db
+    .from("kb_files")
+    .select("file_id, name, folder")
+    .in("file_id", ids);
+  const meta = new Map<string, { name: string; folder: string }>(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (files ?? []).map((f: any) => [f.file_id, f]),
+  );
+  const { embedTexts } = await import("./embed.server");
+  const vecs = await embedTexts(
+    apiKey,
+    rows.map((r: { file_id: string; content: string }) => {
+      const m = meta.get(r.file_id);
+      return m ? `${m.folder} / ${m.name}\n\n${r.content}` : r.content;
+    }),
+    "RETRIEVAL_DOCUMENT",
+  );
+  for (let i = 0; i < rows.length; i += 20)
+    await Promise.all(
+      rows.slice(i, i + 20).map((r: { id: number }, j: number) =>
+        db
+          .from("kb_chunks")
+          .update({ embedding: vecs[i + j] })
+          .eq("id", r.id),
+      ),
+    );
+  invalidateIndex();
+  return rows.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sinônimos da busca: grupos fixos (search.ts) + os cadastrados pelo time (kb_sinonimos).
+// ---------------------------------------------------------------------------------------------
+let synCache: { at: number; groups: string[][] } | null = null;
+
+export function invalidateSynonyms() {
+  synCache = null;
+}
+
+export async function synonymGroups(): Promise<string[][]> {
+  if (synCache && Date.now() - synCache.at < 60_000) return synCache.groups;
+  const { data, error } = await db.from("kb_sinonimos").select("termos").limit(1000);
+  if (error) console.warn("[kb] kb_sinonimos indisponível:", error.message);
+  const custom = ((data ?? []) as { termos: string }[])
+    .map((r) => parseSynonymLine(r.termos))
+    .filter((g) => g.length > 1);
+  const groups = [...SINONIMOS_PADRAO, ...custom];
+  synCache = { at: Date.now(), groups };
+  return groups;
 }
 
 // ---------------------------------------------------------------------------------------------

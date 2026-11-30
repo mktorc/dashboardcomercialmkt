@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { kbApi } from "./kb-api";
+import { KbSinonimos } from "./KbSinonimos";
 
 type KbFile = {
   file_id: string;
@@ -114,6 +115,8 @@ export function KbAdmin() {
           {sync.isPending ? "Sincronizando…" : "Sincronizar"}
         </Button>
       </div>
+
+      <KbSinonimos />
 
       <div className="flex flex-wrap gap-2">
         {(["todas", "comercial", "cs", "compartilhado"] as const).map((a) => (

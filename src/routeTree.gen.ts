@@ -41,6 +41,7 @@ import { Route as ApiKbChegadasRouteImport } from './routes/api/kb/chegadas'
 import { Route as ApiKbEngajamentoRouteImport } from './routes/api/kb/engajamento'
 import { Route as ApiKbFeedbackRouteImport } from './routes/api/kb/feedback'
 import { Route as ApiKbFilesRouteImport } from './routes/api/kb/files'
+import { Route as ApiKbSinonimosRouteImport } from './routes/api/kb/sinonimos'
 import { Route as ApiKbSyncRouteImport } from './routes/api/kb/sync'
 import { Route as ApiPublicRentcarsRouteImport } from './routes/api/public/rentcars'
 import { Route as AppComissoesAPagarRouteImport } from './routes/app.comissoes.a-pagar'
@@ -232,6 +233,11 @@ const ApiKbFilesRoute = ApiKbFilesRouteImport.update({
   path: '/api/kb/files',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiKbSinonimosRoute = ApiKbSinonimosRouteImport.update({
+  id: '/api/kb/sinonimos',
+  path: '/api/kb/sinonimos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiKbSyncRoute = ApiKbSyncRouteImport.update({
   id: '/api/kb/sync',
   path: '/api/kb/sync',
@@ -395,6 +401,7 @@ export interface FileRoutesByFullPath {
   '/api/kb/engajamento': typeof ApiKbEngajamentoRoute
   '/api/kb/feedback': typeof ApiKbFeedbackRoute
   '/api/kb/files': typeof ApiKbFilesRoute
+  '/api/kb/sinonimos': typeof ApiKbSinonimosRoute
   '/api/kb/sync': typeof ApiKbSyncRoute
   '/api/public/rentcars': typeof ApiPublicRentcarsRoute
   '/app/comissoes/a-pagar': typeof AppComissoesAPagarRoute
@@ -451,6 +458,7 @@ export interface FileRoutesByTo {
   '/api/kb/engajamento': typeof ApiKbEngajamentoRoute
   '/api/kb/feedback': typeof ApiKbFeedbackRoute
   '/api/kb/files': typeof ApiKbFilesRoute
+  '/api/kb/sinonimos': typeof ApiKbSinonimosRoute
   '/api/kb/sync': typeof ApiKbSyncRoute
   '/api/public/rentcars': typeof ApiPublicRentcarsRoute
   '/app/comissoes/a-pagar': typeof AppComissoesAPagarRoute
@@ -510,6 +518,7 @@ export interface FileRoutesById {
   '/api/kb/engajamento': typeof ApiKbEngajamentoRoute
   '/api/kb/feedback': typeof ApiKbFeedbackRoute
   '/api/kb/files': typeof ApiKbFilesRoute
+  '/api/kb/sinonimos': typeof ApiKbSinonimosRoute
   '/api/kb/sync': typeof ApiKbSyncRoute
   '/api/public/rentcars': typeof ApiPublicRentcarsRoute
   '/app/comissoes/a-pagar': typeof AppComissoesAPagarRoute
@@ -569,6 +578,7 @@ export interface FileRouteTypes {
     | '/api/kb/engajamento'
     | '/api/kb/feedback'
     | '/api/kb/files'
+    | '/api/kb/sinonimos'
     | '/api/kb/sync'
     | '/api/public/rentcars'
     | '/app/comissoes/a-pagar'
@@ -625,6 +635,7 @@ export interface FileRouteTypes {
     | '/api/kb/engajamento'
     | '/api/kb/feedback'
     | '/api/kb/files'
+    | '/api/kb/sinonimos'
     | '/api/kb/sync'
     | '/api/public/rentcars'
     | '/app/comissoes/a-pagar'
@@ -683,6 +694,7 @@ export interface FileRouteTypes {
     | '/api/kb/engajamento'
     | '/api/kb/feedback'
     | '/api/kb/files'
+    | '/api/kb/sinonimos'
     | '/api/kb/sync'
     | '/api/public/rentcars'
     | '/app/comissoes/a-pagar'
@@ -734,6 +746,7 @@ export interface RootRouteChildren {
   ApiKbEngajamentoRoute: typeof ApiKbEngajamentoRoute
   ApiKbFeedbackRoute: typeof ApiKbFeedbackRoute
   ApiKbFilesRoute: typeof ApiKbFilesRoute
+  ApiKbSinonimosRoute: typeof ApiKbSinonimosRoute
   ApiKbSyncRoute: typeof ApiKbSyncRoute
   ApiPublicRentcarsRoute: typeof ApiPublicRentcarsRoute
   AppComissoesAPagarRoute: typeof AppComissoesAPagarRoute
@@ -978,6 +991,13 @@ declare module '@tanstack/react-router' {
       path: '/api/kb/files'
       fullPath: '/api/kb/files'
       preLoaderRoute: typeof ApiKbFilesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/kb/sinonimos': {
+      id: '/api/kb/sinonimos'
+      path: '/api/kb/sinonimos'
+      fullPath: '/api/kb/sinonimos'
+      preLoaderRoute: typeof ApiKbSinonimosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/kb/sync': {
@@ -1236,6 +1256,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiKbEngajamentoRoute: ApiKbEngajamentoRoute,
   ApiKbFeedbackRoute: ApiKbFeedbackRoute,
   ApiKbFilesRoute: ApiKbFilesRoute,
+  ApiKbSinonimosRoute: ApiKbSinonimosRoute,
   ApiKbSyncRoute: ApiKbSyncRoute,
   ApiPublicRentcarsRoute: ApiPublicRentcarsRoute,
   AppComissoesAPagarRoute: AppComissoesAPagarRoute,
