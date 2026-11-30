@@ -94,7 +94,7 @@ export function KpiCard({
   const goalLabelDetails = goal ? (
     <div className="flex items-end justify-between gap-2">
       <div className="min-w-0">
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <p className="text-[11px] font-medium text-muted-foreground">
           {isLimit ? "Limite" : "Meta"}
         </p>
         <p
@@ -144,8 +144,8 @@ export function KpiCard({
   const paceDetails = pace ? (
     <div className="rounded-md bg-secondary/60 px-2 py-1">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Ritmo · {pace.monthPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% do mês
+        <span className="text-[11px] font-medium text-muted-foreground">
+          Ritmo em {pace.monthPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% do mês
         </span>
         {pace.delta ? (
           <span
@@ -193,7 +193,7 @@ export function KpiCard({
         )}
       >
         <div className="min-w-0">
-          <p className="flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <p className="flex items-center gap-1 text-[13px] font-medium text-muted-foreground">
             {label}
             {help ? (
               <InfoPopover icon={CircleHelp} ariaLabel={`O que é ${label}`} text={help} />

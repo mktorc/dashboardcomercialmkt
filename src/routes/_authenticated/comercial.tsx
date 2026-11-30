@@ -121,6 +121,43 @@ const duration = (minutes: number) =>
     ? `${Math.round(minutes)} min`
     : `${(minutes / 60).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
 
+function SectionHeading({ title, description }: { title: string; description: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 border-l-2 border-accent pl-3 pt-2 first:pt-0">
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
+      <p className="text-sm text-muted-foreground">{description}</p>
+    </div>
+  );
+}
+
+function MonthlySwitcher({ options }: { options: { label: string; chart: ReactNode }[] }) {
+  const [index, setIndex] = useState(0);
+  return (
+    <div className="space-y-3">
+      <div
+        role="tablist"
+        aria-label="Indicador do histórico mensal"
+        className="flex flex-wrap gap-1.5"
+      >
+        {options.map((option, i) => (
+          <Button
+            key={option.label}
+            role="tab"
+            aria-selected={i === index}
+            size="sm"
+            variant={i === index ? "default" : "outline"}
+            className="h-8 rounded-full px-3"
+            onClick={() => setIndex(i)}
+          >
+            {option.label}
+          </Button>
+        ))}
+      </div>
+      {options[index]?.chart}
+    </div>
+  );
+}
+
 type SortKey = keyof Pick<
   SellerRow,
   | "name"
@@ -711,6 +748,10 @@ export function ComercialPage({
             )
           ) : (
             <>
+              <SectionHeading
+                title="Resultado do período"
+                description="Faturamento, ticket e desconto comparados com a meta do mês."
+              />
               <section className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
                 <div className="space-y-4">
                   {revenueCard}
@@ -758,7 +799,23 @@ export function ComercialPage({
                   />
                   {active === "comercial-operacional" ? occupancyCards?.[2] : null}
                 </div>
-                {active === "comercial" ? occupancyCards : null}
+              </section>
+              {active === "comercial" ? (
+                <>
+                  <SectionHeading
+                    title="Ocupação da frota"
+                    description="Mês atual e os dois seguintes, contra o mesmo mês do ano passado."
+                  />
+                  <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                    {occupancyCards}
+                  </section>
+                </>
+              ) : null}
+              <SectionHeading
+                title="Funil e acompanhamento"
+                description="Oportunidades, conversão e tarefas que precisam de atenção da equipe."
+              />
+              <section className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
                 <div className="space-y-4">
                   {opportunityCard}
                   <OpportunitySellerChart
@@ -805,6 +862,10 @@ export function ComercialPage({
 
               {active === "comercial" ? (
                 <>
+                  <SectionHeading
+                    title="Ritmo diário por vendedor"
+                    description="Como cada vendedor evoluiu dia a dia no período escolhido."
+                  />
                   <SellerLineChart
                     title="Oportunidades por vendedor por dia"
                     data={view?.dailyOpportunitiesBySeller ?? []}
@@ -823,67 +884,105 @@ export function ComercialPage({
               ) : null}
 
               {active === "comercial" ? (
-                <section className="grid gap-4 xl:grid-cols-2">
-                  <MonthlyBarChart
-                    title="Taxa de ocupação mensal"
-                    formula="Dias de aluguel dos veículos ÷ dias de frota disponíveis no mês"
-                    data={occupancyComparisons}
-                    dataKey="rate"
-                    valueName="Ocupação"
-                    formatter={pct}
-                    comparisonKey="yearAgoRate"
-                  />
-                  <MonthlyBarChart
-                    title="Taxa de conversão mensal"
-                    formula="Reservas ÷ oportunidades do mês"
-                    data={monthlyKpis}
-                    dataKey="conversao"
-                    valueName="Conversão"
-                    formatter={pct}
-                    comparisonKey="yearAgoConversion"
-                  />
-                  <MonthlyBarChart
-                    title="Faturamento mensal"
-                    formula="Soma do rack rate das reservas do mês"
-                    data={monthlyKpis}
-                    dataKey="faturamento"
-                    valueName="Faturamento"
-                    formatter={brl}
-                    currencyAxis
-                    comparisonKey="yearAgoRevenue"
-                  />
-                  <MonthlyBarChart
-                    title="Reservas mensais"
-                    formula="Reservas confirmadas criadas no mês"
-                    data={monthlyKpis}
-                    dataKey="reservas"
-                    valueName="Reservas"
-                    formatter={(value) => value.toLocaleString("pt-BR")}
-                    integerAxis
-                    comparisonKey="yearAgoReservations"
-                  />
-                  <MonthlyBarChart
-                    title="Ticket médio mensal"
-                    formula="Faturamento ÷ reservas do mês"
-                    data={monthlyKpis}
-                    dataKey="ticket"
-                    valueName="Ticket médio"
-                    formatter={brl}
-                    currencyAxis
-                    comparisonKey="yearAgoTicket"
-                  />
-                  <MonthlyBarChart
-                    title="Desconto médio mensal"
-                    formula="Desconto ÷ (valor cobrado + desconto) do mês"
-                    data={monthlyKpis}
-                    dataKey="descontoPct"
-                    valueName="Desconto médio"
-                    formatter={pct}
-                    percentageAxis
-                    comparisonKey="yearAgoDiscount"
-                    lowerIsBetter
-                  />
-                </section>
+                <SectionHeading
+                  title="Histórico mensal"
+                  description="Cada mês do período ao lado do mesmo mês do ano anterior."
+                />
+              ) : null}
+              {active === "comercial" ? (
+                <MonthlySwitcher
+                  options={[
+                    {
+                      label: "Ocupação",
+                      chart: (
+                        <MonthlyBarChart
+                          title="Taxa de ocupação mensal"
+                          formula="Dias de aluguel dos veículos ÷ dias de frota disponíveis no mês"
+                          data={occupancyComparisons}
+                          dataKey="rate"
+                          valueName="Ocupação"
+                          formatter={pct}
+                          comparisonKey="yearAgoRate"
+                        />
+                      ),
+                    },
+                    {
+                      label: "Conversão",
+                      chart: (
+                        <MonthlyBarChart
+                          title="Taxa de conversão mensal"
+                          formula="Reservas ÷ oportunidades do mês"
+                          data={monthlyKpis}
+                          dataKey="conversao"
+                          valueName="Conversão"
+                          formatter={pct}
+                          comparisonKey="yearAgoConversion"
+                        />
+                      ),
+                    },
+                    {
+                      label: "Faturamento",
+                      chart: (
+                        <MonthlyBarChart
+                          title="Faturamento mensal"
+                          formula="Soma do rack rate das reservas do mês"
+                          data={monthlyKpis}
+                          dataKey="faturamento"
+                          valueName="Faturamento"
+                          formatter={brl}
+                          currencyAxis
+                          comparisonKey="yearAgoRevenue"
+                        />
+                      ),
+                    },
+                    {
+                      label: "Reservas",
+                      chart: (
+                        <MonthlyBarChart
+                          title="Reservas mensais"
+                          formula="Reservas confirmadas criadas no mês"
+                          data={monthlyKpis}
+                          dataKey="reservas"
+                          valueName="Reservas"
+                          formatter={(value) => value.toLocaleString("pt-BR")}
+                          integerAxis
+                          comparisonKey="yearAgoReservations"
+                        />
+                      ),
+                    },
+                    {
+                      label: "Ticket médio",
+                      chart: (
+                        <MonthlyBarChart
+                          title="Ticket médio mensal"
+                          formula="Faturamento ÷ reservas do mês"
+                          data={monthlyKpis}
+                          dataKey="ticket"
+                          valueName="Ticket médio"
+                          formatter={brl}
+                          currencyAxis
+                          comparisonKey="yearAgoTicket"
+                        />
+                      ),
+                    },
+                    {
+                      label: "Desconto médio",
+                      chart: (
+                        <MonthlyBarChart
+                          title="Desconto médio mensal"
+                          formula="Desconto ÷ (valor cobrado + desconto) do mês"
+                          data={monthlyKpis}
+                          dataKey="descontoPct"
+                          valueName="Desconto médio"
+                          formatter={pct}
+                          percentageAxis
+                          comparisonKey="yearAgoDiscount"
+                          lowerIsBetter
+                        />
+                      ),
+                    },
+                  ]}
+                />
               ) : null}
 
               {active === "comercial" ? (
@@ -908,6 +1007,10 @@ export function ComercialPage({
                 </Card>
               ) : null}
 
+              <SectionHeading
+                title="Equipe"
+                description="Números de cada vendedor no período. Clique no título da coluna para ordenar."
+              />
               <Card className="overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
                   <div>
