@@ -978,8 +978,8 @@ function Dashboard() {
           <AttributionTable rows={attribution} loading={isLoading} />
 
           <CampaignTable
-            meta={data?.current.meta ?? []}
-            google={data?.current.google ?? []}
+            meta={originData?.meta ?? []}
+            google={originData?.google ?? []}
             loading={isLoading}
           />
         </div>
