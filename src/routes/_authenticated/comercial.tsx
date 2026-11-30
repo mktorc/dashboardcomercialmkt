@@ -766,7 +766,6 @@ export function ComercialPage({
                     expandable
                     showAttainment
                   />
-                  {active === "comercial-operacional" ? occupancyCards?.[0] : null}
                 </div>
                 <div className="space-y-4">
                   {ticketCard}
@@ -781,7 +780,6 @@ export function ComercialPage({
                     expandable
                     deltaMode="higher"
                   />
-                  {active === "comercial-operacional" ? occupancyCards?.[1] : null}
                 </div>
                 <div className="space-y-4">
                   {discountCard}
@@ -797,10 +795,9 @@ export function ComercialPage({
                     expandable
                     deltaMode="lower"
                   />
-                  {active === "comercial-operacional" ? occupancyCards?.[2] : null}
                 </div>
               </section>
-              {active === "comercial" ? (
+              {occupancyCards ? (
                 <>
                   <SectionHeading
                     title="Ocupação da frota"
@@ -1092,6 +1089,12 @@ export function ComercialPage({
                   </table>
                 </div>
               </Card>
+              {active === "comercial-operacional" && view ? (
+                <SectionHeading
+                  title="Comissão"
+                  description="Simulação da remuneração variável de cada vendedor no período."
+                />
+              ) : null}
               {active === "comercial-operacional" && view ? (
                 <CommissionModule
                   sellers={view.sellers.filter((x) => x.revenueGoal > 0 || x.faturamento > 0)}
@@ -2553,9 +2556,7 @@ function CommissionModule({
   return (
     <Card className="overflow-hidden p-5">
       <div className="flex items-center gap-1.5">
-        <h2 className="text-sm font-semibold text-foreground">
-          Simulador / Extrato de Remuneração Variável (Comissão)
-        </h2>
+        <h2 className="text-sm font-semibold text-foreground">Simulador de remuneração variável</h2>
         <InfoPopover
           icon={CircleHelp}
           ariaLabel="O que é o simulador de remuneração variável"
