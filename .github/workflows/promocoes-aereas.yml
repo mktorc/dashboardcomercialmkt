@@ -1,0 +1,38 @@
+# Promoções de passagens aéreas para Orlando/Miami (Gestor de Precificação → Prioridades). Lê o RSS de busca dos
+# blogs de promoção (grátis) 2x/dia e grava em public.promocoes_aereas. Roda aqui e não na Vercel para não gastar CPU.
+name: Promoções aéreas (Gestor de Precificação)
+
+on:
+  schedule:
+    - cron: '41 10 * * *'   # 07:41 em Brasília
+    - cron: '41 21 * * *'   # 18:41 em Brasília
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/precificacao/promocoes_aereas.py'
+      - '.github/workflows/promocoes-aereas.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: promocoes-aereas
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  coletar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Testar
+        run: python3 -m unittest scripts/precificacao/test_promocoes_aereas.py
+      - name: Coletar e gravar
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python3 scripts/precificacao/promocoes_aereas.py

@@ -35,6 +35,7 @@ import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { PeriodFilter } from "@/components/precificacao/PeriodFilter";
 import { normCategoria, rateKey } from "@/lib/categoria";
 import { SinaisDemanda } from "@/components/precificacao/SinaisDemanda";
+import { PromocoesAereas } from "@/components/precificacao/PromocoesAereas";
 import { useDemandaPreco } from "@/components/precificacao/useDemandaPreco";
 import { TODAS } from "@/lib/demanda-preco";
 import type { PickupCategoria } from "@/lib/decisao";
@@ -713,6 +714,8 @@ function Painel({
           </label>
         </PeriodFilter>
       </Card>
+
+      <PromocoesAereas periodo={range} />
 
       <SinaisDemanda
         periodo={range}
