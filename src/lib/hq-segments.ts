@@ -22,6 +22,12 @@ export type FleetVehicleRow = {
   class_label: string | null;
   current_location_id: number | null;
   hq_status: string | null;
+  /** Campos personalizados de compra do HQ (f225–f229). */
+  purchase_price: number | null;
+  expected_rest_value: number | null;
+  odometer_at_purchase: number | null;
+  purchase_date: string | null;
+  depreciation_months: number | null;
 };
 
 /** Id positivo do HQ ou null. */
@@ -31,6 +37,12 @@ const idOf = (v: unknown): number | null => {
 };
 const textOf = (v: unknown): string | null =>
   typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+
+const numOf = (v: unknown): number | null => {
+  if (v == null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
 
 const isDate = (v: unknown): v is string => typeof v === "string" && !Number.isNaN(Date.parse(v));
 
@@ -102,5 +114,10 @@ export function extractFleetVehicle(v: HqRecord): FleetVehicleRow | null {
     class_label: textOf(v["vehicle_class_label"]),
     current_location_id: idOf(v["current_location_id"]),
     hq_status: textOf(v["status"]),
+    purchase_price: numOf(v["f225"]),
+    expected_rest_value: numOf(v["f226"]),
+    odometer_at_purchase: numOf(v["f227"]),
+    purchase_date: isDate(v["f228"]) ? String(v["f228"]).slice(0, 10) : null,
+    depreciation_months: numOf(v["f229"]),
   };
 }
