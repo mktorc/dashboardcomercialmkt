@@ -103,7 +103,7 @@ const REGRAS: [string, string][] = [
   ["Folga, férias ou atestado", "Tire o dia do horário programado (ícone do relógio)."],
   [
     "Ninguém no horário (noite, fim de semana)",
-    "Os leads vão em rodízio para quem tem \"Recebe fora do expediente\" marcado no relógio.",
+    'Os leads vão em rodízio para quem tem "Recebe fora do expediente" marcado no relógio.',
   ],
   ["Vendedor sem horário programado", "A chave é só manual: ligada recebe, desligada não."],
 ];
@@ -166,6 +166,12 @@ function badgeOrigem(h: Historico) {
   if (origem === "ia" || h.status === "Distribuído")
     return (
       <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">Distribuído (IA)</Badge>
+    );
+  if (origem.startsWith("autodistribui"))
+    return (
+      <Badge className="bg-violet-600 text-white hover:bg-violet-600">
+        Autodistribuição (ClickMassa)
+      </Badge>
     );
   if (origem.startsWith("depart"))
     return <Badge className="bg-amber-500 text-white hover:bg-amber-500">Departamento</Badge>;

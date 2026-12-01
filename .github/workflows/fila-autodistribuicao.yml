@@ -1,0 +1,33 @@
+name: Fila de Leads - autodistribuição do ClickMassa
+
+on:
+  schedule:
+    # A cada 10 min: registra na fila os leads que o chatbot do ClickMassa entregou pela
+    # autodistribuição (cliente 5 min sem responder ao bot), que não passam por /api/fila/proximo.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      janela:
+        description: 'Janela em horas'
+        default: '3'
+
+concurrency:
+  group: fila-autodistribuicao
+  cancel-in-progress: false
+
+jobs:
+  registrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLICKMASSA_BASE_URL: ${{ secrets.CLICKMASSA_BASE_URL }}
+      CLICKMASSA_EMAIL: ${{ secrets.CLICKMASSA_EMAIL }}
+      CLICKMASSA_PASSWORD: ${{ secrets.CLICKMASSA_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - name: Registrar leads autodistribuídos
+        run: bun scripts/sync/fila-autodistribuicao.ts ${{ github.event.inputs.janela || '3' }}
