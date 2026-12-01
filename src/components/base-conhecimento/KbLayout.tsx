@@ -27,7 +27,7 @@ import { KbChat } from "./KbChat";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { KbSearchPalette } from "./KbSearchPalette";
 import { catIcon } from "./kb-icons";
-import { isRecent, useFavorites } from "./kb-api";
+import { isRecent, useFavorites, useTemHub } from "./kb-api";
 
 const navItem =
   "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -46,6 +46,7 @@ function Sidebar({
   onCollapse?: () => void;
 }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
+  const temHub = useTemHub();
   const base = `/base-conhecimento/${data.area}`;
   const hasArticles = (id: string) =>
     data.articles.some((a) => a.category === id) ||
@@ -285,9 +286,11 @@ function Sidebar({
             <Settings2 className="size-4" /> Administração
           </Link>
         )}
-        <Link to="/app" onClick={onNavigate} className={`${navItem} ${navIdle}`}>
-          <LayoutGrid className="size-4" /> Voltar aos módulos
-        </Link>
+        {temHub && (
+          <Link to="/app" onClick={onNavigate} className={`${navItem} ${navIdle}`}>
+            <LayoutGrid className="size-4" /> Voltar aos módulos
+          </Link>
+        )}
       </div>
     </nav>
   );

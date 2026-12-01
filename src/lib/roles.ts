@@ -66,6 +66,15 @@ export function homeOf(access: Access): HomePath | "/app" {
   return HOME_ORDER.find(([m]) => access.modules.includes(m))?.[1] ?? "/app";
 }
 
+// Sem a barra lateral, o hub é o único jeito de trocar de módulo: perfis com mais de um ficam nele.
+const PAGINAS_HUB = ["dashboard", "comercial", "comercial-operacional", "comissoes", "fila-leads", "frota", "base-conhecimento"] as const;
+export const temVariosModulos = (access: Access) =>
+  PAGINAS_HUB.filter((p) => canAccess(access, p)).length > 1;
+
+/** O hub (/app) manda este usuário direto para a própria página? Aí "Voltar aos módulos" só recarrega a mesma tela. */
+export const semHub = (access: Access | null) =>
+  !!access && !access.admin && !temVariosModulos(access) && homeOf(access) !== "/app";
+
 /** Áreas da Base de Conhecimento que o usuário pode abrir. */
 export type KbArea = "comercial" | "cs";
 export function kbAreasOf(access: Access | null): KbArea[] {

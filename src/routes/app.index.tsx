@@ -7,11 +7,10 @@ import {
   getMyEmail,
   getMyAccess,
   homeOf,
+  temVariosModulos,
 } from "@/lib/roles";
 
-const PAGINAS = ["dashboard", "comercial", "comercial-operacional", "comissoes"] as const;
 // Sem a barra lateral, o hub é o único jeito de trocar de módulo: perfis com mais de um (o Controle de Reservas também conta) ficam nele.
-const temVariosModulos = (access: Access) => PAGINAS.filter((p) => canAccess(access, p)).length > 1;
 
 // Hub público: sem login o visitante escolhe entre entrar e o acesso público.
 export const Route = createFileRoute("/app/")({

@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { getMyAccess, semHub } from "@/lib/roles";
 import { supabase } from "@/integrations/supabase/client";
 
 export type KbArea = "comercial" | "cs";
@@ -357,4 +358,10 @@ export function useLogMiss(area: KbArea, q: string, empty: boolean) {
     }, 1500);
     return () => clearTimeout(h);
   }, [area, q, empty]);
+}
+
+/** Mostrar "Voltar aos módulos"? Quem só tem a Base seria mandado de volta para cá pelo hub. */
+export function useTemHub() {
+  const q = useQuery({ queryKey: ["my-access"], queryFn: getMyAccess, staleTime: 5 * 60_000 });
+  return !!q.data && !semHub(q.data);
 }

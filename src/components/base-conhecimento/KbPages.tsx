@@ -38,6 +38,7 @@ import {
   type Article,
   type KbArea,
   type KbAreaData,
+  useTemHub,
 } from "./kb-api";
 
 // Atalhos do dia a dia de cada área (ids de artigos).
@@ -702,6 +703,7 @@ export function KbAreaChooser({
   counts: Record<string, number>;
   loading: boolean;
 }) {
+  const temHub = useTemHub();
   return (
     <div className="mx-auto flex min-h-screen max-w-4xl flex-col justify-center gap-8 bg-background px-4 py-12">
       <div className="space-y-2 text-center">
@@ -749,9 +751,11 @@ export function KbAreaChooser({
                 );
               })}
       </div>
-      <Link to="/app" className="mx-auto text-sm text-muted-foreground hover:text-foreground">
-        Voltar aos módulos
-      </Link>
+      {temHub && (
+        <Link to="/app" className="mx-auto text-sm text-muted-foreground hover:text-foreground">
+          Voltar aos módulos
+        </Link>
+      )}
     </div>
   );
 }
