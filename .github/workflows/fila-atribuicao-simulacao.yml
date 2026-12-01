@@ -1,0 +1,33 @@
+name: Fila de Leads - simulação de atribuição
+
+on:
+  schedule:
+    # A cada 5 min: só LÊ o ClickMassa e grava em fila_simulacao quem a fila escolheria para cada
+    # atendimento pendente (sem dono). Nada é transferido no ClickMassa.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      janela:
+        description: 'Janela em horas'
+        default: '2'
+
+concurrency:
+  group: fila-atribuicao-simulacao
+  cancel-in-progress: false
+
+jobs:
+  simular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLICKMASSA_BASE_URL: ${{ secrets.CLICKMASSA_BASE_URL }}
+      CLICKMASSA_EMAIL: ${{ secrets.CLICKMASSA_EMAIL }}
+      CLICKMASSA_PASSWORD: ${{ secrets.CLICKMASSA_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - name: Simular atribuição dos pendentes
+        run: bun scripts/sync/fila-atribuicao.ts ${{ github.event.inputs.janela || '2' }}
