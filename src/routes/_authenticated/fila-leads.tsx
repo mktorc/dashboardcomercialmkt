@@ -1,8 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Clock, Info, Plus, Trash2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -91,7 +92,36 @@ const fmt = (iso: string) =>
     minute: "2-digit",
   });
 
-// Documentação da Fila de Leads, recolhida por padrão. Estado em 01/12/2026.
+const TZ = "America/Sao_Paulo";
+const diaDe = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { timeZone: TZ });
+function rotuloDia(iso: string): string {
+  const d = diaDe(iso);
+  if (d === diaDe(new Date().toISOString())) return "Hoje";
+  if (d === diaDe(new Date(Date.now() - 86_400_000).toISOString())) return "Ontem";
+  return new Date(iso).toLocaleDateString("pt-BR", {
+    timeZone: TZ,
+    weekday: "long",
+    day: "2-digit",
+    month: "2-digit",
+  });
+}
+function haQuanto(iso: string): string {
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  if (min < 1) return "agora há pouco";
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `há ${h} h${min % 60 ? ` ${min % 60} min` : ""}`;
+  return fmt(iso);
+}
+// "~", " " e afins (nome de perfil sem letras) contam como sem nome.
+const nomeLead = (n: string | null) => (n && /[\p{L}\p{N}]/u.test(n) ? n.trim() : "Sem nome");
+function telefoneBR(t: string | null): string {
+  const d = (t ?? "").replace(/\D/g, "");
+  const m = d.match(/^55(\d{2})(\d{4,5})(\d{4})$/);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : t || "—";
+}
+
+// Documentação da Fila de Leads (recolhida por padrão). Atualizar junto com as regras.
 const REGRAS: [string, string][] = [
   ["Começa o turno do horário programado", "A chave liga sozinha e a pessoa entra na fila."],
   ["Termina o turno", "A chave desliga sozinha e a pessoa para de receber."],
@@ -108,91 +138,148 @@ const REGRAS: [string, string][] = [
   ["Vendedor sem horário programado", "A chave é só manual: ligada recebe, desligada não."],
 ];
 
-const ORIGENS: [string, string][] = [
-  [
-    "IA (verde)",
-    "O chatbot pediu um vendedor à fila na hora. A fila escolhe e o lead entra na hora.",
-  ],
-  [
-    "Fila automática (verde-água)",
-    "O cliente ficou 5 min sem responder ao robô e ninguém tinha assumido. A fila escolhe pelo rodízio e transfere o atendimento no ClickMassa.",
-  ],
-  [
-    "Autodistribuição (roxo)",
-    "Entrega antiga do próprio ClickMassa. Desde 01/12 nenhum vendedor recebe mais por ela, então não deve aparecer leads novos assim.",
-  ],
-  [
-    "Departamento (âmbar)",
-    "Atendimento que entrou direto em um departamento, sem passar pela fila.",
-  ],
+// Por onde o lead chega: mesmas etiquetas do Histórico (ORIGEM_ESTILO, declarado mais abaixo).
+const ORIGENS: {
+  rotulo: string;
+  estilo: "ia" | "fila" | "auto" | "depto" | "externo";
+  texto: string;
+}[] = [
+  {
+    rotulo: "IA",
+    estilo: "ia",
+    texto: "O robô conversou com o cliente e pediu um vendedor à fila na hora.",
+  },
+  {
+    rotulo: "Fila automática",
+    estilo: "fila",
+    texto:
+      "O cliente parou de responder ao robô. A fila escolheu o vendedor e transferiu o atendimento no ClickMassa.",
+  },
+  {
+    rotulo: "Lead externo",
+    estilo: "externo",
+    texto: "Um vendedor registrou aqui um lead que pegou por fora (WhatsApp direto, indicação).",
+  },
+  {
+    rotulo: "Autodistribuição",
+    estilo: "auto",
+    texto:
+      "Entrega antiga do próprio ClickMassa. Desligada desde 01/12; não aparece em leads novos.",
+  },
+];
+
+const PASSOS: { titulo: string; texto: string }[] = [
+  {
+    titulo: "O cliente chama no WhatsApp ou no Instagram",
+    texto: "O robô atende primeiro e tira as dúvidas iniciais.",
+  },
+  {
+    titulo: "O robô entrega, ou o cliente para de responder",
+    texto:
+      "Se o robô terminar, ele pede um vendedor à fila. Se o cliente ficar 5 min em silêncio, a própria fila assume.",
+  },
+  {
+    titulo: "A fila escolhe pelo rodízio",
+    texto:
+      "Vai para quem está recebendo e há mais tempo sem lead. Fora do expediente, para quem cobre fora do expediente.",
+  },
+  {
+    titulo: "O vendedor recebe no ClickMassa",
+    texto: "O lead aparece no Histórico e o vendedor vai para o fim do rodízio.",
+  },
+];
+
+const FORA: string[] = [
+  "Cliente que já é da carteira de um vendedor volta direto para ele, sem passar pelo rodízio.",
+  "Atendimento que alguém já assumiu não é mexido.",
+  'Cliente de reserva da equipe (nome como "#1234 Fulano") não é lead.',
 ];
 
 function ComoFunciona() {
   return (
-    <details className="group rounded-lg border bg-card p-4 text-sm">
-      <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-foreground">
-        <Info className="size-4 shrink-0 text-primary" />
-        Como funciona a Fila de Leads hoje
-        <span className="ml-auto text-xs text-muted-foreground group-open:hidden">ver</span>
+    <details className="group rounded-xl border bg-card">
+      <summary className="flex cursor-pointer list-none items-start gap-3 p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <Info className="mt-0.5 size-4 shrink-0 text-primary" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium text-foreground">Como a fila funciona</span>
+          <span className="block text-sm text-muted-foreground">
+            Todo lead novo vai em rodízio para quem está recebendo. Ninguém escolhe à mão.
+          </span>
+        </span>
+        <span className="shrink-0 text-xs text-primary group-open:hidden">ver detalhes</span>
+        <span className="hidden shrink-0 text-xs text-muted-foreground group-open:inline">
+          fechar
+        </span>
       </summary>
 
-      <h3 className="mt-4 font-medium text-foreground">Quem recebe o lead</h3>
-      <p className="mt-2 text-muted-foreground">
-        A chave <strong>"Recebendo leads"</strong> mostra quem está recebendo <strong>agora</strong>
-        . Os leads vão em rodízio: recebe primeiro quem está há mais tempo sem receber.
-      </p>
-      <dl className="mt-3 divide-y">
-        {REGRAS.map(([quando, entao]) => (
-          <div key={quando} className="grid gap-1 py-2 sm:grid-cols-2 sm:gap-4">
-            <dt className="font-medium text-foreground">{quando}</dt>
-            <dd className="text-muted-foreground">{entao}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className="mt-3 text-xs text-muted-foreground">
-        Se ninguém estiver recebendo e ninguém cobrir fora do expediente, a IA fica sem vendedor
-        para entregar o lead.
-      </p>
+      <div className="space-y-6 border-t px-4 pb-5 pt-4 text-sm">
+        <section className="space-y-3">
+          <h3 className="font-medium text-foreground">O caminho de um lead</h3>
+          <ol className="space-y-3">
+            {PASSOS.map((p, i) => (
+              <li key={p.titulo} className="flex gap-3">
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/15 text-xs font-semibold tabular-nums text-foreground">
+                  {i + 1}
+                </span>
+                <div className="space-y-0.5 pt-0.5">
+                  <p className="font-medium text-foreground">{p.titulo}</p>
+                  <p className="text-muted-foreground">{p.texto}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
 
-      <h3 className="mt-5 font-medium text-foreground">Por onde o lead chega</h3>
-      <dl className="mt-3 divide-y">
-        {ORIGENS.map(([nome, o]) => (
-          <div key={nome} className="grid gap-1 py-2 sm:grid-cols-2 sm:gap-4">
-            <dt className="font-medium text-foreground">{nome}</dt>
-            <dd className="text-muted-foreground">{o}</dd>
-          </div>
-        ))}
-      </dl>
+        <section className="space-y-3">
+          <h3 className="font-medium text-foreground">A chave "Recebendo leads"</h3>
+          <dl className="divide-y rounded-lg border">
+            {REGRAS.map(([quando, entao]) => (
+              <div
+                key={quando}
+                className="grid gap-1 px-3 py-2.5 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-4"
+              >
+                <dt className="font-medium text-foreground">{quando}</dt>
+                <dd className="text-muted-foreground">{entao}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-xs text-muted-foreground">
+            Se ninguém estiver recebendo e ninguém cobrir fora do expediente, o lead fica sem
+            vendedor até alguém ligar a chave.
+          </p>
+        </section>
 
-      <h3 className="mt-5 font-medium text-foreground">Lead que chega sem vendedor</h3>
-      <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
-        <li>O cliente abre um atendimento novo no WhatsApp e fala com o robô.</li>
-        <li>
-          Se o cliente ficar <strong>5 minutos sem responder</strong> e ninguém tiver assumido, a
-          fila escolhe o vendedor pelo rodízio e transfere o atendimento no ClickMassa.
-        </li>
-        <li>
-          O lead aparece aqui como <strong>Fila automática</strong>, e o vendedor vai para o fim do
-          rodízio.
-        </li>
-        <li>Se alguém assumir antes, ou o atendimento já tiver dono, a fila não mexe nele.</li>
-        <li>
-          Cliente que já tem carteira com um vendedor volta direto para ele e não entra no rodízio.
-        </li>
-        <li>
-          Cliente de reserva da equipe (nome no formato "#1234 Fulano") não é lead e fica fora.
-        </li>
-      </ol>
+        <section className="space-y-3">
+          <h3 className="font-medium text-foreground">
+            O que cada etiqueta do Histórico quer dizer
+          </h3>
+          <ul className="space-y-2.5">
+            {ORIGENS.map((o) => (
+              <li key={o.rotulo} className="flex items-start gap-3">
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "mt-0.5 w-32 shrink-0 justify-center font-medium",
+                    ORIGEM_ESTILO[o.estilo],
+                  )}
+                >
+                  {o.rotulo}
+                </Badge>
+                <span className="text-muted-foreground">{o.texto}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-      <h3 className="mt-5 font-medium text-foreground">Estado atual (01/12/2026)</h3>
-      <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-        <li>A autodistribuição do ClickMassa está desligada para os quatro vendedores.</li>
-        <li>A Fila automática está ligada e transfere os leads sem dono.</li>
-        <li>
-          Os leads desta tela vêm dos avisos do ClickMassa em tempo quase real, então o que aparece
-          aqui chega logo depois de acontecer.
-        </li>
-      </ul>
+        <section className="space-y-2">
+          <h3 className="font-medium text-foreground">Fica fora do rodízio</h3>
+          <ul className="list-disc space-y-1 pl-5 text-muted-foreground marker:text-primary/60">
+            {FORA.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </section>
+      </div>
     </details>
   );
 }
@@ -222,28 +309,33 @@ function ordenarFila(vs: Vendedor[]) {
   });
 }
 
-function badgeOrigem(h: Historico) {
+// Etiquetas em tom suave (fundo translúcido + texto da mesma cor): legíveis no tema escuro.
+const ORIGEM_ESTILO = {
+  fila: "border-teal-500/30 bg-teal-500/15 text-teal-300",
+  ia: "border-emerald-500/30 bg-emerald-500/15 text-emerald-300",
+  auto: "border-violet-500/30 bg-violet-500/15 text-violet-300",
+  depto: "border-amber-500/30 bg-amber-500/15 text-amber-300",
+  externo: "border-sky-500/30 bg-sky-500/15 text-sky-300",
+} as const;
+
+function origemDe(h: Historico): { rotulo: string; estilo: keyof typeof ORIGEM_ESTILO } {
   const origem = (h.origem ?? "").toLowerCase();
   // A fila automática grava status "Distribuído": por isso ela é checada antes da IA.
-  if (origem.startsWith("fila autom"))
-    return <Badge className="bg-teal-600 text-white hover:bg-teal-600">Fila automática</Badge>;
-  if (origem === "ia" || h.status === "Distribuído")
-    return (
-      <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">Distribuído (IA)</Badge>
-    );
-  if (origem.startsWith("autodistribui"))
-    return (
-      <Badge className="bg-violet-600 text-white hover:bg-violet-600">
-        Autodistribuição (ClickMassa)
-      </Badge>
-    );
-  if (origem.startsWith("depart"))
-    return <Badge className="bg-amber-500 text-white hover:bg-amber-500">Departamento</Badge>;
-  return <Badge className="bg-sky-600 text-white hover:bg-sky-600">{h.origem ?? "Externo"}</Badge>;
+  if (origem.startsWith("fila autom")) return { rotulo: "Fila automática", estilo: "fila" };
+  if (origem === "ia" || h.status === "Distribuído") return { rotulo: "IA", estilo: "ia" };
+  if (origem.startsWith("autodistribui")) return { rotulo: "Autodistribuição", estilo: "auto" };
+  if (origem.startsWith("depart")) return { rotulo: "Departamento", estilo: "depto" };
+  return { rotulo: h.origem ?? "Externo", estilo: "externo" };
 }
 
-const selectCls =
-  "h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground";
+function badgeOrigem(h: Historico) {
+  const o = origemDe(h);
+  return (
+    <Badge variant="outline" className={cn("shrink-0 font-medium", ORIGEM_ESTILO[o.estilo])}>
+      {o.rotulo}
+    </Badge>
+  );
+}
 
 function FilaLeadsPage() {
   const qc = useQueryClient();
@@ -266,23 +358,33 @@ function FilaLeadsPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <main className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+      <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
         <Button asChild variant="outline" size="sm">
           <Link to="/app">
             <ArrowLeft className="mr-1 size-4" /> Voltar aos Módulos
           </Link>
         </Button>
-        <div>
-          <h1 className="text-2xl font-semibold text-foreground">Fila de Leads</h1>
+        <header className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Fila de Leads</h1>
           <p className="text-sm text-muted-foreground">
-            Fila única de distribuição, alimentada pela IA e pelos vendedores.
+            {vendedores.isLoading
+              ? "Carregando a equipe…"
+              : fila.length
+                ? `${lista.filter(disponivel).length} recebendo agora · próximo lead vai para ${fila[0]!.nome}`
+                : "Ninguém recebendo leads agora."}
           </p>
-        </div>
-        <Tabs defaultValue="externo">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="externo">Lead Externo</TabsTrigger>
-            <TabsTrigger value="equipe">Equipe</TabsTrigger>
-            <TabsTrigger value="historico">Histórico</TabsTrigger>
+        </header>
+        <Tabs defaultValue="equipe">
+          <TabsList className="grid h-11 w-full grid-cols-3">
+            <TabsTrigger value="equipe" className="h-9">
+              Equipe
+            </TabsTrigger>
+            <TabsTrigger value="historico" className="h-9">
+              Histórico
+            </TabsTrigger>
+            <TabsTrigger value="externo" className="h-9">
+              Lead externo
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="externo">
             <ExternoTab
@@ -301,7 +403,11 @@ function FilaLeadsPage() {
             />
           </TabsContent>
           <TabsContent value="historico">
-            <HistoricoTab rows={historico.data ?? []} loading={historico.isLoading} />
+            <HistoricoTab
+              rows={historico.data ?? []}
+              loading={historico.isLoading}
+              vendedores={lista.map((v) => v.nome)}
+            />
           </TabsContent>
         </Tabs>
       </main>
@@ -334,47 +440,72 @@ function ExternoTab({
   });
   const pronto = userId && nome.trim() && telefone.trim();
   return (
-    <Card className="space-y-4 p-5">
-      <p className="text-sm text-muted-foreground">
-        Use quando você pegou um lead por fora (WhatsApp direto, indicação). Você vai pro final da
-        fila.
-      </p>
-      <div className="space-y-1.5">
-        <Label htmlFor="fila-vendedor">Vendedor</Label>
-        <select
-          id="fila-vendedor"
-          className={selectCls}
-          value={userId}
-          onChange={(e) => setUserId(e.target.value)}
-        >
-          <option value="">Selecione…</option>
-          {ativos.map((v) => (
-            <option key={v.id} value={v.cm_user_id}>
-              {v.nome}
-            </option>
-          ))}
-        </select>
+    <Card className="mt-4 space-y-5 p-5">
+      <div className="space-y-1">
+        <h2 className="font-medium text-foreground">Registrar um lead que chegou por fora</h2>
+        <p className="text-sm text-muted-foreground">
+          WhatsApp direto, indicação, ligação. O lead entra no histórico e quem pegou vai para o fim
+          da fila.
+        </p>
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="fila-nome">Nome do lead</Label>
-        <Input id="fila-nome" value={nome} onChange={(e) => setNome(e.target.value)} />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="fila-tel">Telefone do lead</Label>
-        <Input
-          id="fila-tel"
-          type="tel"
-          inputMode="tel"
-          value={telefone}
-          onChange={(e) => setTelefone(e.target.value)}
-        />
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium text-foreground">Quem pegou o lead</legend>
+        {ativos.length ? (
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {ativos.map((v) => {
+              const sel = userId === String(v.cm_user_id);
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  aria-pressed={sel}
+                  onClick={() => setUserId(String(v.cm_user_id))}
+                  className={cn(
+                    "h-11 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    sel
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-input bg-background text-foreground hover:bg-accent",
+                  )}
+                >
+                  {v.nome.split(" ")[0]}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nenhum vendedor cadastrado na fila.</p>
+        )}
+      </fieldset>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="fila-nome">Nome do lead</Label>
+          <Input
+            id="fila-nome"
+            className="h-11"
+            autoComplete="off"
+            value={nome}
+            onChange={(e) => setNome(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="fila-tel">Telefone com DDD</Label>
+          <Input
+            id="fila-tel"
+            className="h-11"
+            type="tel"
+            inputMode="tel"
+            placeholder="(11) 91234-5678"
+            value={telefone}
+            onChange={(e) => setTelefone(e.target.value)}
+          />
+        </div>
       </div>
       <Button
-        className="w-full"
+        className="h-11 w-full"
         disabled={!pronto || registrar.isPending}
         onClick={() => registrar.mutate()}
       >
-        Registrar e ir pro fim da fila
+        {registrar.isPending ? "Registrando…" : "Registrar e ir para o fim da fila"}
       </Button>
     </Card>
   );
@@ -432,81 +563,137 @@ function EquipeTab({
   });
 
   const posicao = new Map(fila.map((v, i) => [v.id, i + 1]));
+  // Recebendo primeiro (na ordem do rodízio), depois os parados por nome.
+  const ordenados = [...lista].sort(
+    (a, b) => (posicao.get(a.id) ?? 99) - (posicao.get(b.id) ?? 99) || a.nome.localeCompare(b.nome),
+  );
 
   return (
-    <div className="space-y-4">
-      <Card className="p-4">
-        <p className="text-sm font-medium text-foreground">
-          {fila.length ? (
-            <>Próximo → {fila.map((v) => v.nome).join(" → ")}</>
-          ) : (
-            "Nenhum vendedor ativo na fila."
-          )}
-        </p>
-      </Card>
-      <ComoFunciona />
-      <div className="flex justify-end">
-        <Button size="sm" onClick={() => setAberto(true)}>
-          <Plus className="mr-1 size-4" /> Adicionar vendedor
-        </Button>
-      </div>
-      {loading ? <p className="text-sm text-muted-foreground">Carregando…</p> : null}
-      {lista.map((v) => (
-        <Card key={v.id} className="flex items-center gap-3 p-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-foreground">{v.nome}</span>
-              {posicao.get(v.id) ? (
-                <Badge variant={posicao.get(v.id) === 1 ? "default" : "secondary"}>
-                  {posicao.get(v.id) === 1 ? "Próximo" : `${posicao.get(v.id)}º`}
-                </Badge>
-              ) : null}
-              {v.usar_horario && v.forcar_ativo ? (
-                <Badge className="bg-amber-500 text-white hover:bg-amber-500">
-                  Plantão fora do horário
-                </Badge>
-              ) : null}
-              {v.cobre_fora_expediente ? (
-                <Badge variant="outline">Cobre fora do expediente</Badge>
-              ) : null}
-            </div>
-            <p className="text-xs text-muted-foreground">{situacao(v)}</p>
-            <p className="text-xs text-muted-foreground">
-              Último lead: {v.ultimo_lead_at ? fmt(v.ultimo_lead_at) : "—"}
-            </p>
-            <button
-              type="button"
-              className="mt-1 flex items-center gap-1 text-left text-xs text-primary hover:underline"
-              onClick={() => setEditarHorario(v)}
-            >
-              <Clock className="size-3 shrink-0" />
-              {v.usar_horario ? resumoHorarios(v.horarios ?? null) : "Sem horário programado"}
-            </button>
-          </div>
-          <div className="flex flex-col items-center gap-1">
-            <Switch
-              checked={disponivel(v)}
-              disabled={toggle.isPending}
-              onCheckedChange={() => toggle.mutate(v)}
-              aria-label={`${disponivel(v) ? "Parar de receber" : "Receber leads"}: ${v.nome}`}
-            />
-            <span className="text-[10px] leading-tight text-muted-foreground">
-              {disponivel(v) ? "Recebendo" : "Parado"}
-            </span>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={`Remover ${v.nome}`}
-            onClick={() => setRemover(v)}
-          >
-            <Trash2 className="size-4" />
+    <div className="mt-4 space-y-5">
+      <section aria-label="Ordem do rodízio" className="rounded-xl border bg-card p-4">
+        <p className="text-sm text-muted-foreground">Ordem do rodízio agora</p>
+        {fila.length ? (
+          <ol className="mt-3 flex flex-wrap items-center gap-2">
+            {fila.map((v, i) => (
+              <li
+                key={v.id}
+                className={cn(
+                  "flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm",
+                  i === 0
+                    ? "border-primary/40 bg-primary/15 font-medium text-foreground"
+                    : "border-border text-muted-foreground",
+                )}
+              >
+                <span className="tabular-nums text-xs opacity-70">{i + 1}</span>
+                {v.nome.split(" ")[0]}
+                {i === 0 ? <span className="text-xs text-primary">próximo</span> : null}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="mt-2 text-sm font-medium text-foreground">
+            Ninguém recebendo. Os leads da IA ficam sem vendedor até alguém ligar a chave.
+          </p>
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-medium text-foreground">Vendedores</h2>
+          <Button size="sm" variant="outline" onClick={() => setAberto(true)}>
+            <Plus className="mr-1 size-4" /> Adicionar
           </Button>
-        </Card>
-      ))}
-      {!loading && lista.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nenhum vendedor cadastrado.</p>
-      ) : null}
+        </div>
+        <div className="divide-y rounded-xl border bg-card">
+          {loading ? <p className="p-4 text-sm text-muted-foreground">Carregando…</p> : null}
+          {!loading && lista.length === 0 ? (
+            <p className="p-4 text-sm text-muted-foreground">Nenhum vendedor cadastrado.</p>
+          ) : null}
+          {ordenados.map((v) => {
+            const on = disponivel(v);
+            const pausado = !!v.pausado_ate && new Date(v.pausado_ate) > new Date();
+            const pos = posicao.get(v.id);
+            return (
+              <div key={v.id} className="flex items-center gap-3 p-4">
+                <span
+                  aria-hidden
+                  className={cn(
+                    "size-2.5 shrink-0 rounded-full",
+                    on
+                      ? v.usar_horario && v.forcar_ativo
+                        ? "bg-amber-400"
+                        : "bg-emerald-400"
+                      : pausado
+                        ? "bg-amber-400/60"
+                        : "bg-muted-foreground/40",
+                  )}
+                />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-medium text-foreground">{v.nome}</span>
+                    {pos === 1 ? (
+                      <Badge variant="outline" className="border-primary/40 bg-primary/15">
+                        Próximo
+                      </Badge>
+                    ) : null}
+                    {v.usar_horario && v.forcar_ativo ? (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-500/30 bg-amber-500/15 text-amber-300"
+                      >
+                        Plantão
+                      </Badge>
+                    ) : null}
+                    {v.cobre_fora_expediente ? (
+                      <Badge variant="outline" className="font-normal text-muted-foreground">
+                        Cobre fora do expediente
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <p className="text-sm text-muted-foreground">{situacao(v)}</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span title={v.ultimo_lead_at ? fmt(v.ultimo_lead_at) : undefined}>
+                      Último lead {v.ultimo_lead_at ? haQuanto(v.ultimo_lead_at) : ": nenhum"}
+                    </span>
+                    <button
+                      type="button"
+                      className="flex min-h-6 items-center gap-1 text-left text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() => setEditarHorario(v)}
+                    >
+                      <Clock className="size-3 shrink-0" />
+                      {v.usar_horario
+                        ? resumoHorarios(v.horarios ?? null)
+                        : "Sem horário programado"}
+                    </button>
+                  </div>
+                </div>
+                <label className="flex shrink-0 cursor-pointer flex-col items-center gap-1">
+                  <Switch
+                    checked={on}
+                    disabled={toggle.isPending}
+                    onCheckedChange={() => toggle.mutate(v)}
+                    aria-label={`${on ? "Parar de receber" : "Receber leads"}: ${v.nome}`}
+                  />
+                  <span className="text-[11px] leading-tight text-muted-foreground">
+                    {on ? "Recebendo" : "Parado"}
+                  </span>
+                </label>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                  aria-label={`Remover ${v.nome}`}
+                  onClick={() => setRemover(v)}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <ComoFunciona />
 
       <Dialog open={aberto} onOpenChange={setAberto}>
         <DialogContent>
@@ -732,22 +919,119 @@ function HorarioDialog({
   );
 }
 
-function HistoricoTab({ rows, loading }: { rows: Historico[]; loading: boolean }) {
-  if (loading) return <p className="text-sm text-muted-foreground">Carregando…</p>;
-  if (!rows.length) return <p className="text-sm text-muted-foreground">Nenhum lead registrado.</p>;
+function HistoricoTab({
+  rows,
+  loading,
+  vendedores,
+}: {
+  rows: Historico[];
+  loading: boolean;
+  vendedores: string[];
+}) {
+  const [filtro, setFiltro] = useState("");
+  const hoje = diaDe(new Date().toISOString());
+  const contagemHoje = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const v of vendedores) m.set(v, 0);
+    for (const h of rows)
+      if (h.vendedor_nome && diaDe(h.created_at) === hoje)
+        m.set(h.vendedor_nome, (m.get(h.vendedor_nome) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [rows, vendedores, hoje]);
+  const grupos = useMemo(() => {
+    const out: { dia: string; itens: Historico[] }[] = [];
+    for (const h of rows) {
+      if (filtro && h.vendedor_nome !== filtro) continue;
+      const dia = rotuloDia(h.created_at);
+      const ultimo = out[out.length - 1];
+      if (ultimo?.dia === dia) ultimo.itens.push(h);
+      else out.push({ dia, itens: [h] });
+    }
+    return out;
+  }, [rows, filtro]);
+
+  if (loading) return <p className="mt-4 text-sm text-muted-foreground">Carregando…</p>;
+  if (!rows.length)
+    return <p className="mt-4 text-sm text-muted-foreground">Nenhum lead registrado ainda.</p>;
+
   return (
-    <div className="space-y-3">
-      {rows.map((h) => (
-        <Card key={h.id} className="space-y-1 p-4">
-          <div className="flex items-start justify-between gap-2">
-            <span className="font-medium text-foreground">{h.nome_lead || "Sem nome"}</span>
-            {badgeOrigem(h)}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {h.telefone || "—"} · {h.vendedor_nome || "—"}
-          </p>
-          <p className="text-xs text-muted-foreground">{fmt(h.created_at)}</p>
-        </Card>
+    <div className="mt-4 space-y-5">
+      <section aria-label="Leads de hoje por vendedor" className="rounded-xl border bg-card p-4">
+        <p className="text-sm text-muted-foreground">Leads de hoje por vendedor</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            aria-pressed={!filtro}
+            onClick={() => setFiltro("")}
+            className={cn(
+              "rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              !filtro
+                ? "border-primary/40 bg-primary/15 text-foreground"
+                : "border-border text-muted-foreground hover:text-foreground",
+            )}
+          >
+            Todos
+          </button>
+          {contagemHoje.map(([nome, n]) => (
+            <button
+              key={nome}
+              type="button"
+              aria-pressed={filtro === nome}
+              onClick={() => setFiltro(filtro === nome ? "" : nome)}
+              className={cn(
+                "flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                filtro === nome
+                  ? "border-primary/40 bg-primary/15 text-foreground"
+                  : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {nome.split(" ")[0]}
+              <span className="font-semibold tabular-nums text-foreground">{n}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {grupos.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nenhum lead deste vendedor no histórico.</p>
+      ) : null}
+      {grupos.map((g) => (
+        <section key={g.dia} className="space-y-2">
+          <h3 className="text-sm font-medium capitalize text-foreground">
+            {g.dia} <span className="font-normal text-muted-foreground">· {g.itens.length}</span>
+          </h3>
+          <ul className="divide-y rounded-xl border bg-card">
+            {g.itens.map((h) => (
+              <li key={h.id} className="flex items-start gap-3 px-4 py-3">
+                <time
+                  dateTime={h.created_at}
+                  title={fmt(h.created_at)}
+                  className="w-11 shrink-0 pt-0.5 text-sm tabular-nums text-muted-foreground"
+                >
+                  {hhmm(h.created_at)}
+                </time>
+                <div className="min-w-0 flex-1">
+                  <p
+                    className={cn(
+                      "truncate font-medium",
+                      nomeLead(h.nome_lead) === "Sem nome"
+                        ? "text-muted-foreground"
+                        : "text-foreground",
+                    )}
+                  >
+                    {nomeLead(h.nome_lead)}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    <span className="tabular-nums">{telefoneBR(h.telefone)}</span>
+                    {" · "}
+                    <span className="text-foreground/80">{h.vendedor_nome || "Sem vendedor"}</span>
+                  </p>
+                </div>
+                {badgeOrigem(h)}
+              </li>
+            ))}
+          </ul>
+        </section>
       ))}
     </div>
   );
