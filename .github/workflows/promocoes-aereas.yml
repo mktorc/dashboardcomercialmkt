@@ -1,11 +1,10 @@
 # Promoções de passagens aéreas para Orlando/Miami (Gestor de Precificação → Prioridades). Lê o RSS de busca dos
-# blogs de promoção (grátis) 2x/dia e grava em public.promocoes_aereas. Roda aqui e não na Vercel para não gastar CPU.
+# blogs de promoção (grátis) 1x/dia e grava em public.promocoes_aereas. Roda aqui e não na Vercel para não gastar CPU.
 name: Promoções aéreas (Gestor de Precificação)
 
 on:
   schedule:
-    - cron: '41 10 * * *'   # 07:41 em Brasília
-    - cron: '41 21 * * *'   # 18:41 em Brasília
+    - cron: '41 10 * * *'   # 1x/dia, 07:41 em Brasília (o serviço de tarifas responde 503 se for muito acessado)
   push:
     branches: [main]
     paths:

@@ -33,7 +33,7 @@ const reais = (v: number | null) =>
   v == null ? "—" : `R$ ${v.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}`;
 
 /**
- * Datas exatas de passagem em promoção para Orlando/Miami (Melhores Destinos, 2x/dia). A data de ida é,
+ * Datas exatas de passagem em promoção para Orlando/Miami (Melhores Destinos, 1x/dia). A data de ida é,
  * aproximadamente, a de retirada do carro: datas com passagem barata tendem a ter mais procura.
  */
 export function PromocoesAereas({ periodo }: { periodo: { from: string; to: string } }) {
@@ -76,7 +76,7 @@ export function PromocoesAereas({ periodo }: { periodo: { from: string; to: stri
           <h2 className="font-semibold">Promoções aéreas</h2>
           <span className="text-xs text-muted-foreground">Orlando e Miami · datas de ida</span>
           <InfoTip>
-            Datas exatas das promoções de passagem publicadas no Melhores Destinos, coletadas 2x/dia
+            Datas exatas das promoções de passagem publicadas no Melhores Destinos, coletadas 1x/dia
             das principais origens do Brasil. A data de ida é, aproximadamente, a retirada do carro:
             nessas datas espere mais procura e segure descontos antes de baixar preço. Mostra só as
             idas dentro do período filtrado.

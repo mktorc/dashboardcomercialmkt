@@ -1,5 +1,5 @@
 -- Promoções de passagens aéreas para Orlando/Miami (Gestor de Precificação → Prioridades).
--- Gravadas pelo coletor scripts/precificacao/promocoes_aereas.py (GitHub Actions, 2x/dia) com a service role,
+-- Gravadas pelo coletor scripts/precificacao/promocoes_aereas.py (GitHub Actions, 1x/dia) com a service role,
 -- a partir do RSS de busca dos blogs de promoção. Rodar no SQL Editor do Supabase.
 CREATE TABLE IF NOT EXISTS public.promocoes_aereas (
   link text PRIMARY KEY,                   -- URL da matéria (chave de deduplicação)
