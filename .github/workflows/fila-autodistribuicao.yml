@@ -2,9 +2,9 @@ name: Fila de Leads - autodistribuição do ClickMassa
 
 on:
   schedule:
-    # A cada 10 min: registra na fila os leads que o chatbot do ClickMassa entregou pela
+    # A cada 10 min (minutos quebrados, que o GitHub atrasa menos): registra na fila os leads que o chatbot do ClickMassa entregou pela
     # autodistribuição (cliente 5 min sem responder ao bot), que não passam por /api/fila/proximo.
-    - cron: '*/10 * * * *'
+    - cron: '3,13,23,33,43,53 * * * *'
   workflow_dispatch:
     inputs:
       janela:

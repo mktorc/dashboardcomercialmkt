@@ -2,9 +2,9 @@ name: Fila de Leads - simulação de atribuição
 
 on:
   schedule:
-    # A cada 5 min: só LÊ o ClickMassa e grava em fila_simulacao quem a fila escolheria para cada
+    # A cada 5 min (minutos quebrados, que o GitHub atrasa menos): só LÊ o ClickMassa e grava em fila_simulacao quem a fila escolheria para cada
     # atendimento pendente (sem dono). Nada é transferido no ClickMassa.
-    - cron: '*/5 * * * *'
+    - cron: '1,6,11,16,21,26,31,36,41,46,51,56 * * * *'
   workflow_dispatch:
     inputs:
       janela:
