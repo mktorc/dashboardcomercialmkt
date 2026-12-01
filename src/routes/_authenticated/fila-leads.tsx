@@ -131,10 +131,13 @@ const REGRAS: [string, string][] = [
     "Você desliga a chave dentro do turno",
     "Pausa até o fim do turno de hoje. No próximo turno volta sozinha.",
   ],
-  ["Folga, férias ou atestado", "Tire o dia do horário programado (ícone do relógio)."],
+  [
+    "Folga, férias ou atestado",
+    "Tire o dia do expediente na aba Escala (ajustar, na linha do dia).",
+  ],
   [
     "Ninguém no horário (noite, fim de semana)",
-    'Os leads vão em rodízio para quem está de plantão (aba Plantão). Sem plantão cadastrado, vão para quem tem "Recebe fora do expediente" marcado no relógio.',
+    'Os leads vão em rodízio para quem está de plantão (aba Escala). Sem plantão cadastrado, vão para quem tem "Recebe fora do expediente" marcado na aba Escala.',
   ],
   ["Vendedor sem horário programado", "A chave é só manual: ligada recebe, desligada não."],
 ];
@@ -362,6 +365,7 @@ function FilaLeadsPage() {
     queryFn: () => api<{ plantoes: unknown[]; agora: number[] }>("plantoes"),
     refetchInterval: 60_000,
   });
+  const [aba, setAba] = useState("equipe");
   const lista = vendedores.data ?? [];
   const fila = ordenarFila([...lista], plantoes.data?.agora ?? []);
 
@@ -383,13 +387,13 @@ function FilaLeadsPage() {
                 : "Ninguém recebendo leads agora."}
           </p>
         </header>
-        <Tabs defaultValue="equipe">
+        <Tabs value={aba} onValueChange={setAba}>
           <TabsList className="grid h-11 w-full grid-cols-4">
             <TabsTrigger value="equipe" className="h-9">
               Equipe
             </TabsTrigger>
             <TabsTrigger value="plantao" className="h-9">
-              Plantão
+              Escala
             </TabsTrigger>
             <TabsTrigger value="historico" className="h-9">
               Histórico
@@ -413,6 +417,7 @@ function FilaLeadsPage() {
               loading={vendedores.isLoading}
               onDone={refresh}
               onErr={onErr}
+              onEscala={() => setAba("plantao")}
             />
           </TabsContent>
           <TabsContent value="plantao">
@@ -533,19 +538,20 @@ function EquipeTab({
   loading,
   onDone,
   onErr,
+  onEscala,
 }: {
   lista: Vendedor[];
   fila: Vendedor[];
   loading: boolean;
   onDone: () => void;
   onErr: (e: Error) => void;
+  onEscala: () => void;
 }) {
   const [aberto, setAberto] = useState(false);
   const [cm, setCm] = useState("");
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
   const [remover, setRemover] = useState<Vendedor | null>(null);
-  const [editarHorario, setEditarHorario] = useState<Vendedor | null>(null);
 
   const toggle = useMutation({
     mutationFn: (v: Vendedor) => api("toggle", { method: "POST", body: { id: v.id } }),
@@ -657,7 +663,7 @@ function EquipeTab({
                         variant="outline"
                         className="border-amber-500/30 bg-amber-500/15 text-amber-300"
                       >
-                        Plantão
+                        Sobreaviso
                       </Badge>
                     ) : null}
                     {v.cobre_fora_expediente ? (
@@ -674,7 +680,7 @@ function EquipeTab({
                     <button
                       type="button"
                       className="flex min-h-6 items-center gap-1 text-left text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      onClick={() => setEditarHorario(v)}
+                      onClick={onEscala}
                     >
                       <Clock className="size-3 shrink-0" />
                       {v.usar_horario
@@ -751,16 +757,6 @@ function EquipeTab({
         </DialogContent>
       </Dialog>
 
-      {editarHorario ? (
-        <HorarioDialog
-          key={editarHorario.id}
-          vendedor={editarHorario}
-          onClose={() => setEditarHorario(null)}
-          onDone={onDone}
-          onErr={onErr}
-        />
-      ) : null}
-
       <Dialog open={!!remover} onOpenChange={(o) => !o && setRemover(null)}>
         <DialogContent>
           <DialogHeader>
@@ -784,154 +780,6 @@ function EquipeTab({
         </DialogContent>
       </Dialog>
     </div>
-  );
-}
-
-// Ordem de exibição: segunda a domingo.
-const ORDEM_DIAS = [1, 2, 3, 4, 5, 6, 0];
-type Linha = { on: boolean; ini: string; fim: string };
-
-function HorarioDialog({
-  vendedor,
-  onClose,
-  onDone,
-  onErr,
-}: {
-  vendedor: Vendedor;
-  onClose: () => void;
-  onDone: () => void;
-  onErr: (e: Error) => void;
-}) {
-  const [usar, setUsar] = useState(!!vendedor.usar_horario);
-  const [cobre, setCobre] = useState(!!vendedor.cobre_fora_expediente);
-  const [linhas, setLinhas] = useState<Record<number, Linha>>(() => {
-    const h = vendedor.horarios ?? {};
-    const out: Record<number, Linha> = {};
-    for (const d of ORDEM_DIAS) {
-      const j = h[String(d)];
-      out[d] = j ? { on: true, ini: j.ini, fim: j.fim } : { on: false, ini: "09:00", fim: "18:00" };
-    }
-    return out;
-  });
-  const L = (d: number): Linha => linhas[d] ?? { on: false, ini: "09:00", fim: "18:00" };
-  const set = (d: number, p: Partial<Linha>) =>
-    setLinhas((l) => ({ ...l, [d]: { ...L(d), ...p } }));
-  const copiarSegunda = () => {
-    const s = L(1);
-    setLinhas((l) => {
-      const out = { ...l };
-      for (const d of [2, 3, 4, 5]) out[d] = { ...s };
-      return out;
-    });
-  };
-
-  const invalido = ORDEM_DIAS.some((d) => L(d).on && !(L(d).ini < L(d).fim));
-
-  const salvar = useMutation({
-    mutationFn: () => {
-      const horarios: Horarios = {};
-      for (const d of ORDEM_DIAS)
-        if (L(d).on) horarios[String(d)] = { ini: L(d).ini, fim: L(d).fim };
-      return api(`vendedores/${vendedor.id}`, {
-        method: "PATCH",
-        body: { usar_horario: usar, horarios, cobre_fora_expediente: cobre },
-      });
-    },
-    onSuccess: () => {
-      toast.success("Horário salvo");
-      onClose();
-      onDone();
-    },
-    onError: onErr,
-  });
-
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Horário de {vendedor.nome}</DialogTitle>
-        </DialogHeader>
-        <div className="flex items-center justify-between gap-3 rounded-md border p-3">
-          <div>
-            <p className="text-sm font-medium text-foreground">Usar horário programado</p>
-            <p className="text-xs text-muted-foreground">
-              Recebe leads só nos dias e horários marcados (horário de Brasília). Fora do horário dá
-              pra ligar na hora pelo botão "Ligar fora do horário" (plantão). O botão manual
-              desligado bloqueia sempre.
-            </p>
-          </div>
-          <Switch checked={usar} onCheckedChange={setUsar} aria-label="Usar horário programado" />
-        </div>
-        <div className={`space-y-2 ${usar ? "" : "pointer-events-none opacity-50"}`}>
-          {ORDEM_DIAS.map((d) => {
-            const l = L(d);
-            const erro = l.on && !(l.ini < l.fim);
-            return (
-              <div key={d} className="flex items-center gap-2">
-                <label className="flex w-16 items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={l.on}
-                    onChange={(e) => set(d, { on: e.target.checked })}
-                    className="size-4"
-                  />
-                  {DIAS[d]}
-                </label>
-                {l.on ? (
-                  <>
-                    <Input
-                      type="time"
-                      value={l.ini}
-                      onChange={(e) => set(d, { ini: e.target.value })}
-                      className={`h-9 flex-1 ${erro ? "border-destructive" : ""}`}
-                      aria-label={`Início ${DIAS[d]}`}
-                    />
-                    <span className="text-xs text-muted-foreground">até</span>
-                    <Input
-                      type="time"
-                      value={l.fim}
-                      onChange={(e) => set(d, { fim: e.target.value })}
-                      className={`h-9 flex-1 ${erro ? "border-destructive" : ""}`}
-                      aria-label={`Fim ${DIAS[d]}`}
-                    />
-                  </>
-                ) : (
-                  <span className="text-sm text-muted-foreground">Folga</span>
-                )}
-              </div>
-            );
-          })}
-          <Button variant="link" size="sm" className="h-auto px-0" onClick={copiarSegunda}>
-            Copiar o horário de segunda para terça a sexta
-          </Button>
-          {invalido ? (
-            <p className="text-xs text-destructive">O início precisa ser antes do fim.</p>
-          ) : null}
-        </div>
-        <div className="flex items-center justify-between gap-3 rounded-md border p-3">
-          <div>
-            <p className="text-sm font-medium text-foreground">Recebe fora do expediente</p>
-            <p className="text-xs text-muted-foreground">
-              Quando ninguém está no horário (ex.: depois das 22:30 e fim de semana), os leads vão
-              em rodízio para quem tem esta opção, para atender no próximo turno.
-            </p>
-          </div>
-          <Switch
-            checked={cobre}
-            onCheckedChange={setCobre}
-            aria-label="Recebe fora do expediente"
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button disabled={invalido || salvar.isPending} onClick={() => salvar.mutate()}>
-            Salvar
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

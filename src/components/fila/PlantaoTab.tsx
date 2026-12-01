@@ -1,4 +1,4 @@
-// Fila de Leads → aba "Plantão": escala de quem recebe os leads fora do expediente.
+// Fila de Leads → aba "Escala" (expediente + sobreaviso): escala de quem recebe os leads fora do expediente.
 // Regra (SQL fila_plantao_ids / fila_cobertura_ids, sql-para-gravar/fila_plantoes.sql):
 // ninguém no horário normal → rodízio entre quem está de plantão no momento; sem plantão cadastrado
 // para o momento → quem tem "Recebe fora do expediente". Data especial substitui a escala semanal.
@@ -125,7 +125,7 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
   const remover = useMutation({
     mutationFn: (id: number) => api(`plantoes/${id}`, { method: "DELETE" }),
     onSuccess: () => {
-      toast.success("Plantão removido");
+      toast.success("Sobreaviso removido");
       atualizar();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -133,6 +133,7 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
 
   const semanais = lista.filter((p) => p.dia != null);
   const especiais = lista.filter((p) => p.data != null);
+  const [visao, setVisao] = useState<"geral" | "dia" | "vendedor">("geral");
   const cobreAntigo = vendedores.filter((v) => v.cobre_fora_expediente).map((v) => v.nome);
 
   return (
@@ -144,64 +145,547 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
         carregando={q.isLoading}
       />
 
-      <section className="space-y-3">
-        <div className="space-y-1">
-          <h2 className="font-medium text-foreground">Segunda a sexta: noites e madrugadas</h2>
-          <p className="text-sm text-muted-foreground">
-            Cada dia mostra as 24 horas. Expediente vem do horário programado na aba Equipe; fora
-            dele, quem está de sobreaviso recebe os leads.
-          </p>
-        </div>
-        <ol className="divide-y rounded-xl border bg-card">
-          {DIAS_UTEIS.map((d) => (
-            <DiaLinha
-              key={d}
-              dia={d}
-              vendedores={vendedores}
-              plantoes={semanais}
-              nome={nome}
-              cobreAntigo={cobreAntigo}
-              api={api}
-              onSalvo={atualizar}
-              onRemover={(id) => remover.mutate(id)}
-              removendo={remover.isPending}
-            />
-          ))}
-        </ol>
-      </section>
+      <Segmentos
+        rotulo="Como ver a escala"
+        valor={visao}
+        onChange={setVisao}
+        opcoes={[
+          ["geral", "Visão geral"],
+          ["dia", "Por dia"],
+          ["vendedor", "Por vendedor"],
+        ]}
+      />
 
-      <Revezamento
-        lista={semanais}
-        vendedores={vendedores}
-        nome={nome}
-        api={api}
-        onSalvo={atualizar}
-      >
-        {[6, 0].map((d) => (
-          <DiaLinha
-            key={d}
-            dia={d}
+      {visao === "geral" ? (
+        <VisaoGeral vendedores={vendedores} plantoes={semanais} cobreAntigo={cobreAntigo} />
+      ) : visao === "vendedor" ? (
+        <PorVendedor
+          vendedores={vendedores}
+          plantoes={semanais}
+          api={api}
+          onSalvo={atualizar}
+          onRemover={(id) => remover.mutate(id)}
+          removendo={remover.isPending}
+        />
+      ) : (
+        <>
+          <section className="space-y-3">
+            <div className="space-y-1">
+              <h2 className="font-medium text-foreground">Segunda a sexta</h2>
+              <p className="text-sm text-muted-foreground">
+                Cada dia mostra as 24 horas. Em Adicionar, cadastre o expediente (horário de
+                trabalho) ou o sobreaviso (quem recebe fora do expediente, inclusive de madrugada).
+              </p>
+            </div>
+            <ol className="divide-y rounded-xl border bg-card">
+              {DIAS_UTEIS.map((d) => (
+                <DiaLinha
+                  key={d}
+                  dia={d}
+                  vendedores={vendedores}
+                  plantoes={semanais}
+                  nome={nome}
+                  cobreAntigo={cobreAntigo}
+                  api={api}
+                  onSalvo={atualizar}
+                  onRemover={(id) => remover.mutate(id)}
+                  removendo={remover.isPending}
+                />
+              ))}
+            </ol>
+          </section>
+
+          <Revezamento
+            lista={semanais}
             vendedores={vendedores}
-            plantoes={semanais}
             nome={nome}
-            cobreAntigo={cobreAntigo}
+            api={api}
+            onSalvo={atualizar}
+          >
+            {[6, 0].map((d) => (
+              <DiaLinha
+                key={d}
+                dia={d}
+                vendedores={vendedores}
+                plantoes={semanais}
+                nome={nome}
+                cobreAntigo={cobreAntigo}
+                api={api}
+                onSalvo={atualizar}
+                onRemover={(id) => remover.mutate(id)}
+                removendo={remover.isPending}
+              />
+            ))}
+          </Revezamento>
+
+          <Reserva vendedores={vendedores} api={api} onSalvo={atualizar} />
+
+          <Especiais
+            lista={especiais}
+            vendedores={vendedores}
+            nome={nome}
             api={api}
             onSalvo={atualizar}
             onRemover={(id) => remover.mutate(id)}
             removendo={remover.isPending}
           />
-        ))}
-      </Revezamento>
+        </>
+      )}
+    </div>
+  );
+}
 
-      <Especiais
-        lista={especiais}
-        vendedores={vendedores}
-        nome={nome}
-        api={api}
-        onSalvo={atualizar}
-        onRemover={(id) => remover.mutate(id)}
-        removendo={remover.isPending}
-      />
+function Segmentos<T extends string>({
+  rotulo,
+  valor,
+  onChange,
+  opcoes,
+}: {
+  rotulo: string;
+  valor: T;
+  onChange: (v: T) => void;
+  opcoes: (readonly [T, string])[];
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={rotulo}
+      className="grid gap-1 rounded-lg border bg-card p-1"
+      style={{ gridTemplateColumns: `repeat(${opcoes.length}, minmax(0, 1fr))` }}
+    >
+      {opcoes.map(([k, t]) => (
+        <button
+          key={k}
+          type="button"
+          role="radio"
+          aria-checked={valor === k}
+          onClick={() => onChange(k)}
+          className={cn(
+            "min-h-10 rounded-md px-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            valor === k
+              ? "bg-primary/15 text-foreground"
+              : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          )}
+        >
+          {t}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type Bloco = { de: number; ate: number; tipo: "expediente" | "sobreaviso" };
+
+/** Blocos de cada vendedor no dia `d` desta semana (expediente e sobreaviso). */
+function blocosDoDia(d: number, v: VendedorPlantao, plantoes: Plantao[]): Bloco[] {
+  const out: Bloco[] = [];
+  const j = v.usar_horario ? v.horarios?.[String(d)] : null;
+  if (j) out.push({ de: min(j.ini), ate: min(j.fim), tipo: "expediente" });
+  for (const x of plantaoNoDia(
+    plantoes.filter((p) => p.vendedor_id === v.id),
+    d,
+  ))
+    out.push({ de: x.de, ate: x.ate, tipo: "sobreaviso" });
+  return out;
+}
+
+const ORDEM = [1, 2, 3, 4, 5, 6, 0];
+const DIA_CURTO = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const hojeDow = () => new Date(`${hojeBR()}T12:00:00Z`).getUTCDay();
+
+/** Uma linha do tempo de 24 h por vendedor + a lista de quem recebe em cada faixa. */
+function VisaoGeral({
+  vendedores,
+  plantoes,
+  cobreAntigo,
+}: {
+  vendedores: VendedorPlantao[];
+  plantoes: Plantao[];
+  cobreAntigo: string[];
+}) {
+  const [dia, setDia] = useState(hojeDow);
+  const blocos = vendedores.map((v) => ({ v, b: blocosDoDia(dia, v, plantoes) }));
+  // Faixas do dia: quem está no expediente recebe; sem expediente, quem está de sobreaviso.
+  const cortes = [
+    ...new Set([0, 1440, ...blocos.flatMap((x) => x.b.flatMap((b) => [b.de, b.ate]))]),
+  ].sort((a, b) => a - b);
+  const faixas: { de: number; ate: number; tipo: Bloco["tipo"] | "vazio"; nomes: string[] }[] = [];
+  for (let i = 0; i < cortes.length - 1; i++) {
+    const de = cortes[i]!;
+    const ate = cortes[i + 1]!;
+    const em = (t: Bloco["tipo"]) =>
+      blocos
+        .filter((x) => x.b.some((b) => b.tipo === t && b.de <= de && b.ate >= ate))
+        .map((x) => primeiroNome(x.v.nome));
+    const e = em("expediente");
+    const so = e.length ? [] : em("sobreaviso");
+    const item = e.length
+      ? { de, ate, tipo: "expediente" as const, nomes: e }
+      : so.length
+        ? { de, ate, tipo: "sobreaviso" as const, nomes: so }
+        : { de, ate, tipo: "vazio" as const, nomes: [] };
+    const u = faixas[faixas.length - 1];
+    if (u && u.tipo === item.tipo && u.nomes.join() === item.nomes.join()) u.ate = ate;
+    else faixas.push(item);
+  }
+  const agoraMin = (() => {
+    const t = new Date().toLocaleTimeString("en-GB", {
+      timeZone: "America/Sao_Paulo",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    return min(t);
+  })();
+  const ehHoje = dia === hojeDow();
+
+  return (
+    <section className="space-y-4">
+      <div className="grid grid-cols-7 gap-1">
+        {ORDEM.map((d) => (
+          <button
+            key={d}
+            type="button"
+            aria-pressed={dia === d}
+            onClick={() => setDia(d)}
+            className={cn(
+              "flex min-h-11 flex-col items-center justify-center rounded-md border text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              dia === d
+                ? "border-primary bg-primary/15 text-foreground"
+                : "border-input text-muted-foreground hover:bg-accent",
+            )}
+          >
+            <span className="font-medium">{DIA_CURTO[d]}</span>
+            <span className="tabular-nums opacity-70">{ddmm(dataNaSemana(d))}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-2 rounded-xl border bg-card p-4">
+        <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3 text-[11px] tabular-nums text-muted-foreground">
+          <span />
+          <div className="relative h-4">
+            {[0, 6, 12, 18, 24].map((h) => (
+              <span
+                key={h}
+                className="absolute -translate-x-1/2 first:translate-x-0 last:-translate-x-full"
+                style={{ left: `${(h / 24) * 100}%` }}
+              >
+                {h}h
+              </span>
+            ))}
+          </div>
+        </div>
+        {blocos.map(({ v, b }) => (
+          <div key={v.id} className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3">
+            <span className="truncate text-sm font-medium text-foreground">
+              {primeiroNome(v.nome)}
+            </span>
+            <div className="relative h-7 overflow-hidden rounded-md bg-muted/40">
+              {[6, 12, 18].map((h) => (
+                <span
+                  key={h}
+                  className="absolute inset-y-0 w-px bg-border"
+                  style={{ left: `${(h / 24) * 100}%` }}
+                />
+              ))}
+              {b.map((x, i) => (
+                <span
+                  key={i}
+                  title={`${x.tipo === "expediente" ? "Expediente" : "Sobreaviso"} ${faixaTxt(x)}`}
+                  className={cn(
+                    "absolute inset-y-1 rounded",
+                    x.tipo === "expediente"
+                      ? "bg-primary"
+                      : "border border-primary/60 bg-primary/25",
+                  )}
+                  style={{
+                    left: `${(x.de / 1440) * 100}%`,
+                    width: `${((x.ate - x.de) / 1440) * 100}%`,
+                  }}
+                />
+              ))}
+              {ehHoje ? (
+                <span
+                  className="absolute inset-y-0 w-0.5 bg-amber-400"
+                  style={{ left: `${(agoraMin / 1440) * 100}%` }}
+                />
+              ) : null}
+            </div>
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <span className="size-3 rounded-sm bg-primary" /> Expediente
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="size-3 rounded-sm border border-primary/60 bg-primary/25" /> Sobreaviso
+          </span>
+          {ehHoje ? (
+            <span className="flex items-center gap-1.5">
+              <span className="h-3 w-0.5 bg-amber-400" /> Agora
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <h2 className="font-medium text-foreground">
+          Quem recebe os leads na {DIA_LONGO[dia]!.toLowerCase()}
+        </h2>
+        <ul className="divide-y rounded-xl border bg-card">
+          {faixas.map((f) => (
+            <li
+              key={f.de}
+              className="grid grid-cols-[6.75rem_minmax(0,1fr)] items-center gap-3 px-4 py-2.5 text-sm"
+            >
+              <span className="tabular-nums text-muted-foreground">{faixaTxt(f)}</span>
+              {f.tipo === "vazio" ? (
+                <span className="text-amber-300/90">
+                  Ninguém escalado
+                  {cobreAntigo.length
+                    ? ` · vai para ${juntar(cobreAntigo.map(primeiroNome))}`
+                    : " · ninguém cobre"}
+                </span>
+              ) : (
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-medium text-foreground">{juntar(f.nomes)}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {f.tipo === "expediente" ? "expediente" : "sobreaviso"}
+                  </span>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+type LinhaExp = { on: boolean; ini: string; fim: string };
+
+/** Escala de uma pessoa: expediente da semana inteira + sobreavisos dela. */
+function PorVendedor({
+  vendedores,
+  plantoes,
+  api,
+  onSalvo,
+  onRemover,
+  removendo,
+}: {
+  vendedores: VendedorPlantao[];
+  plantoes: Plantao[];
+  api: Api;
+  onSalvo: () => void;
+  onRemover: (id: number) => void;
+  removendo: boolean;
+}) {
+  const [id, setId] = useState<number | null>(vendedores[0]?.id ?? null);
+  const v = vendedores.find((x) => x.id === id) ?? null;
+  return (
+    <section className="space-y-4">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        {vendedores.map((x) => (
+          <button
+            key={x.id}
+            type="button"
+            aria-pressed={id === x.id}
+            onClick={() => setId(x.id)}
+            className={cn(
+              "h-11 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              id === x.id
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-input bg-background text-foreground hover:bg-accent",
+            )}
+          >
+            {primeiroNome(x.nome)}
+          </button>
+        ))}
+      </div>
+      {v ? (
+        <EscalaPessoa
+          key={`${v.id}-${JSON.stringify(v.horarios)}-${v.usar_horario}`}
+          v={v}
+          plantoes={plantoes.filter((p) => p.vendedor_id === v.id)}
+          vendedores={vendedores}
+          api={api}
+          onSalvo={onSalvo}
+          onRemover={onRemover}
+          removendo={removendo}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function EscalaPessoa({
+  v,
+  plantoes,
+  vendedores,
+  api,
+  onSalvo,
+  onRemover,
+  removendo,
+}: {
+  v: VendedorPlantao;
+  plantoes: Plantao[];
+  vendedores: VendedorPlantao[];
+  api: Api;
+  onSalvo: () => void;
+  onRemover: (id: number) => void;
+  removendo: boolean;
+}) {
+  const inicial = () =>
+    Object.fromEntries(
+      ORDEM.map((d) => {
+        const j = v.usar_horario ? v.horarios?.[String(d)] : null;
+        return [d, { on: !!j, ini: j?.ini ?? "08:00", fim: j?.fim ?? "18:00" }];
+      }),
+    ) as Record<number, LinhaExp>;
+  const [linhas, setLinhas] = useState(inicial);
+  const [novoDia, setNovoDia] = useState<number | null>(null);
+  const set = (d: number, p: Partial<LinhaExp>) =>
+    setLinhas((l) => ({ ...l, [d]: { ...l[d]!, ...p } }));
+  const erro = ORDEM.some((d) => linhas[d]!.on && min(linhas[d]!.fim) <= min(linhas[d]!.ini));
+  const salvar = useMutation({
+    mutationFn: () => {
+      const h: Horarios = {};
+      for (const d of ORDEM)
+        if (linhas[d]!.on) h[String(d)] = { ini: linhas[d]!.ini, fim: linhas[d]!.fim };
+      return api(`vendedores/${v.id}`, {
+        method: "PATCH",
+        body: { usar_horario: true, horarios: h },
+      });
+    },
+    onSuccess: () => {
+      toast.success(`Expediente de ${primeiroNome(v.nome)} salvo`);
+      onSalvo();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-2">
+        <h2 className="font-medium text-foreground">Expediente de {primeiroNome(v.nome)}</h2>
+        <ul className="divide-y rounded-xl border bg-card">
+          {ORDEM.map((d) => {
+            const l = linhas[d]!;
+            return (
+              <li key={d} className="flex flex-wrap items-center gap-3 px-4 py-2">
+                <label className="flex min-h-11 w-24 cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
+                  <input
+                    type="checkbox"
+                    className="size-4"
+                    checked={l.on}
+                    onChange={(e) => set(d, { on: e.target.checked })}
+                  />
+                  {DIA_LONGO[d]}
+                </label>
+                {l.on ? (
+                  <span className="flex items-center gap-2">
+                    <Input
+                      type="time"
+                      aria-label={`${DIA_LONGO[d]}: começa`}
+                      className="h-10 w-28"
+                      value={l.ini}
+                      onChange={(e) => set(d, { ini: e.target.value })}
+                    />
+                    <span className="text-muted-foreground">às</span>
+                    <Input
+                      type="time"
+                      aria-label={`${DIA_LONGO[d]}: termina`}
+                      className="h-10 w-28"
+                      value={l.fim}
+                      onChange={(e) => set(d, { fim: e.target.value })}
+                    />
+                  </span>
+                ) : (
+                  <span className="text-sm text-muted-foreground">Folga</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {erro ? (
+          <p className="text-xs text-destructive">
+            O expediente termina no mesmo dia. Para a noite e a madrugada, use Sobreaviso.
+          </p>
+        ) : null}
+        <Button
+          className="h-11 w-full"
+          disabled={erro || salvar.isPending}
+          onClick={() => salvar.mutate()}
+        >
+          {salvar.isPending ? "Salvando…" : "Salvar expediente"}
+        </Button>
+      </div>
+
+      <div className="space-y-2">
+        <h2 className="font-medium text-foreground">Sobreaviso de {primeiroNome(v.nome)}</h2>
+        {plantoes.length ? (
+          <ul className="divide-y rounded-xl border bg-card">
+            {[...plantoes]
+              .sort(
+                (a, b) =>
+                  ORDEM.indexOf(a.dia ?? 0) - ORDEM.indexOf(b.dia ?? 0) || min(a.ini) - min(b.ini),
+              )
+              .map((p) => (
+                <li key={p.id} className="flex items-center gap-2 px-4 py-2 text-sm">
+                  <span className="min-w-0 flex-1 text-foreground">{fonteTxt(p)}</span>
+                  <button
+                    type="button"
+                    disabled={removendo}
+                    onClick={() => onRemover(p.id)}
+                    aria-label={`Remover sobreaviso: ${fonteTxt(p)}`}
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </li>
+              ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nenhum sobreaviso cadastrado.</p>
+        )}
+        <fieldset className="space-y-2">
+          <legend className="text-sm text-muted-foreground">
+            Adicionar sobreaviso que começa na
+          </legend>
+          <div className="grid grid-cols-7 gap-1">
+            {ORDEM.map((d) => (
+              <button
+                key={d}
+                type="button"
+                aria-pressed={novoDia === d}
+                onClick={() => setNovoDia(novoDia === d ? null : d)}
+                className={cn(
+                  "min-h-11 rounded-md border text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  novoDia === d
+                    ? "border-primary bg-primary/15 text-foreground"
+                    : "border-input text-muted-foreground hover:bg-accent",
+                )}
+              >
+                {DIA_CURTO[d]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        {novoDia != null ? (
+          <NovoPlantao
+            key={novoDia}
+            vendedores={vendedores}
+            vendedorFixo={v.id}
+            api={api}
+            alvo={{ dia: novoDia }}
+            sugestao={sugestao(expedienteNoDia(vendedores, novoDia))}
+            onSalvo={() => {
+              setNovoDia(null);
+              onSalvo();
+            }}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -223,16 +707,16 @@ function AgoraCard({
   let alerta = false;
   if (noHorario.length) {
     titulo = "Agora é expediente";
-    texto = `Rodízio normal entre ${noHorario.join(", ")}. O plantão só entra quando ninguém estiver no horário.`;
+    texto = `Rodízio normal entre ${noHorario.join(", ")}. O sobreaviso só entra quando ninguém estiver no expediente.`;
   } else if (plantaoAgora.length) {
-    titulo = "Agora é plantão";
+    titulo = "Agora é sobreaviso";
     texto = `Os leads vão em rodízio para ${plantaoAgora.map(primeiroNome).join(", ")}.`;
   } else if (cobreAntigo.length) {
-    titulo = "Fora do expediente, sem plantão cadastrado";
+    titulo = "Fora do expediente, sem sobreaviso cadastrado";
     texto = `Os leads vão para quem recebe fora do expediente: ${cobreAntigo.map(primeiroNome).join(", ")}.`;
   } else {
     titulo = "Ninguém cobrindo agora";
-    texto = "Os leads ficam sem vendedor até alguém ligar a chave ou entrar de plantão.";
+    texto = "Os leads ficam sem vendedor até alguém ligar a chave ou entrar de sobreaviso.";
     alerta = true;
   }
   return (
@@ -360,7 +844,25 @@ function DiaLinha({
   removendo: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
+  const [tipoNovo, setTipoNovo] = useState<"expediente" | "sobreaviso">("sobreaviso");
   const [ajustando, setAjustando] = useState<number | null>(null);
+  const qc = useQueryClient();
+  const tirarExpediente = useMutation({
+    mutationFn: (v: VendedorPlantao) => {
+      const h: Horarios = { ...(v.horarios ?? {}) };
+      delete h[String(dia)];
+      return api(`vendedores/${v.id}`, {
+        method: "PATCH",
+        body: { usar_horario: true, horarios: h },
+      });
+    },
+    onSuccess: () => {
+      toast.success("Expediente removido deste dia");
+      qc.invalidateQueries({ queryKey: ["fila-vendedores"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const comExpediente = vendedores.filter((v) => v.usar_horario && v.horarios?.[String(dia)]);
   const agenda = agendaDoDia(dia, vendedores, plantoes, nome);
   const expediente = expedienteNoDia(vendedores, dia);
 
@@ -381,7 +883,7 @@ function DiaLinha({
           aria-expanded={aberto}
         >
           {aberto ? <X className="mr-1 size-4" /> : <Plus className="mr-1 size-4" />}
-          {aberto ? "Fechar" : "Sobreaviso"}
+          {aberto ? "Fechar" : "Adicionar"}
         </Button>
       </div>
 
@@ -390,11 +892,19 @@ function DiaLinha({
           <li key={`${it.de}-${it.tipo}`} className="space-y-1">
             <div className="grid grid-cols-[6.75rem_minmax(0,1fr)] items-center gap-3 text-sm">
               <span className="tabular-nums text-muted-foreground">{faixaTxt(it)}</span>
-              {it.tipo === "expediente" ? (
-                <span className="text-muted-foreground">Expediente</span>
-              ) : it.tipo === "sobreaviso" ? (
+              {it.tipo !== "vazio" ? (
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="truncate rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 font-medium text-foreground">
+                  {it.tipo === "expediente" ? (
+                    <span className="shrink-0 text-muted-foreground">Expediente</span>
+                  ) : null}
+                  <span
+                    className={cn(
+                      "truncate rounded-full border px-2.5 py-0.5 font-medium",
+                      it.tipo === "sobreaviso"
+                        ? "border-primary/40 bg-primary/15 text-foreground"
+                        : "border-border text-muted-foreground",
+                    )}
+                  >
                     {juntar(it.nomes)}
                   </span>
                   <button
@@ -415,6 +925,32 @@ function DiaLinha({
                 </span>
               )}
             </div>
+            {ajustando === i && it.tipo === "expediente" ? (
+              <ul className="ml-[7.5rem] space-y-1 rounded-lg border bg-background/60 p-2">
+                {comExpediente.map((v) => {
+                  const j = v.horarios![String(dia)]!;
+                  return (
+                    <li key={v.id} className="flex items-center gap-2 text-sm">
+                      <span className="min-w-0 flex-1">
+                        <span className="font-medium text-foreground">{primeiroNome(v.nome)}</span>{" "}
+                        <span className="tabular-nums text-muted-foreground">
+                          {j.ini}–{j.fim}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={tirarExpediente.isPending}
+                        onClick={() => tirarExpediente.mutate(v)}
+                        aria-label={`Tirar o expediente de ${primeiroNome(v.nome)} na ${DIA_LONGO[dia]}`}
+                        className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
             {ajustando === i && it.tipo === "sobreaviso" ? (
               <ul className="ml-[7.5rem] space-y-1 rounded-lg border bg-background/60 p-2">
                 {it.fontes.map((f) => (
@@ -443,16 +979,54 @@ function DiaLinha({
       </ul>
 
       {aberto ? (
-        <NovoPlantao
-          vendedores={vendedores}
-          api={api}
-          alvo={{ dia }}
-          sugestao={sugestao(expediente)}
-          onSalvo={() => {
-            setAberto(false);
-            onSalvo();
-          }}
-        />
+        <div className="space-y-3">
+          <div role="radiogroup" aria-label="O que adicionar" className="grid grid-cols-2 gap-2">
+            {(
+              [
+                ["expediente", "Expediente"],
+                ["sobreaviso", "Sobreaviso"],
+              ] as const
+            ).map(([k, rotulo]) => (
+              <button
+                key={k}
+                type="button"
+                role="radio"
+                aria-checked={tipoNovo === k}
+                onClick={() => setTipoNovo(k)}
+                className={cn(
+                  "h-11 rounded-md border text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  tipoNovo === k
+                    ? "border-primary bg-primary/15 text-foreground"
+                    : "border-input bg-background text-muted-foreground hover:bg-accent",
+                )}
+              >
+                {rotulo}
+              </button>
+            ))}
+          </div>
+          {tipoNovo === "sobreaviso" ? (
+            <NovoPlantao
+              vendedores={vendedores}
+              api={api}
+              alvo={{ dia }}
+              sugestao={sugestao(expediente)}
+              onSalvo={() => {
+                setAberto(false);
+                onSalvo();
+              }}
+            />
+          ) : (
+            <NovoExpediente
+              vendedores={vendedores}
+              api={api}
+              dia={dia}
+              onSalvo={() => {
+                setAberto(false);
+                onSalvo();
+              }}
+            />
+          )}
+        </div>
       ) : null}
     </li>
   );
@@ -462,6 +1036,172 @@ function DiaLinha({
 function sugestao(expediente: Seg[]): { ini: string; fim: string } {
   const ult = expediente[expediente.length - 1];
   return { ini: ult ? hm(ult.ate) : "18:00", fim: "08:00" };
+}
+
+/** Quem recebe quando não há expediente nem sobreaviso (vendedores.cobre_fora_expediente). */
+function Reserva({
+  vendedores,
+  api,
+  onSalvo,
+}: {
+  vendedores: VendedorPlantao[];
+  api: Api;
+  onSalvo: () => void;
+}) {
+  const trocar = useMutation({
+    mutationFn: (v: VendedorPlantao) =>
+      api(`vendedores/${v.id}`, {
+        method: "PATCH",
+        body: { cobre_fora_expediente: !v.cobre_fora_expediente },
+      }),
+    onSuccess: onSalvo,
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <section className="space-y-3">
+      <div className="space-y-1">
+        <h2 className="font-medium text-foreground">Sem expediente nem sobreaviso</h2>
+        <p className="text-sm text-muted-foreground">
+          Nos horários vazios da escala, os leads vão em rodízio para quem estiver marcado aqui.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {vendedores.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            aria-pressed={!!v.cobre_fora_expediente}
+            disabled={trocar.isPending}
+            onClick={() => trocar.mutate(v)}
+            className={cn(
+              "h-11 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+              v.cobre_fora_expediente
+                ? "border-primary bg-primary/15 text-foreground"
+                : "border-input bg-background text-muted-foreground hover:bg-accent",
+            )}
+          >
+            {primeiroNome(v.nome)}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** Expediente (horário padrão do vendedor, vendedores.horarios) num dia ou de segunda a sexta. */
+function NovoExpediente({
+  vendedores,
+  api,
+  dia,
+  onSalvo,
+}: {
+  vendedores: VendedorPlantao[];
+  api: Api;
+  dia: number;
+  onSalvo: () => void;
+}) {
+  const [vendedor, setVendedor] = useState<VendedorPlantao | null>(null);
+  const [ini, setIni] = useState("08:00");
+  const [fim, setFim] = useState("18:00");
+  const util = DIAS_UTEIS.includes(dia);
+  const [semana, setSemana] = useState(false);
+  const escolher = (v: VendedorPlantao) => {
+    setVendedor(v);
+    const j = v.horarios?.[String(dia)];
+    if (j) {
+      setIni(j.ini);
+      setFim(j.fim);
+    }
+  };
+  const salvar = useMutation({
+    mutationFn: () => {
+      const v = vendedor!;
+      const h: Horarios = v.usar_horario ? { ...(v.horarios ?? {}) } : {};
+      for (const d of semana && util ? DIAS_UTEIS : [dia]) h[String(d)] = { ini, fim };
+      return api(`vendedores/${v.id}`, {
+        method: "PATCH",
+        body: { usar_horario: true, horarios: h },
+      });
+    },
+    onSuccess: () => {
+      toast.success("Expediente salvo");
+      onSalvo();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const invalido = !vendedor || !ini || !fim || min(fim) <= min(ini);
+  return (
+    <div className="space-y-4 rounded-lg border bg-background/60 p-4">
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium text-foreground">Quem trabalha</legend>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {vendedores.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              aria-pressed={vendedor?.id === v.id}
+              onClick={() => escolher(v)}
+              className={cn(
+                "h-11 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                vendedor?.id === v.id
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-input bg-background text-foreground hover:bg-accent",
+              )}
+            >
+              {primeiroNome(v.nome)}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="space-y-1.5">
+          <Label htmlFor={`ex-ini-${dia}`}>Começa</Label>
+          <Input
+            id={`ex-ini-${dia}`}
+            type="time"
+            className="h-11"
+            value={ini}
+            onChange={(e) => setIni(e.target.value)}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`ex-fim-${dia}`}>Termina</Label>
+          <Input
+            id={`ex-fim-${dia}`}
+            type="time"
+            className="h-11"
+            value={fim}
+            onChange={(e) => setFim(e.target.value)}
+          />
+        </div>
+      </div>
+      {util ? (
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground">
+          <input
+            type="checkbox"
+            className="size-4 accent-[hsl(var(--primary))]"
+            checked={semana}
+            onChange={(e) => setSemana(e.target.checked)}
+          />
+          Aplicar de segunda a sexta
+        </label>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        {ini && fim && min(fim) <= min(ini)
+          ? "O expediente termina no mesmo dia. Para a noite e a madrugada, use Sobreaviso."
+          : vendedor && !vendedor.usar_horario
+            ? `${primeiroNome(vendedor.nome)} ainda não tem horário programado: passa a receber só nos dias cadastrados aqui.`
+            : "Substitui o horário dessa pessoa nesse dia."}
+      </p>
+      <Button
+        className="h-11 w-full"
+        disabled={invalido || salvar.isPending}
+        onClick={() => salvar.mutate()}
+      >
+        {salvar.isPending ? "Salvando…" : "Salvar expediente"}
+      </Button>
+    </div>
+  );
 }
 
 function Chip({
@@ -510,14 +1250,16 @@ function NovoPlantao({
   alvo,
   sugestao: sug,
   onSalvo,
+  vendedorFixo,
 }: {
   vendedores: VendedorPlantao[];
   api: Api;
   alvo: { dia: number } | { data: string };
   sugestao: { ini: string; fim: string };
   onSalvo: () => void;
+  vendedorFixo?: number | undefined;
 }) {
-  const [vendedor, setVendedor] = useState<number | null>(null);
+  const [vendedor, setVendedor] = useState<number | null>(vendedorFixo ?? null);
   const [ini, setIni] = useState(sug.ini);
   const [fim, setFim] = useState(sug.fim);
   const [repetir, setRepetir] = useState<"toda" | "esta" | "proxima">("toda");
@@ -531,7 +1273,7 @@ function NovoPlantao({
         body: { vendedor_id: vendedor, ini, fim, ...alvo, alternar_ref: alternarRef },
       }),
     onSuccess: () => {
-      toast.success("Plantão salvo");
+      toast.success("Sobreaviso salvo");
       onSalvo();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -540,7 +1282,7 @@ function NovoPlantao({
   const invalido = !vendedor || !ini || !fim || ini === fim;
   return (
     <div className="space-y-4 rounded-lg border bg-background/60 p-4">
-      <fieldset className="space-y-2">
+      <fieldset className={cn("space-y-2", vendedorFixo != null && "hidden")}>
         <legend className="text-sm font-medium text-foreground">Quem fica de sobreaviso</legend>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {vendedores.map((v) => (
