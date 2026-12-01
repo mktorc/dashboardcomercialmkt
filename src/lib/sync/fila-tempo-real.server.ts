@@ -141,6 +141,15 @@ async function eventoNovoAtendimento(t: Ticket): Promise<void> {
 
 /** Chamado pelo webhook para cada evento autorizado. Erros sobem para a auditoria (webhook_logs). */
 export async function filaEventoClickMassa(payload: Record<string, unknown>): Promise<void> {
+  try {
+    await tratarEvento(payload);
+  } finally {
+    const r = await filaVarrer();
+    if (r.erros.length) console.error("[fila-atribuicao]", r.erros.join("; "));
+  }
+}
+
+async function tratarEvento(payload: Record<string, unknown>): Promise<void> {
   const evento = String(payload["event"] ?? "");
   if (/^(NewContact|UpdateContact)$/i.test(evento) && ehObj(payload["contact"])) {
     await eventoContato(payload["contact"]);
@@ -151,4 +160,132 @@ export async function filaEventoClickMassa(payload: Record<string, unknown>): Pr
   const ticket = t as unknown as Ticket;
   if (ticket.userId) await completarDono(Number(ticket.id), Number(ticket.userId));
   if (/^NewTicket$/i.test(evento)) await eventoNovoAtendimento(ticket);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Atribuição AUTOMÁTICA (substitui a autodistribuição do chatbot do ClickMassa).
+// Chave geral em fila_atribuicao_config.ativo; desligada, nada é transferido.
+// O "relógio" são os próprios avisos do webhook (vários por minuto no expediente): a cada aviso,
+// tenta uma varredura; a trava no banco garante uma por vez.
+// ---------------------------------------------------------------------------------------------
+
+/** ÚNICA escrita no ClickMassa: a mesma chamada do botão "Transferir" do painel deles. */
+async function cmTransferir(ticketId: number, userId: number): Promise<void> {
+  const r = await fetch(`${clickMassaBase()}/tickets/${ticketId}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${await token()}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ userId, status: "open", isTransference: true, queueId: 7 }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!r.ok) throw new Error(`transferência HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+}
+
+type LinhaSim = {
+  ticket_id: number;
+  contact_id: number;
+  nome: string | null;
+  telefone: string | null;
+  criado_em: string;
+  sinais: { queueId?: number | null } | null;
+};
+
+export async function filaVarrer(): Promise<{ transferidos: string[]; erros: string[] }> {
+  const out = { transferidos: [] as string[], erros: [] as string[] };
+  const { data: pegou } = await db.rpc("fila_varredura_iniciar");
+  if (pegou !== true) return out; // desligada ou outra varredura em andamento
+  try {
+    const { data: cfg } = await db
+      .from("fila_atribuicao_config")
+      .select("silencio_min")
+      .eq("id", 1)
+      .single();
+    const silencioMs = (cfg?.silencio_min ?? 5) * 60_000;
+    const { data: linhas } = await db
+      .from("fila_simulacao")
+      .select("ticket_id, contact_id, nome, telefone, criado_em, sinais")
+      .is("dono_cm_user_id", null)
+      .is("atribuicao_status", null)
+      .gte("criado_em", new Date(Date.now() - 6 * 3_600_000).toISOString())
+      .order("criado_em");
+    for (const l of (linhas ?? []) as LinhaSim[]) {
+      if (!ehLead(l.nome, l.sinais?.queueId)) continue;
+      try {
+        const t = await cmGet<
+          Ticket & { lastMessageCustomerAt?: string | null; updatedAt?: string }
+        >(`/tickets/${l.ticket_id}`);
+        if (t.userId) {
+          await completarDono(l.ticket_id, Number(t.userId));
+          continue;
+        }
+        if (t.status === "closed" || !ehLead(t.contact?.name ?? l.nome, t.queueId)) {
+          await db
+            .from("fila_simulacao")
+            .update({ atribuicao_status: "ignorado", atribuicao_em: new Date().toISOString() })
+            .eq("ticket_id", l.ticket_id);
+          continue;
+        }
+        // Mesma regra da autodistribuição: cliente 5 min sem responder.
+        const ultimaCliente = Number(t.lastMessageCustomerAt) || Date.parse(t.createdAt);
+        if (Date.now() - ultimaCliente < silencioMs) continue;
+
+        const { data: esc, error: e1 } = await db.rpc("fila_escolher");
+        if (e1) throw new Error(e1.message);
+        const v = (esc ?? [])[0] as
+          { cm_user_id: number; nome: string; motivo: string } | undefined;
+        if (!v) continue; // ninguém recebendo nem cobrindo: tenta no próximo aviso
+
+        const { data: marcou } = await db
+          .from("fila_simulacao")
+          .update({ atribuicao_status: "atribuindo", atribuicao_em: new Date().toISOString() })
+          .eq("ticket_id", l.ticket_id)
+          .is("atribuicao_status", null)
+          .select("ticket_id");
+        if (!marcou?.length) continue;
+        try {
+          await cmTransferir(l.ticket_id, v.cm_user_id);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          await db
+            .from("fila_simulacao")
+            .update({ atribuicao_status: "erro", atribuicao_erro: msg })
+            .eq("ticket_id", l.ticket_id);
+          out.erros.push(`ticket ${l.ticket_id}: ${msg}`);
+          continue;
+        }
+        const { error: e2 } = await db.rpc("fila_atribuido", {
+          p_cm_user_id: v.cm_user_id,
+          p_cm_contact_id: l.contact_id,
+          p_nome: l.nome,
+          p_telefone: l.telefone,
+          p_motivo: v.motivo,
+        });
+        const agora = new Date();
+        await db
+          .from("fila_simulacao")
+          .update({
+            atribuicao_status: "transferido",
+            atribuido_cm_user_id: v.cm_user_id,
+            atribuicao_erro: e2?.message ?? null,
+            dono_cm_user_id: v.cm_user_id,
+            dono_nome: v.nome,
+            dono_em: agora.toISOString(),
+            espera_min: Math.max(
+              0,
+              Math.round((agora.getTime() - Date.parse(l.criado_em)) / 60_000),
+            ),
+          })
+          .eq("ticket_id", l.ticket_id);
+        out.transferidos.push(`${l.nome ?? l.ticket_id} → ${v.nome}`);
+      } catch (e) {
+        out.erros.push(`ticket ${l.ticket_id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  } finally {
+    await db.rpc("fila_varredura_fim");
+  }
+  return out;
 }

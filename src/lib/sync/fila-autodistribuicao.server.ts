@@ -7,6 +7,7 @@
 // Duplicidade (lead que a IA já distribuiu, ou já registrado antes) é barrada na função SQL.
 import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { ehLead } from "@/lib/sync/fila-atribuicao.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
@@ -117,6 +118,8 @@ export async function registrarCarteirasRecentes(
   out: ResultadoAutodist,
   simular?: boolean,
 ): Promise<void> {
+  // Cliente de reserva da equipe ("#7354 18/12 | ... Andressa") não é lead.
+  if (!ehLead(c.name, null)) return;
   for (const w of c.wallets ?? []) {
     const quando = w.ContactWallet?.createdAt;
     const vendedor = nomePorUser.get(w.id);
