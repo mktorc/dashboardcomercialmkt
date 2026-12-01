@@ -52,6 +52,8 @@ import { Route as AuthenticatedBaseConhecimentoAreaChatRouteImport } from './rou
 import { Route as AuthenticatedBaseConhecimentoAreaPainelRouteImport } from './routes/_authenticated/base-conhecimento.$area.painel'
 import { Route as AuthenticatedBaseConhecimentoAreaTemplatesRouteImport } from './routes/_authenticated/base-conhecimento.$area.templates'
 import { Route as AuthenticatedBaseConhecimentoAreaTrilhaRouteImport } from './routes/_authenticated/base-conhecimento.$area.trilha'
+import { Route as ApiFilaPlantoesIndexRouteImport } from './routes/api/fila/plantoes/index'
+import { Route as ApiFilaPlantoesIdRouteImport } from './routes/api/fila/plantoes/$id'
 import { Route as ApiFilaVendedoresIndexRouteImport } from './routes/api/fila/vendedores/index'
 import { Route as ApiFilaVendedoresIdRouteImport } from './routes/api/fila/vendedores/$id'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push/subscribe'
@@ -294,6 +296,16 @@ const AuthenticatedBaseConhecimentoAreaTrilhaRoute =
     path: '/trilha',
     getParentRoute: () => AuthenticatedBaseConhecimentoAreaRoute,
   } as any)
+const ApiFilaPlantoesIndexRoute = ApiFilaPlantoesIndexRouteImport.update({
+  id: '/api/fila/plantoes/',
+  path: '/api/fila/plantoes/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiFilaPlantoesIdRoute = ApiFilaPlantoesIdRouteImport.update({
+  id: '/api/fila/plantoes/$id',
+  path: '/api/fila/plantoes/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFilaVendedoresIndexRoute = ApiFilaVendedoresIndexRouteImport.update({
   id: '/api/fila/vendedores/',
   path: '/api/fila/vendedores/',
@@ -412,6 +424,7 @@ export interface FileRoutesByFullPath {
   '/base-conhecimento/$area/painel': typeof AuthenticatedBaseConhecimentoAreaPainelRoute
   '/base-conhecimento/$area/templates': typeof AuthenticatedBaseConhecimentoAreaTemplatesRoute
   '/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
+  '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/sync/clickmassa': typeof ApiPublicSyncClickmassaRoute
@@ -426,6 +439,7 @@ export interface FileRoutesByFullPath {
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/base-conhecimento/$area/': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
+  '/api/fila/plantoes/': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores/': typeof ApiFilaVendedoresIndexRoute
 }
 export interface FileRoutesByTo {
@@ -469,6 +483,7 @@ export interface FileRoutesByTo {
   '/base-conhecimento/$area/painel': typeof AuthenticatedBaseConhecimentoAreaPainelRoute
   '/base-conhecimento/$area/templates': typeof AuthenticatedBaseConhecimentoAreaTemplatesRoute
   '/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
+  '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/sync/clickmassa': typeof ApiPublicSyncClickmassaRoute
@@ -483,6 +498,7 @@ export interface FileRoutesByTo {
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/base-conhecimento/$area': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
+  '/api/fila/plantoes': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores': typeof ApiFilaVendedoresIndexRoute
 }
 export interface FileRoutesById {
@@ -529,6 +545,7 @@ export interface FileRoutesById {
   '/_authenticated/base-conhecimento/$area/painel': typeof AuthenticatedBaseConhecimentoAreaPainelRoute
   '/_authenticated/base-conhecimento/$area/templates': typeof AuthenticatedBaseConhecimentoAreaTemplatesRoute
   '/_authenticated/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
+  '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/sync/clickmassa': typeof ApiPublicSyncClickmassaRoute
@@ -543,6 +560,7 @@ export interface FileRoutesById {
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/_authenticated/base-conhecimento/$area/': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
+  '/api/fila/plantoes/': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores/': typeof ApiFilaVendedoresIndexRoute
 }
 export interface FileRouteTypes {
@@ -589,6 +607,7 @@ export interface FileRouteTypes {
     | '/base-conhecimento/$area/painel'
     | '/base-conhecimento/$area/templates'
     | '/base-conhecimento/$area/trilha'
+    | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
     | '/api/public/push/subscribe'
     | '/api/public/sync/clickmassa'
@@ -603,6 +622,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/clickmassa'
     | '/api/public/webhooks/hqrentals'
     | '/base-conhecimento/$area/'
+    | '/api/fila/plantoes/'
     | '/api/fila/vendedores/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -646,6 +666,7 @@ export interface FileRouteTypes {
     | '/base-conhecimento/$area/painel'
     | '/base-conhecimento/$area/templates'
     | '/base-conhecimento/$area/trilha'
+    | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
     | '/api/public/push/subscribe'
     | '/api/public/sync/clickmassa'
@@ -660,6 +681,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/clickmassa'
     | '/api/public/webhooks/hqrentals'
     | '/base-conhecimento/$area'
+    | '/api/fila/plantoes'
     | '/api/fila/vendedores'
   id:
     | '__root__'
@@ -705,6 +727,7 @@ export interface FileRouteTypes {
     | '/_authenticated/base-conhecimento/$area/painel'
     | '/_authenticated/base-conhecimento/$area/templates'
     | '/_authenticated/base-conhecimento/$area/trilha'
+    | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
     | '/api/public/push/subscribe'
     | '/api/public/sync/clickmassa'
@@ -719,6 +742,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/clickmassa'
     | '/api/public/webhooks/hqrentals'
     | '/_authenticated/base-conhecimento/$area/'
+    | '/api/fila/plantoes/'
     | '/api/fila/vendedores/'
   fileRoutesById: FileRoutesById
 }
@@ -751,6 +775,7 @@ export interface RootRouteChildren {
   ApiPublicRentcarsRoute: typeof ApiPublicRentcarsRoute
   AppComissoesAPagarRoute: typeof AppComissoesAPagarRoute
   AppComissoesHistoricoRoute: typeof AppComissoesHistoricoRoute
+  ApiFilaPlantoesIdRoute: typeof ApiFilaPlantoesIdRoute
   ApiFilaVendedoresIdRoute: typeof ApiFilaVendedoresIdRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
   ApiPublicSyncClickmassaRoute: typeof ApiPublicSyncClickmassaRoute
@@ -764,6 +789,7 @@ export interface RootRouteChildren {
   ApiPublicSyncMetaAdsRoute: typeof ApiPublicSyncMetaAdsRoute
   ApiPublicWebhooksClickmassaRoute: typeof ApiPublicWebhooksClickmassaRoute
   ApiPublicWebhooksHqrentalsRoute: typeof ApiPublicWebhooksHqrentalsRoute
+  ApiFilaPlantoesIndexRoute: typeof ApiFilaPlantoesIndexRoute
   ApiFilaVendedoresIndexRoute: typeof ApiFilaVendedoresIndexRoute
 }
 
@@ -1070,6 +1096,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedBaseConhecimentoAreaTrilhaRouteImport
       parentRoute: typeof AuthenticatedBaseConhecimentoAreaRoute
     }
+    '/api/fila/plantoes/': {
+      id: '/api/fila/plantoes/'
+      path: '/api/fila/plantoes'
+      fullPath: '/api/fila/plantoes/'
+      preLoaderRoute: typeof ApiFilaPlantoesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/fila/plantoes/$id': {
+      id: '/api/fila/plantoes/$id'
+      path: '/api/fila/plantoes/$id'
+      fullPath: '/api/fila/plantoes/$id'
+      preLoaderRoute: typeof ApiFilaPlantoesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/fila/vendedores/': {
       id: '/api/fila/vendedores/'
       path: '/api/fila/vendedores'
@@ -1261,6 +1301,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicRentcarsRoute: ApiPublicRentcarsRoute,
   AppComissoesAPagarRoute: AppComissoesAPagarRoute,
   AppComissoesHistoricoRoute: AppComissoesHistoricoRoute,
+  ApiFilaPlantoesIdRoute: ApiFilaPlantoesIdRoute,
   ApiFilaVendedoresIdRoute: ApiFilaVendedoresIdRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
   ApiPublicSyncClickmassaRoute: ApiPublicSyncClickmassaRoute,
@@ -1275,6 +1316,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSyncMetaAdsRoute: ApiPublicSyncMetaAdsRoute,
   ApiPublicWebhooksClickmassaRoute: ApiPublicWebhooksClickmassaRoute,
   ApiPublicWebhooksHqrentalsRoute: ApiPublicWebhooksHqrentalsRoute,
+  ApiFilaPlantoesIndexRoute: ApiFilaPlantoesIndexRoute,
   ApiFilaVendedoresIndexRoute: ApiFilaVendedoresIndexRoute,
 }
 export const routeTree = rootRouteImport

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Clock, Info, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PlantaoTab } from "@/components/fila/PlantaoTab";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -133,7 +134,7 @@ const REGRAS: [string, string][] = [
   ["Folga, férias ou atestado", "Tire o dia do horário programado (ícone do relógio)."],
   [
     "Ninguém no horário (noite, fim de semana)",
-    'Os leads vão em rodízio para quem tem "Recebe fora do expediente" marcado no relógio.',
+    'Os leads vão em rodízio para quem está de plantão (aba Plantão). Sem plantão cadastrado, vão para quem tem "Recebe fora do expediente" marcado no relógio.',
   ],
   ["Vendedor sem horário programado", "A chave é só manual: ligada recebe, desligada não."],
 ];
@@ -181,7 +182,7 @@ const PASSOS: { titulo: string; texto: string }[] = [
   {
     titulo: "A fila escolhe pelo rodízio",
     texto:
-      "Vai para quem está recebendo e há mais tempo sem lead. Fora do expediente, para quem cobre fora do expediente.",
+      "Vai para quem está recebendo e há mais tempo sem lead. Fora do expediente, para quem está de plantão naquele horário.",
   },
   {
     titulo: "O vendedor recebe no ClickMassa",
@@ -297,12 +298,15 @@ function situacao(v: Vendedor): string {
 
 // Mesma ordem e regra da função SQL fila_proximo: ativo + dentro do horário programado;
 // quem nunca recebeu primeiro, depois o mais antigo.
-// Se ninguém está no horário, vale a cobertura fora do expediente (sem pausa vigente).
+// Se ninguém está no horário, vale o plantão do momento (fila_plantao_ids, calculado no servidor);
+// sem plantão, a cobertura fora do expediente (sem pausa vigente). Igual a fila_cobertura_ids.
 const cobrindo = (v: Vendedor) =>
   !!v.cobre_fora_expediente && !(v.pausado_ate && new Date(v.pausado_ate) > new Date());
-function ordenarFila(vs: Vendedor[]) {
+function ordenarFila(vs: Vendedor[], plantaoAgora: number[] = []) {
   const normal = vs.filter(disponivel);
-  return (normal.length ? normal : vs.filter(cobrindo)).sort((a, b) => {
+  const plantao = vs.filter((v) => plantaoAgora.includes(v.id));
+  const lista = normal.length ? normal : plantao.length ? plantao : vs.filter(cobrindo);
+  return lista.sort((a, b) => {
     if (!a.ultimo_lead_at !== !b.ultimo_lead_at) return a.ultimo_lead_at ? 1 : -1;
     const d = (a.ultimo_lead_at ?? "").localeCompare(b.ultimo_lead_at ?? "");
     return d || a.id - b.id;
@@ -353,8 +357,13 @@ function FilaLeadsPage() {
   };
   const onErr = (e: Error) => toast.error(e.message);
 
+  const plantoes = useQuery({
+    queryKey: ["fila-plantoes"],
+    queryFn: () => api<{ plantoes: unknown[]; agora: number[] }>("plantoes"),
+    refetchInterval: 60_000,
+  });
   const lista = vendedores.data ?? [];
-  const fila = ordenarFila([...lista]);
+  const fila = ordenarFila([...lista], plantoes.data?.agora ?? []);
 
   return (
     <div className="min-h-screen bg-background">
@@ -375,15 +384,19 @@ function FilaLeadsPage() {
           </p>
         </header>
         <Tabs defaultValue="equipe">
-          <TabsList className="grid h-11 w-full grid-cols-3">
+          <TabsList className="grid h-11 w-full grid-cols-4">
             <TabsTrigger value="equipe" className="h-9">
               Equipe
+            </TabsTrigger>
+            <TabsTrigger value="plantao" className="h-9">
+              Plantão
             </TabsTrigger>
             <TabsTrigger value="historico" className="h-9">
               Histórico
             </TabsTrigger>
             <TabsTrigger value="externo" className="h-9">
-              Lead externo
+              <span className="sm:hidden">Externo</span>
+              <span className="hidden sm:inline">Lead externo</span>
             </TabsTrigger>
           </TabsList>
           <TabsContent value="externo">
@@ -401,6 +414,9 @@ function FilaLeadsPage() {
               onDone={refresh}
               onErr={onErr}
             />
+          </TabsContent>
+          <TabsContent value="plantao">
+            <PlantaoTab vendedores={lista} api={api} />
           </TabsContent>
           <TabsContent value="historico">
             <HistoricoTab

@@ -27,6 +27,7 @@ export type Ticket = {
 };
 export type Contato = { id: number; name?: string; number?: string; wallets?: unknown[] };
 export type Vendedor = {
+  id: number;
   nome: string;
   cm_user_id: number;
   ativo: boolean;
@@ -91,10 +92,11 @@ async function candidatos(vs: Vendedor[]): Promise<{ lista: Vendedor[]; motivo: 
     if (data === true) normais.push(v);
   }
   if (normais.length) return { lista: normais, motivo: "normal" };
-  const agora = Date.now();
-  const cobre = vs.filter(
-    (v) => v.cobre_fora_expediente && !(v.pausado_ate && Date.parse(v.pausado_ate) > agora),
-  );
+  // Plantão do momento; sem plantão, "Recebe fora do expediente" (mesma função da fila real).
+  const { data: ids, error: e2 } = await db.rpc("fila_cobertura_ids");
+  if (e2) throw new Error(`fila_cobertura_ids: ${e2.message}`);
+  const cobertura = new Set(((ids ?? []) as number[]).map(Number));
+  const cobre = vs.filter((v) => cobertura.has(v.id));
   return { lista: cobre, motivo: cobre.length ? "fora_expediente" : "sem_vendedor" };
 }
 
@@ -223,7 +225,7 @@ export async function lerVendedores(): Promise<Vendedor[]> {
   const { data, error } = await db
     .from("vendedores")
     .select(
-      "nome, cm_user_id, ativo, usar_horario, horarios, forcar_ativo, pausado_ate, ultimo_lead_at, cobre_fora_expediente",
+      "id, nome, cm_user_id, ativo, usar_horario, horarios, forcar_ativo, pausado_ate, ultimo_lead_at, cobre_fora_expediente",
     );
   if (error) throw new Error(`vendedores: ${error.message}`);
   return data as Vendedor[];
