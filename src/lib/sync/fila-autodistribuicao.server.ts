@@ -13,7 +13,7 @@ const db = supabaseAdmin as any;
 
 type Ticket = { id: number; contactId: number; createdAt: string; origem?: string };
 type Carteira = { id: number; ContactWallet?: { createdAt: string } };
-type Contato = { id: number; name?: string; number?: string; wallets?: Carteira[] };
+export type Contato = { id: number; name?: string; number?: string; wallets?: Carteira[] };
 
 export type ResultadoAutodist = {
   verificados: number;
@@ -97,34 +97,44 @@ export async function registrarAutodistribuidos(opts: {
     out.verificados++;
     try {
       const c = await cm<Contato>(token, `/contacts/${contactId}`);
-      for (const w of c.wallets ?? []) {
-        const quando = w.ContactWallet?.createdAt;
-        const vendedor = nomePorUser.get(w.id);
-        // Carteira antiga = cliente voltando; não é lead novo. Fora da fila (outro usuário): ignora.
-        if (!vendedor || !quando || Date.parse(quando) < corte) continue;
-        if (opts.simular) {
-          out.registrados.push({
-            nome: c.name ?? null,
-            vendedor,
-            quando,
-            telefone: c.number ?? null,
-          });
-          continue;
-        }
-        const { data, error: e } = await db.rpc("fila_autodistribuido", {
-          p_cm_user_id: w.id,
-          p_cm_contact_id: contactId,
-          p_nome: c.name ?? null,
-          p_telefone: c.number ?? null,
-          p_quando: quando,
-        });
-        if (e) throw new Error(e.message);
-        if (data === "registrado") out.registrados.push({ nome: c.name ?? null, vendedor, quando });
-        else if (data === "ja_existe") out.jaExistiam++;
-      }
+      await registrarCarteirasRecentes(c, corte, nomePorUser, out, opts.simular);
     } catch (e) {
       out.erros.push(`contato ${contactId}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   return out;
+}
+
+/**
+ * Registra na fila as carteiras do contato criadas depois de `corte` para vendedores da fila.
+ * Usado pela rotina (varredura) e pelo webhook do ClickMassa (evento de contato, em tempo real).
+ * Duplicidade (já registrado, ou a IA já distribuiu pelo mesmo telefone) é barrada na função SQL.
+ */
+export async function registrarCarteirasRecentes(
+  c: Contato,
+  corte: number,
+  nomePorUser: Map<number, string>,
+  out: ResultadoAutodist,
+  simular?: boolean,
+): Promise<void> {
+  for (const w of c.wallets ?? []) {
+    const quando = w.ContactWallet?.createdAt;
+    const vendedor = nomePorUser.get(w.id);
+    // Carteira antiga = cliente voltando; não é lead novo. Fora da fila (outro usuário): ignora.
+    if (!vendedor || !quando || Date.parse(quando) < corte) continue;
+    if (simular) {
+      out.registrados.push({ nome: c.name ?? null, vendedor, quando, telefone: c.number ?? null });
+      continue;
+    }
+    const { data, error: e } = await db.rpc("fila_autodistribuido", {
+      p_cm_user_id: w.id,
+      p_cm_contact_id: c.id,
+      p_nome: c.name ?? null,
+      p_telefone: c.number ?? null,
+      p_quando: quando,
+    });
+    if (e) throw new Error(e.message);
+    if (data === "registrado") out.registrados.push({ nome: c.name ?? null, vendedor, quando });
+    else if (data === "ja_existe") out.jaExistiam++;
+  }
 }

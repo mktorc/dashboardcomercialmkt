@@ -1,0 +1,140 @@
+// Fila de Leads em tempo real, a partir do webhook do ClickMassa (Eventos PUSH).
+// Substitui a varredura do GitHub Actions, cujo agendamento atrasa horas neste repositório.
+// Só faz GET no ClickMassa (nunca transfere nem grava lá).
+//
+// - Contato criado/atualizado: quando a autodistribuição (ou outro caminho) põe o contato na carteira
+//   de um vendedor da fila, o ClickMassa avisa com "UpdateContact". Registra o lead na fila
+//   (fila_autodistribuido barra duplicidade, inclusive o que a IA já distribuiu).
+// - Novo atendimento: se for lead novo esperando sem dono, grava na simulação quem a fila escolheria.
+// - Qualquer evento de atendimento com dono: completa o dono real na simulação.
+import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import {
+  registrarCarteirasRecentes,
+  type Contato as ContatoCarteira,
+  type ResultadoAutodist,
+} from "@/lib/sync/fila-autodistribuicao.server";
+import {
+  ehLead,
+  lerVendedores,
+  sugerir,
+  type ResultadoSimulacao,
+  type Ticket,
+} from "@/lib/sync/fila-atribuicao.server";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const db = supabaseAdmin as any;
+
+// Carteira criada há até 2 h conta como lead novo (o aviso chega em segundos; folga para atrasos).
+const JANELA_CARTEIRA_MS = 2 * 3_600_000;
+
+// Login guardado enquanto a instância da Vercel estiver quente (o token de usuário vale ~8 h).
+let tokenCache: { token: string; ate: number } | null = null;
+async function token(): Promise<string> {
+  if (tokenCache && tokenCache.ate > Date.now()) return tokenCache.token;
+  const t = await getClickMassaToken();
+  tokenCache = { token: t, ate: Date.now() + 4 * 3_600_000 };
+  return t;
+}
+
+async function cmGet<T>(path: string): Promise<T> {
+  const r = await fetch(`${clickMassaBase()}${path}`, {
+    method: "GET",
+    headers: { Authorization: `Bearer ${await token()}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (r.status === 401) tokenCache = null;
+  if (!r.ok) throw new Error(`ClickMassa ${path}: HTTP ${r.status}`);
+  return (await r.json()) as T;
+}
+
+const ehObj = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Completa o dono real nas linhas da simulação ainda sem dono. */
+async function completarDono(ticketId: number, userId: number): Promise<void> {
+  const { data } = await db
+    .from("fila_simulacao")
+    .select("criado_em")
+    .eq("ticket_id", ticketId)
+    .is("dono_cm_user_id", null)
+    .maybeSingle();
+  if (!data) return;
+  const { data: v } = await db
+    .from("vendedores")
+    .select("nome")
+    .eq("cm_user_id", userId)
+    .maybeSingle();
+  const agora = new Date();
+  await db
+    .from("fila_simulacao")
+    .update({
+      dono_cm_user_id: userId,
+      dono_nome: v?.nome ?? String(userId),
+      dono_em: agora.toISOString(),
+      espera_min: Math.max(0, Math.round((agora.getTime() - Date.parse(data.criado_em)) / 60_000)),
+    })
+    .eq("ticket_id", ticketId)
+    .is("dono_cm_user_id", null);
+}
+
+async function eventoContato(contato: Record<string, unknown>): Promise<void> {
+  const id = Number(contato["id"]);
+  if (!Number.isFinite(id)) return;
+  // O aviso pode não trazer as carteiras com a data de entrada: lê o contato completo.
+  const c = await cmGet<ContatoCarteira>(`/contacts/${id}`);
+  const corte = Date.now() - JANELA_CARTEIRA_MS;
+  if (!(c.wallets ?? []).some((w) => Date.parse(w.ContactWallet?.createdAt ?? "") >= corte)) return;
+  const { data: vends } = await db.from("vendedores").select("nome, cm_user_id");
+  const nomePorUser = new Map<number, string>(
+    ((vends ?? []) as { nome: string; cm_user_id: number }[]).map((v) => [v.cm_user_id, v.nome]),
+  );
+  const out: ResultadoAutodist = { verificados: 1, registrados: [], jaExistiam: 0, erros: [] };
+  await registrarCarteirasRecentes(c, corte, nomePorUser, out);
+}
+
+async function eventoNovoAtendimento(t: Ticket): Promise<void> {
+  if (
+    t.status !== "pending" ||
+    t.userId ||
+    t.origem !== "C" ||
+    t.lastMessageAgentAt ||
+    !ehLead(t.contact?.name, t.queueId)
+  )
+    return;
+  const { data: ja } = await db
+    .from("fila_simulacao")
+    .select("ticket_id")
+    .eq("ticket_id", t.id)
+    .maybeSingle();
+  if (ja) return;
+  const c = await cmGet<{ id: number; name?: string; number?: string; wallets?: unknown[] }>(
+    `/contacts/${t.contactId}`,
+  );
+  // Cliente com carteira volta direto ao dono; não é lead novo.
+  if ((c.wallets ?? []).length) return;
+  const out: ResultadoSimulacao = {
+    janelaHoras: 0,
+    pendentesSemDono: 1,
+    elegiveis: 1,
+    novos: [],
+    comDonoAgora: 0,
+    erros: [],
+  };
+  await sugerir([{ t, c }], await lerVendedores(), out);
+  if (out.erros.length) throw new Error(out.erros.join("; "));
+}
+
+/** Chamado pelo webhook para cada evento autorizado. Erros sobem para a auditoria (webhook_logs). */
+export async function filaEventoClickMassa(payload: Record<string, unknown>): Promise<void> {
+  const evento = String(payload["event"] ?? "");
+  if (/^(NewContact|UpdateContact)$/i.test(evento) && ehObj(payload["contact"])) {
+    await eventoContato(payload["contact"]);
+    return;
+  }
+  const t = payload["ticket"];
+  if (!ehObj(t) || !Number.isFinite(Number(t["id"]))) return;
+  const ticket = t as unknown as Ticket;
+  if (ticket.userId) await completarDono(Number(ticket.id), Number(ticket.userId));
+  if (/^NewTicket$/i.test(evento)) await eventoNovoAtendimento(ticket);
+}

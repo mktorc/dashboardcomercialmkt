@@ -218,6 +218,9 @@ async function auditAndProcess(rawBody: string, authHeader: string): Promise<voi
 
     if (!authorized || !payload) return;
     await processPayload(payload);
+    // Fila de Leads em tempo real (registro da autodistribuição e simulação).
+    const { filaEventoClickMassa } = await import("@/lib/sync/fila-tempo-real.server");
+    await filaEventoClickMassa(payload);
 
     if (logId) {
       const { error } = await supabaseAdmin

@@ -9,7 +9,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
 
-type Ticket = {
+export type Ticket = {
   id: number;
   contactId: number;
   userId: number | null;
@@ -25,8 +25,8 @@ type Ticket = {
   lastMessageAgentAt?: string | null;
   contact?: { name?: string; number?: string };
 };
-type Contato = { id: number; name?: string; number?: string; wallets?: unknown[] };
-type Vendedor = {
+export type Contato = { id: number; name?: string; number?: string; wallets?: unknown[] };
+export type Vendedor = {
   nome: string;
   cm_user_id: number;
   ativo: boolean;
@@ -111,13 +111,7 @@ export async function simularAtribuicao(opts: {
     erros: [],
   };
 
-  const { data: vsData, error } = await db
-    .from("vendedores")
-    .select(
-      "nome, cm_user_id, ativo, usar_horario, horarios, forcar_ativo, pausado_ate, ultimo_lead_at, cobre_fora_expediente",
-    );
-  if (error) throw new Error(`vendedores: ${error.message}`);
-  const vendedores = vsData as Vendedor[];
+  const vendedores = await lerVendedores();
   const nomePorUser = new Map(vendedores.map((v) => [v.cm_user_id, v.nome]));
 
   const token = await getClickMassaToken();
@@ -221,8 +215,30 @@ export async function simularAtribuicao(opts: {
   out.elegiveis = novos.length;
   if (!novos.length) return out;
 
-  // 5) Rodízio simulado: parte do último lead real (ou da última sugestão já gravada, o que for mais
-  // recente) e avança a cada atendimento, na ordem em que eles abriram.
+  await sugerir(novos, vendedores, out);
+  return out;
+}
+
+export async function lerVendedores(): Promise<Vendedor[]> {
+  const { data, error } = await db
+    .from("vendedores")
+    .select(
+      "nome, cm_user_id, ativo, usar_horario, horarios, forcar_ativo, pausado_ate, ultimo_lead_at, cobre_fora_expediente",
+    );
+  if (error) throw new Error(`vendedores: ${error.message}`);
+  return data as Vendedor[];
+}
+
+/**
+ * Rodízio simulado: parte do último lead real (ou da última sugestão já gravada, o que for mais
+ * recente) e avança a cada atendimento, na ordem em que eles abriram. Grava em fila_simulacao.
+ * Usado pela rotina (varredura) e pelo webhook do ClickMassa (Novo atendimento, em tempo real).
+ */
+export async function sugerir(
+  novos: { t: Ticket; c: Contato }[],
+  vendedores: Vendedor[],
+  out: ResultadoSimulacao,
+): Promise<void> {
   const { lista, motivo } = await candidatos(vendedores);
   const ultimo = new Map<number, number>();
   for (const v of vendedores)
@@ -282,5 +298,4 @@ export async function simularAtribuicao(opts: {
         motivo,
       });
   }
-  return out;
 }
