@@ -91,7 +91,7 @@ const fmt = (iso: string) =>
     minute: "2-digit",
   });
 
-// Mini documentação da chave "Recebendo leads", recolhida por padrão.
+// Documentação da Fila de Leads, recolhida por padrão. Estado em 01/12/2026.
 const REGRAS: [string, string][] = [
   ["Começa o turno do horário programado", "A chave liga sozinha e a pessoa entra na fila."],
   ["Termina o turno", "A chave desliga sozinha e a pessoa para de receber."],
@@ -108,17 +108,38 @@ const REGRAS: [string, string][] = [
   ["Vendedor sem horário programado", "A chave é só manual: ligada recebe, desligada não."],
 ];
 
+const ORIGENS: [string, string][] = [
+  [
+    "IA (verde)",
+    "O chatbot pediu um vendedor à fila na hora. A fila escolhe e o lead entra na hora.",
+  ],
+  [
+    "Fila automática (verde-água)",
+    "O cliente ficou 5 min sem responder ao robô e ninguém tinha assumido. A fila escolhe pelo rodízio e transfere o atendimento no ClickMassa.",
+  ],
+  [
+    "Autodistribuição (roxo)",
+    "Entrega antiga do próprio ClickMassa. Desde 01/12 nenhum vendedor recebe mais por ela, então não deve aparecer leads novos assim.",
+  ],
+  [
+    "Departamento (âmbar)",
+    "Atendimento que entrou direto em um departamento, sem passar pela fila.",
+  ],
+];
+
 function ComoFunciona() {
   return (
     <details className="group rounded-lg border bg-card p-4 text-sm">
       <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-foreground">
         <Info className="size-4 shrink-0 text-primary" />
-        Como funciona a chave "Recebendo leads"
+        Como funciona a Fila de Leads hoje
         <span className="ml-auto text-xs text-muted-foreground group-open:hidden">ver</span>
       </summary>
-      <p className="mt-3 text-muted-foreground">
-        A chave mostra quem está recebendo leads <strong>agora</strong>. Os leads vão em rodízio:
-        recebe primeiro quem está há mais tempo sem receber.
+
+      <h3 className="mt-4 font-medium text-foreground">Quem recebe o lead</h3>
+      <p className="mt-2 text-muted-foreground">
+        A chave <strong>"Recebendo leads"</strong> mostra quem está recebendo <strong>agora</strong>
+        . Os leads vão em rodízio: recebe primeiro quem está há mais tempo sem receber.
       </p>
       <dl className="mt-3 divide-y">
         {REGRAS.map(([quando, entao]) => (
@@ -132,6 +153,46 @@ function ComoFunciona() {
         Se ninguém estiver recebendo e ninguém cobrir fora do expediente, a IA fica sem vendedor
         para entregar o lead.
       </p>
+
+      <h3 className="mt-5 font-medium text-foreground">Por onde o lead chega</h3>
+      <dl className="mt-3 divide-y">
+        {ORIGENS.map(([nome, o]) => (
+          <div key={nome} className="grid gap-1 py-2 sm:grid-cols-2 sm:gap-4">
+            <dt className="font-medium text-foreground">{nome}</dt>
+            <dd className="text-muted-foreground">{o}</dd>
+          </div>
+        ))}
+      </dl>
+
+      <h3 className="mt-5 font-medium text-foreground">Lead que chega sem vendedor</h3>
+      <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted-foreground">
+        <li>O cliente abre um atendimento novo no WhatsApp e fala com o robô.</li>
+        <li>
+          Se o cliente ficar <strong>5 minutos sem responder</strong> e ninguém tiver assumido, a
+          fila escolhe o vendedor pelo rodízio e transfere o atendimento no ClickMassa.
+        </li>
+        <li>
+          O lead aparece aqui como <strong>Fila automática</strong>, e o vendedor vai para o fim do
+          rodízio.
+        </li>
+        <li>Se alguém assumir antes, ou o atendimento já tiver dono, a fila não mexe nele.</li>
+        <li>
+          Cliente que já tem carteira com um vendedor volta direto para ele e não entra no rodízio.
+        </li>
+        <li>
+          Cliente de reserva da equipe (nome no formato "#1234 Fulano") não é lead e fica fora.
+        </li>
+      </ol>
+
+      <h3 className="mt-5 font-medium text-foreground">Estado atual (01/12/2026)</h3>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
+        <li>A autodistribuição do ClickMassa está desligada para os quatro vendedores.</li>
+        <li>A Fila automática está ligada e transfere os leads sem dono.</li>
+        <li>
+          Os leads desta tela vêm dos avisos do ClickMassa em tempo quase real, então o que aparece
+          aqui chega logo depois de acontecer.
+        </li>
+      </ul>
     </details>
   );
 }
@@ -173,6 +234,8 @@ function badgeOrigem(h: Historico) {
         Autodistribuição (ClickMassa)
       </Badge>
     );
+  if (origem.startsWith("fila autom"))
+    return <Badge className="bg-teal-600 text-white hover:bg-teal-600">Fila automática</Badge>;
   if (origem.startsWith("depart"))
     return <Badge className="bg-amber-500 text-white hover:bg-amber-500">Departamento</Badge>;
   return <Badge className="bg-sky-600 text-white hover:bg-sky-600">{h.origem ?? "Externo"}</Badge>;
