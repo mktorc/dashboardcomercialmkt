@@ -108,13 +108,7 @@ async function eventoContato(contato: Record<string, unknown>): Promise<void> {
 }
 
 async function eventoNovoAtendimento(t: Ticket): Promise<void> {
-  if (
-    t.status !== "pending" ||
-    t.userId ||
-    t.origem !== "C" ||
-    t.lastMessageAgentAt ||
-    !ehLead(t.contact?.name, t.queueId)
-  )
+  if (t.status !== "pending" || t.userId || t.origem !== "C" || !ehLead(t.contact?.name, t.queueId))
     return;
   const { data: ja } = await db
     .from("fila_simulacao")
@@ -200,10 +194,34 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
   try {
     const { data: cfg } = await db
       .from("fila_atribuicao_config")
-      .select("silencio_min")
+      .select("silencio_min, ultimo_ticket_id")
       .eq("id", 1)
       .single();
     const silencioMs = (cfg?.silencio_min ?? 5) * 60_000;
+
+    // O webhook só cobre o canal onde foi configurado (Campanha Meta). Os IDs de atendimento são
+    // sequenciais, mas com buracos (IDs de outras contas do ClickMassa): lê os novos um a um para enxergar também os outros canais (ex.: IA Oficial AFS).
+    let ultimo = Number(cfg?.ultimo_ticket_id ?? 0);
+    if (ultimo > 0) {
+      let faltas = 0;
+      for (let id = ultimo + 1, n = 0; n < 80 && faltas < 30; id++, n++) {
+        let t: Ticket | null = null;
+        try {
+          t = await cmGet<Ticket>(`/tickets/${id}`);
+        } catch {
+          faltas++;
+          continue;
+        }
+        faltas = 0;
+        ultimo = id;
+        try {
+          await eventoNovoAtendimento(t);
+        } catch (e) {
+          out.erros.push(`leitura ${id}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      await db.from("fila_atribuicao_config").update({ ultimo_ticket_id: ultimo }).eq("id", 1);
+    }
     const { data: linhas } = await db
       .from("fila_simulacao")
       .select("ticket_id, contact_id, nome, telefone, criado_em, sinais")
@@ -228,9 +246,10 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
             .eq("ticket_id", l.ticket_id);
           continue;
         }
-        // Mesma regra da autodistribuição: cliente 5 min sem responder.
+        // Mesma regra da autodistribuição: o robô já mandou para o Comercial (fila 7) por
+        // inatividade, ou o cliente está 5 min sem responder.
         const ultimaCliente = Number(t.lastMessageCustomerAt) || Date.parse(t.createdAt);
-        if (Date.now() - ultimaCliente < silencioMs) continue;
+        if (t.queueId !== 7 && Date.now() - ultimaCliente < silencioMs) continue;
 
         const { data: esc, error: e1 } = await db.rpc("fila_escolher");
         if (e1) throw new Error(e1.message);

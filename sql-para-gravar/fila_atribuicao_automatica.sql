@@ -78,3 +78,12 @@ GRANT EXECUTE ON FUNCTION public.fila_varredura_iniciar(), public.fila_varredura
 
 -- O registro da autodistribuição (fila_autodistribuido) já ignora o contato que a fila acabou de atribuir:
 -- ele barra o mesmo telefone em ±6 h, seja qual for a origem.
+
+-- Leitura sequencial dos atendimentos novos (cobre os canais sem webhook, ex.: "IA Oficial AFS").
+ALTER TABLE public.fila_atribuicao_config ADD COLUMN IF NOT EXISTS ultimo_ticket_id bigint NOT NULL DEFAULT 0;
+
+-- Uma varredura a cada ~40 s no máximo (a leitura sequencial custa algumas chamadas por passada).
+CREATE OR REPLACE FUNCTION public.fila_varredura_fim()
+RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  UPDATE public.fila_atribuicao_config SET varrendo_ate = now() + interval '40 seconds' WHERE id = 1;
+$$;
