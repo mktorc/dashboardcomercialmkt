@@ -224,6 +224,9 @@ function ordenarFila(vs: Vendedor[]) {
 
 function badgeOrigem(h: Historico) {
   const origem = (h.origem ?? "").toLowerCase();
+  // A fila automática grava status "Distribuído": por isso ela é checada antes da IA.
+  if (origem.startsWith("fila autom"))
+    return <Badge className="bg-teal-600 text-white hover:bg-teal-600">Fila automática</Badge>;
   if (origem === "ia" || h.status === "Distribuído")
     return (
       <Badge className="bg-emerald-600 text-white hover:bg-emerald-600">Distribuído (IA)</Badge>
@@ -234,8 +237,6 @@ function badgeOrigem(h: Historico) {
         Autodistribuição (ClickMassa)
       </Badge>
     );
-  if (origem.startsWith("fila autom"))
-    return <Badge className="bg-teal-600 text-white hover:bg-teal-600">Fila automática</Badge>;
   if (origem.startsWith("depart"))
     return <Badge className="bg-amber-500 text-white hover:bg-amber-500">Departamento</Badge>;
   return <Badge className="bg-sky-600 text-white hover:bg-sky-600">{h.origem ?? "Externo"}</Badge>;
