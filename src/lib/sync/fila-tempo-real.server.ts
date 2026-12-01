@@ -52,7 +52,8 @@ const ehObj = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 
 /** Completa o dono real nas linhas da simulação ainda sem dono. */
-async function completarDono(ticketId: number, userId: number): Promise<void> {
+/** `quando` = hora real da entrega (entrada na carteira), se conhecida; senão, agora. */
+async function completarDono(ticketId: number, userId: number, quando?: string): Promise<void> {
   const { data } = await db
     .from("fila_simulacao")
     .select("criado_em")
@@ -65,7 +66,7 @@ async function completarDono(ticketId: number, userId: number): Promise<void> {
     .select("nome")
     .eq("cm_user_id", userId)
     .maybeSingle();
-  const agora = new Date();
+  const agora = quando && Number.isFinite(Date.parse(quando)) ? new Date(quando) : new Date();
   await db
     .from("fila_simulacao")
     .update({
@@ -81,8 +82,21 @@ async function completarDono(ticketId: number, userId: number): Promise<void> {
 async function eventoContato(contato: Record<string, unknown>): Promise<void> {
   const id = Number(contato["id"]);
   if (!Number.isFinite(id)) return;
+  // A entrega ao vendedor não gera aviso de atendimento (o "Atendimento atualizado" fica desligado
+  // pelo volume), mas gera "Contato atualizado": completa aqui o dono real na simulação.
   // O aviso pode não trazer as carteiras com a data de entrada: lê o contato completo.
   const c = await cmGet<ContatoCarteira>(`/contacts/${id}`);
+  const { data: semDono } = await db
+    .from("fila_simulacao")
+    .select("ticket_id")
+    .eq("contact_id", id)
+    .is("dono_cm_user_id", null);
+  for (const s of (semDono ?? []) as { ticket_id: number }[]) {
+    const t = await cmGet<Ticket>(`/tickets/${s.ticket_id}`);
+    if (!t.userId) continue;
+    const entrega = c.wallets?.find((w) => w.id === Number(t.userId))?.ContactWallet?.createdAt;
+    await completarDono(s.ticket_id, Number(t.userId), entrega);
+  }
   const corte = Date.now() - JANELA_CARTEIRA_MS;
   if (!(c.wallets ?? []).some((w) => Date.parse(w.ContactWallet?.createdAt ?? "") >= corte)) return;
   const { data: vends } = await db.from("vendedores").select("nome, cm_user_id");
