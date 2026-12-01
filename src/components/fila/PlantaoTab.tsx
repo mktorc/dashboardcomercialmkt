@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
-import { DIAS, recebendo, type Horarios } from "@/lib/fila-horario";
+import { recebendo, type Horarios } from "@/lib/fila-horario";
 
 export type VendedorPlantao = {
   id: number;
@@ -82,18 +82,6 @@ function unir(segs: Seg[]): Seg[] {
   return out;
 }
 
-/** O que sobra de [0, 1440) fora dos intervalos. */
-function buracos(cobertos: Seg[]): Seg[] {
-  const out: Seg[] = [];
-  let cur = 0;
-  for (const c of unir(cobertos)) {
-    if (c.de > cur) out.push({ de: cur, ate: c.de });
-    cur = Math.max(cur, c.ate);
-  }
-  if (cur < 1440) out.push({ de: cur, ate: 1440 });
-  return out;
-}
-
 /** Faixas de plantão que ocupam o dia `d` NESTA semana (inclui a madrugada de faixas da véspera). */
 function plantaoNoDia(lista: Plantao[], d: number): (Seg & { p: Plantao })[] {
   const out: (Seg & { p: Plantao })[] = [];
@@ -101,7 +89,8 @@ function plantaoNoDia(lista: Plantao[], d: number): (Seg & { p: Plantao })[] {
   for (const p of lista) {
     if (p.dia == null) continue;
     if (p.dia === d && ativa(p, data))
-      out.push({ de: min(p.ini), ate: atravessa(p) ? 1440 : min(p.fim), p });
+      // "23:59" = até o fim do dia (o campo de hora não aceita 24:00).
+      out.push({ de: min(p.ini), ate: atravessa(p) || p.fim === "23:59" ? 1440 : min(p.fim), p });
     if (atravessa(p) && p.dia === (d + 6) % 7 && ativa(p, addDias(data, -1)))
       out.push({ de: 0, ate: min(p.fim), p });
   }
@@ -159,11 +148,10 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
         <div className="space-y-1">
           <h2 className="font-medium text-foreground">Segunda a sexta: noites e madrugadas</h2>
           <p className="text-sm text-muted-foreground">
-            A faixa clara é o expediente (horário programado na aba Equipe). Cadastre quem fica de
-            sobreaviso nos buracos. Faixa que termina antes de começar vai até o dia seguinte.
+            Cada dia mostra as 24 horas. Expediente vem do horário programado na aba Equipe; fora
+            dele, quem está de sobreaviso recebe os leads.
           </p>
         </div>
-        <Legenda />
         <ol className="divide-y rounded-xl border bg-card">
           {DIAS_UTEIS.map((d) => (
             <DiaLinha
@@ -266,59 +254,88 @@ function AgoraCard({
   );
 }
 
-function Legenda() {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-5 rounded-sm bg-foreground/15" /> Expediente
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-5 rounded-sm bg-primary/70" /> Plantão
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-5 rounded-sm border border-dashed border-amber-400/70" /> Sem
-        plantão
-      </span>
-    </div>
-  );
+type ItemAgenda = {
+  de: number;
+  ate: number;
+  tipo: "expediente" | "sobreaviso" | "vazio";
+  nomes: string[];
+  fontes: Plantao[];
+};
+
+/**
+ * Agenda das 24 h do dia `d` nesta semana: expediente (horário programado), sobreaviso ou buraco.
+ * Faixas que atravessam a meia-noite aparecem cortadas em cada dia (22:30–24:00 hoje, 00:00–08:00
+ * amanhã); pessoas na mesma faixa ficam juntas; o revezamento só mostra quem vale nesta semana.
+ */
+function agendaDoDia(
+  d: number,
+  vendedores: VendedorPlantao[],
+  plantoes: Plantao[],
+  nome: Map<number, string>,
+): ItemAgenda[] {
+  const exp = vendedores
+    .filter((v) => v.usar_horario && v.horarios?.[String(d)])
+    .map((v) => {
+      const j = v.horarios![String(d)]!;
+      return { de: min(j.ini), ate: min(j.fim), nome: primeiroNome(v.nome) };
+    });
+  const pl = plantaoNoDia(plantoes, d).map((x) => ({
+    de: x.de,
+    ate: x.ate,
+    nome: primeiroNome(nome.get(x.p.vendedor_id) ?? "?"),
+    p: x.p,
+  }));
+  const cortes = [
+    ...new Set([
+      0,
+      1440,
+      ...exp.flatMap((e) => [e.de, e.ate]),
+      ...pl.flatMap((e) => [e.de, e.ate]),
+    ]),
+  ].sort((x, y) => x - y);
+  const out: ItemAgenda[] = [];
+  for (let i = 0; i < cortes.length - 1; i++) {
+    const de = cortes[i]!;
+    const ate = cortes[i + 1]!;
+    if (ate <= de) continue;
+    const e = exp.filter((x) => x.de <= de && x.ate >= ate);
+    const p = e.length ? [] : pl.filter((x) => x.de <= de && x.ate >= ate);
+    const item: ItemAgenda = e.length
+      ? { de, ate, tipo: "expediente", nomes: e.map((x) => x.nome), fontes: [] }
+      : p.length
+        ? {
+            de,
+            ate,
+            tipo: "sobreaviso",
+            nomes: [...new Set(p.map((x) => x.nome))].sort(),
+            fontes: [...new Set(p.map((x) => x.p))],
+          }
+        : { de, ate, tipo: "vazio", nomes: [], fontes: [] };
+    const u = out[out.length - 1];
+    // Expediente vira uma faixa só; sobreaviso junta enquanto as mesmas pessoas cobrem.
+    if (
+      u &&
+      u.tipo === item.tipo &&
+      (item.tipo !== "sobreaviso" || u.nomes.join() === item.nomes.join())
+    ) {
+      u.ate = ate;
+      for (const n of item.nomes) if (!u.nomes.includes(n)) u.nomes.push(n);
+      for (const f of item.fontes) if (!u.fontes.includes(f)) u.fontes.push(f);
+    } else out.push(item);
+  }
+  return out;
 }
 
-function Barra({ expediente, plantao }: { expediente: Seg[]; plantao: Seg[] }) {
-  const pos = (s: Seg) => ({
-    left: `${(s.de / 1440) * 100}%`,
-    width: `${((s.ate - s.de) / 1440) * 100}%`,
-  });
-  const vazios = buracos([...expediente, ...plantao]);
-  return (
-    <div className="space-y-1">
-      <div className="relative h-5 overflow-hidden rounded-md bg-muted/40" aria-hidden>
-        {vazios.map((s) => (
-          <span
-            key={`v${s.de}`}
-            className="absolute inset-y-0 rounded-sm border border-dashed border-amber-400/60"
-            style={pos(s)}
-          />
-        ))}
-        {expediente.map((s) => (
-          <span key={`e${s.de}`} className="absolute inset-y-0 bg-foreground/15" style={pos(s)} />
-        ))}
-        {unir(plantao).map((s) => (
-          <span
-            key={`p${s.de}`}
-            className="absolute inset-y-1 rounded-sm bg-primary/70"
-            style={pos(s)}
-          />
-        ))}
-      </div>
-      <div className="flex justify-between text-[10px] tabular-nums text-muted-foreground">
-        <span>00h</span>
-        <span>06h</span>
-        <span>12h</span>
-        <span>18h</span>
-        <span>24h</span>
-      </div>
-    </div>
-  );
+const faixaTxt = (i: { de: number; ate: number }) =>
+  `${hm(i.de)}–${i.ate === 1440 ? "24:00" : hm(i.ate)}`;
+const juntar = (n: string[]) =>
+  n.length <= 1 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} e ${n[n.length - 1]}`;
+
+/** Como a faixa foi cadastrada, por extenso: "Segunda 22:30 → terça 08:00". */
+function fonteTxt(p: Plantao): string {
+  const d = p.dia ?? 0;
+  const fim = atravessa(p) ? `${DIA_LONGO[(d + 1) % 7]!.toLowerCase()} ${p.fim}` : p.fim;
+  return `${DIA_LONGO[d]} ${p.ini} → ${fim}${p.alternar_ref ? " · semana sim, semana não" : ""}`;
 }
 
 function DiaLinha({
@@ -343,11 +360,9 @@ function DiaLinha({
   removendo: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
+  const [ajustando, setAjustando] = useState<number | null>(null);
+  const agenda = agendaDoDia(dia, vendedores, plantoes, nome);
   const expediente = expedienteNoDia(vendedores, dia);
-  const noDia = plantaoNoDia(plantoes, dia);
-  const vazios = buracos([...expediente, ...noDia]).filter((s) => s.ate - s.de >= 15);
-  // Chips: só as faixas que COMEÇAM neste dia (a madrugada aparece na barra do dia seguinte).
-  const doDia = plantoes.filter((p) => p.dia === dia);
 
   return (
     <li className="space-y-3 p-4">
@@ -360,55 +375,73 @@ function DiaLinha({
         </h3>
         <Button
           size="sm"
-          variant={aberto ? "secondary" : "outline"}
-          onClick={() => setAberto((a) => !a)}
+          variant={aberto ? "secondary" : "ghost"}
+          className={aberto ? "" : "text-primary"}
+          onClick={() => setAberto((x) => !x)}
           aria-expanded={aberto}
         >
-          {aberto ? (
-            <>
-              <X className="mr-1 size-4" /> Fechar
-            </>
-          ) : (
-            <>
-              <Plus className="mr-1 size-4" /> Sobreaviso
-            </>
-          )}
+          {aberto ? <X className="mr-1 size-4" /> : <Plus className="mr-1 size-4" />}
+          {aberto ? "Fechar" : "Sobreaviso"}
         </Button>
       </div>
-      <Barra expediente={expediente} plantao={noDia} />
-      {doDia.length ? (
-        <ul className="flex flex-wrap gap-2">
-          {doDia.map((p) => {
-            const vale = ativa(p, dataNaSemana(dia));
-            return (
-              <Chip
-                key={p.id}
-                texto={`${p.ini} → ${p.fim}${atravessa(p) ? ` (${DIAS[(dia + 1) % 7]})` : ""}`}
-                quem={primeiroNome(nome.get(p.vendedor_id) ?? "?")}
-                nota={
-                  p.alternar_ref
-                    ? vale
-                      ? "semana sim, semana não · nesta semana"
-                      : `semana sim, semana não · volta ${ddmm(dataNaSemana(dia, 1))}`
-                    : undefined
-                }
-                apagado={!vale}
-                onRemover={() => onRemover(p.id)}
-                removendo={removendo}
-              />
-            );
-          })}
-        </ul>
-      ) : null}
-      {vazios.length ? (
-        <p className="text-xs text-amber-300/90">
-          Sem plantão:{" "}
-          {vazios.map((s) => `${hm(s.de)}–${s.ate === 1440 ? "24:00" : hm(s.ate)}`).join(", ")}
-          {cobreAntigo.length
-            ? ` · vai para ${cobreAntigo.map(primeiroNome).join(" e ")} (recebe fora do expediente)`
-            : " · ninguém cobre"}
-        </p>
-      ) : null}
+
+      <ul className="space-y-1">
+        {agenda.map((it, i) => (
+          <li key={`${it.de}-${it.tipo}`} className="space-y-1">
+            <div className="grid grid-cols-[6.75rem_minmax(0,1fr)] items-center gap-3 text-sm">
+              <span className="tabular-nums text-muted-foreground">{faixaTxt(it)}</span>
+              {it.tipo === "expediente" ? (
+                <span className="text-muted-foreground">Expediente</span>
+              ) : it.tipo === "sobreaviso" ? (
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="truncate rounded-full border border-primary/40 bg-primary/15 px-2.5 py-0.5 font-medium text-foreground">
+                    {juntar(it.nomes)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setAjustando(ajustando === i ? null : i)}
+                    aria-expanded={ajustando === i}
+                    className="shrink-0 rounded px-1 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {ajustando === i ? "fechar" : "ajustar"}
+                  </button>
+                </span>
+              ) : (
+                <span className="text-amber-300/90">
+                  Sem sobreaviso
+                  {cobreAntigo.length
+                    ? ` · vai para ${juntar(cobreAntigo.map(primeiroNome))}`
+                    : " · ninguém cobre"}
+                </span>
+              )}
+            </div>
+            {ajustando === i && it.tipo === "sobreaviso" ? (
+              <ul className="ml-[7.5rem] space-y-1 rounded-lg border bg-background/60 p-2">
+                {it.fontes.map((f) => (
+                  <li key={f.id} className="flex items-center gap-2 text-sm">
+                    <span className="min-w-0 flex-1">
+                      <span className="font-medium text-foreground">
+                        {primeiroNome(nome.get(f.vendedor_id) ?? "?")}
+                      </span>{" "}
+                      <span className="text-muted-foreground">{fonteTxt(f)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={removendo}
+                      onClick={() => onRemover(f.id)}
+                      aria-label={`Remover: ${primeiroNome(nome.get(f.vendedor_id) ?? "?")}, ${fonteTxt(f)}`}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+
       {aberto ? (
         <NovoPlantao
           vendedores={vendedores}
