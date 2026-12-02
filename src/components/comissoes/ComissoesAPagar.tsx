@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { Card, Carregando, Erro, Vazio } from "./Estados";
+import { ChevronRight } from "lucide-react";
+import { Carregando, Erro, Vazio } from "./Estados";
 import { EditarComissaoDialog } from "./EditarComissaoDialog";
 import { FiltrosBar } from "./FiltrosBar";
 import {
@@ -209,19 +210,33 @@ export default function ComissoesAPagar() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-foreground">Comissões a Pagar</h1>
-        <p className="text-sm text-muted-foreground">
-          Um parceiro por linha, somando as reservas com total pago ≥ rack rate e repasse ainda não
-          realizado.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Comissões a Pagar
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Um parceiro por linha, somando as reservas com total pago ≥ rack rate e repasse ainda
+            não realizado.
+          </p>
+        </div>
+        <dl className="flex flex-wrap items-end gap-x-8 gap-y-2">
+          <div>
+            <dt className="text-xs text-muted-foreground">Total a pagar no período</dt>
+            <dd className="text-2xl font-semibold tabular-nums text-foreground">
+              {moeda(resumo.total)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Comissões liberadas</dt>
+            <dd className="text-lg font-semibold tabular-nums">{resumo.qtd}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Parceiros a receber</dt>
+            <dd className="text-lg font-semibold tabular-nums">{resumo.parceiros}</dd>
+          </div>
+        </dl>
       </header>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card titulo="Total a pagar no período" valor={moeda(resumo.total)} />
-        <Card titulo="Comissões liberadas" valor={String(resumo.qtd)} />
-        <Card titulo="Parceiros a receber" valor={String(resumo.parceiros)} />
-      </div>
 
       <FiltrosBar
         filtros={filtros}
@@ -239,10 +254,22 @@ export default function ComissoesAPagar() {
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg border border-border bg-card">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+      <div className="overflow-hidden rounded-xl border border-border bg-card">
+        <div
+          className={`flex min-h-[52px] items-center justify-between gap-3 border-b border-border px-4 py-2 transition-colors ${marcados.length ? "bg-primary/10" : ""}`}
+        >
           <span className="text-sm text-muted-foreground">
-            {marcados.length} parceiro(s) selecionado(s)
+            {marcados.length ? (
+              <>
+                <span className="font-medium tabular-nums text-foreground">{marcados.length}</span>{" "}
+                {marcados.length === 1 ? "parceiro selecionado" : "parceiros selecionados"} ·{" "}
+                <span className="font-medium tabular-nums text-foreground">
+                  {moeda(marcados.reduce((s, g) => s + g.total, 0))}
+                </span>
+              </>
+            ) : (
+              "Selecione parceiros para pagar em lote"
+            )}
           </span>
           <button
             hidden={!podePagar}
@@ -259,7 +286,7 @@ export default function ComissoesAPagar() {
                 marcados.flatMap((g) => g.estornos),
               )
             }
-            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {salvando ? "Salvando..." : "Marcar selecionados como pagos"}
           </button>
@@ -273,8 +300,8 @@ export default function ComissoesAPagar() {
           <Vazio mensagem="Nenhuma comissão liberada para pagamento com os filtros atuais." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-border text-sm">
-              <thead className="bg-muted/40 text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <table className="min-w-full divide-y divide-border text-sm tabular-nums">
+              <thead className="bg-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-4 py-3">
                     <input
@@ -298,7 +325,7 @@ export default function ComissoesAPagar() {
                   const aberto = abertos.has(g.parceiro);
                   return (
                     <Fragment key={g.parceiro}>
-                      <tr className="hover:bg-muted/40">
+                      <tr className={`transition-colors hover:bg-muted/30 ${aberto ? "bg-muted/20" : ""}`}>
                         <td className="px-4 py-3">
                           <input
                             type="checkbox"
@@ -312,9 +339,11 @@ export default function ComissoesAPagar() {
                           <button
                             onClick={() => setAbertos(alternar(abertos, g.parceiro))}
                             aria-expanded={aberto}
-                            className="flex items-center gap-2 text-left"
+                            className="flex items-center gap-2 rounded text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            <span className="text-muted-foreground">{aberto ? "▾" : "▸"}</span>
+                            <ChevronRight
+                              className={`size-4 text-muted-foreground transition-transform ${aberto ? "rotate-90" : ""}`}
+                            />
                             {g.parceiro}
                           </button>
                           {notas[g.parceiro] && (
@@ -395,7 +424,7 @@ export default function ComissoesAPagar() {
                       </tr>
                       {aberto && (
                         <tr>
-                          <td colSpan={5} className="bg-muted/40 px-4 py-3">
+                          <td colSpan={5} className="bg-muted/20 px-4 pb-4 pt-1 pl-14">
                             <table className="min-w-full text-xs">
                               <thead className="text-left uppercase tracking-wide text-muted-foreground">
                                 <tr>

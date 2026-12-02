@@ -16,11 +16,15 @@ const ESTILOS: Record<StatusExibicao, { texto: string; classe: string }> = {
   },
 };
 
+export const ROTULO_STATUS = Object.fromEntries(
+  Object.entries(ESTILOS).map(([k, v]) => [k, v.texto]),
+) as Record<StatusExibicao, string>;
+
 export function StatusBadge({ status }: { status: StatusExibicao }) {
   const { texto, classe } = ESTILOS[status];
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${classe}`}
+      className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${classe}`}
     >
       {texto}
     </span>

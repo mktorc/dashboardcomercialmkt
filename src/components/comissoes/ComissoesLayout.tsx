@@ -52,16 +52,19 @@ export function ComissoesLayout({ children }: { children: ReactNode }) {
           ) : null}
         </div>
       </header>
-      <nav className="flex gap-2 border-b border-border px-4 py-3 sm:px-6">
+      <nav className="flex gap-1 border-b border-border px-4 sm:px-6" aria-label="Seções">
         {ABAS.map((a) => (
-          <Button key={a.to} asChild size="sm" variant="outline">
-            <Link to={a.to} activeProps={{ className: "bg-primary text-primary-foreground" }}>
-              {a.rotulo}
-            </Link>
-          </Button>
+          <Link
+            key={a.to}
+            to={a.to}
+            className="-mb-px border-b-2 border-transparent px-3 py-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            activeProps={{ className: "!border-primary !text-foreground" }}
+          >
+            {a.rotulo}
+          </Link>
         ))}
       </nav>
-      <main className="space-y-6 p-4 sm:p-6">{children}</main>
+      <main className="mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6">{children}</main>
     </div>
   );
 }
