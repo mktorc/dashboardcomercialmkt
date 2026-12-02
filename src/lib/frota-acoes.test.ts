@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Action } from "./frota-acoes";
+import { REGRAS_PADRAO } from "./frota-config";
 import {
   computeFrota,
   fleetPosition,
@@ -92,7 +93,10 @@ describe("buildActions: prioridade", () => {
   });
 
   it("upgrade de 1 nível vence a transferência; 2 níveis não é opção", () => {
-    const a = actions([car(1, 2), car(5, 3, 5), car(6, 3, 5), car(4, 3, 4)], ate("2026-11-25T10:00:00Z"));
+    const a = actions(
+      [car(1, 2), car(5, 3, 5), car(6, 3, 5), car(4, 3, 4)],
+      ate("2026-11-25T10:00:00Z"),
+    );
     expect(a[0]!.type).toBe("upgrade");
     expect(a[0]!.vehicle?.id).toBe(5);
     expect(a[0]!.levels).toBe(1);
@@ -256,6 +260,70 @@ describe("upgrade: regras de liberação", () => {
   });
 });
 
+describe("upgrade: cidade, preço, motivo e regras", () => {
+  // M: SUV Médio em Miami, único SUV Médio está em Orlando (transferência possível).
+  const segM = [seg("M", null, "2026-11-22T15:00:00Z", "2026-11-24T15:00:00Z", 2, 2)];
+  it("conta só os carros livres na cidade da retirada", () => {
+    // 1 Fullsize em Miami + 1 em Orlando: não chega a 2 em Miami → transferir, com o motivo.
+    const a = actions([car(3, 1), car(6, 2, 5), car(7, 1, 5)], segM);
+    const m = a.find((x) => x.reservationId === "M")!;
+    expect(m.type).toBe("transferir");
+    expect(m.suggestion.upgradeNote).toBe("só 1 Fullsize livre em Miami (mínimo 2)");
+  });
+  it("upgrade que deixa de faturar mais que a transferência perde para ela", () => {
+    const vehicles = [car(3, 1), car(6, 2, 5), car(7, 2, 5)];
+    const diarias = new Map([
+      ["midsize suv", 50],
+      ["fullsize suv", 150],
+    ]);
+    const frota = computeFrota(vehicles, segM, LOCS, NOW, 60);
+    const a = buildActions({
+      vehicles,
+      segments: segM,
+      locations: LOCS,
+      ...frota,
+      now: NOW,
+      diarias,
+    });
+    const m = a.find((x) => x.reservationId === "M")!;
+    expect(m.type).toBe("transferir");
+    expect(m.suggestion.upgradeNote).toContain("deixaria de faturar");
+  });
+  it("upgrade barato continua, com o valor que deixa de faturar", () => {
+    const vehicles = [car(3, 1), car(6, 2, 5), car(7, 2, 5)];
+    const diarias = new Map([
+      ["midsize suv", 50],
+      ["fullsize suv", 60],
+    ]);
+    const frota = computeFrota(vehicles, segM, LOCS, NOW, 60);
+    const a = buildActions({
+      vehicles,
+      segments: segM,
+      locations: LOCS,
+      ...frota,
+      now: NOW,
+      diarias,
+    });
+    const m = a.find((x) => x.reservationId === "M")!;
+    expect(m.type).toBe("upgrade");
+    expect(m.suggestion.upgradeLossUsd).toBe(20);
+  });
+  it("regras editáveis: mínimo de livres = 1 libera o upgrade", () => {
+    const vehicles = [car(3, 1), car(6, 2, 5)];
+    const frota = computeFrota(vehicles, segM, LOCS, NOW, 60);
+    const regras = { ...REGRAS_PADRAO, minLivresUpgrade: 1 };
+    const a = buildActions({
+      vehicles,
+      segments: segM,
+      locations: LOCS,
+      ...frota,
+      now: NOW,
+      regras,
+    });
+    expect(a.find((x) => x.reservationId === "M")!.type).toBe("upgrade");
+  });
+});
+
 describe("upgrade: volta da transferência", () => {
   const segs = [
     // O: Fullsize em Orlando, só há Fullsize em Miami → transferência MIA → MCO no dia 21.
@@ -271,6 +339,9 @@ describe("upgrade: volta da transferência", () => {
     expect(m.vehicle?.id ?? m.transfer?.vehicle.id).toBe(3);
     expect(m.instruction).toContain("Aproveitar a volta");
     expect(m.text).toContain("aproveitar a volta de quem leva Carro 5");
+    const o = a.find((x) => x.reservationId === "O")!;
+    expect(o.transfer?.returnTripWith?.vehicle.id).toBe(3);
+    expect(o.instruction).toContain("na volta, trazer Carro 3");
   });
   it("sem transferência saindo da cidade, o upgrade continua valendo", () => {
     const a = actions([car(3, 1), car(6, 2, 5), car(7, 2, 5)], [segs[1]!]);

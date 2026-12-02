@@ -35,3 +35,65 @@ export const REGION_SHORT: Record<Region, string> = {
   Orlando: "MCO",
   Miami: "MIA",
 };
+
+/** Regras do upgrade grátis e da volta da transferência (editáveis na tela, tabela fleet_settings). */
+export type FrotaRegras = {
+  /** Reserva com esta quantidade de diárias ou mais não recebe upgrade. */
+  maxDiariasUpgrade: number;
+  /** Mínimo de carros livres da categoria de destino, na cidade da retirada, para sugerir upgrade. */
+  minLivresUpgrade: number;
+  /** Categorias (label de CATEGORY_RANK) que nunca recebem upgrade. */
+  categoriasSemUpgrade: string[];
+  /** Janela (h) em que uma transferência saindo da cidade permite trazer outro carro na volta. */
+  janelaVoltaHoras: number;
+  /** Custo estimado de uma transferência (US$): o upgrade que deixa de faturar mais que isso perde. */
+  custoTransferenciaUsd: number;
+};
+
+export const REGRAS_PADRAO: FrotaRegras = {
+  maxDiariasUpgrade: 7,
+  minLivresUpgrade: 2,
+  categoriasSemUpgrade: ["SUV Executive", "Luxury"],
+  janelaVoltaHoras: 48,
+  custoTransferenciaUsd: 150,
+};
+
+/** Junta o que veio do banco com o padrão (campos faltando ou inválidos ficam no padrão). */
+export function regrasDe(raw: unknown): FrotaRegras {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const num = (k: keyof FrotaRegras, min: number) => {
+    const v = Number(r[k]);
+    return Number.isFinite(v) && v >= min ? v : (REGRAS_PADRAO[k] as number);
+  };
+  const cats = Array.isArray(r["categoriasSemUpgrade"])
+    ? (r["categoriasSemUpgrade"] as unknown[]).filter((x): x is string => typeof x === "string")
+    : REGRAS_PADRAO.categoriasSemUpgrade;
+  return {
+    maxDiariasUpgrade: num("maxDiariasUpgrade", 1),
+    minLivresUpgrade: num("minLivresUpgrade", 1),
+    categoriasSemUpgrade: cats,
+    janelaVoltaHoras: num("janelaVoltaHoras", 0),
+    custoTransferenciaUsd: num("custoTransferenciaUsd", 1),
+  };
+}
+
+/**
+ * Diária média por categoria (class_label em minúsculas), a partir das reservas:
+ * valor total ÷ diárias. Ignora reserva sem valor ou sem diária.
+ */
+export function diariaPorCategoria(
+  rows: { car_category: string | null; total_amount: number | null; rental_days: number | null }[],
+): Map<string, number> {
+  const acc = new Map<string, { s: number; n: number }>();
+  for (const r of rows) {
+    const cat = r.car_category?.trim().toLowerCase();
+    const total = Number(r.total_amount);
+    const days = Number(r.rental_days);
+    if (!cat || !(total > 0) || !(days > 0)) continue;
+    const a = acc.get(cat) ?? { s: 0, n: 0 };
+    a.s += total / days;
+    a.n += 1;
+    acc.set(cat, a);
+  }
+  return new Map([...acc].map(([k, { s, n }]) => [k, s / n]));
+}

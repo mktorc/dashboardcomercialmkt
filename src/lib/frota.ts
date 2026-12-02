@@ -57,6 +57,13 @@ export type Transfer = {
   windowHours: number;
   /** Volta de outra transferência: o motorista que levou este carro traz o daqui na volta. */
   returnTripOf?: { vehicle: FrotaVehicle; toReservation: string } | null;
+  /** Ida de uma viagem com volta: na volta, o motorista traz este carro. */
+  returnTripWith?: {
+    vehicle: FrotaVehicle;
+    toReservation: string;
+    fromLocation: string | null;
+    toLocation: string | null;
+  } | null;
 };
 
 export type Shortage = {

@@ -57,6 +57,10 @@ export type Suggestion = {
   text: string;
   /** Instrução pronta para aplicar no HQ. */
   instruction: string;
+  /** Por que não houve upgrade (transferência / sem solução). */
+  upgradeNote?: string | null;
+  /** Upgrade: quanto deixa de faturar (diferença de diária × diárias, US$). */
+  upgradeLossUsd?: number | null;
 };
 
 type Interval = {

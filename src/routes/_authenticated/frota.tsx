@@ -28,6 +28,7 @@ import {
 } from "@/lib/frota-acoes";
 import { buildTimeline, dayKeyOf, hqWallToInstant, orlandoMidnight } from "@/lib/frota-timeline";
 import { planFrota } from "@/lib/frota-otimizador";
+import { regrasDe, type FrotaRegras } from "@/lib/frota-config";
 import {
   KIND_LABEL,
   parseAdjustments,
@@ -65,6 +66,8 @@ import {
   type TypeFilter,
 } from "@/components/frota/FilaAcoes";
 import { EstoqueDetalhe, Semaforo } from "@/components/frota/Semaforo";
+import { RegrasDialog } from "@/components/frota/RegrasDialog";
+import { AlertaHqParcial, RegistroHq, type HqLogRow } from "@/components/frota/RegistroHq";
 
 // Tabelas novas (sql-para-gravar/gestao_frota.sql) ainda não estão em types.ts: cliente sem tipos.
 const supabase = typedClient as unknown as SupabaseClient;
@@ -144,7 +147,30 @@ async function loadFrota() {
   }));
   const customers = new Map<string, string>();
   for (const c of clientes) if (c.customer_email) customers.set(c.reservation_id, c.customer_email);
-  return { locations, vehicles, segments: segmentsReal, done, customers };
+  // Regras, diárias e registro do HQ: tabelas opcionais (sem elas, valem o padrão e nada é mostrado).
+  const db = supabase as unknown as {
+    from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    rpc: (f: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+  const [cfg, dia, log] = await Promise.all([
+    Promise.resolve(db.from("fleet_settings").select("regras").eq("id", 1).maybeSingle()).catch(
+      () => ({ data: null }),
+    ),
+    Promise.resolve(db.rpc("frota_diarias")).catch(() => ({ data: null })),
+    Promise.resolve(
+      db.from("fleet_hq_log").select("*").order("at", { ascending: false }).limit(100),
+    ).catch(() => ({ data: null })),
+  ]);
+  const regras = regrasDe((cfg as { data: { regras?: unknown } | null }).data?.regras);
+  const diarias = new Map<string, number>();
+  for (const r of ((dia as { data: unknown }).data ?? []) as {
+    car_category: string | null;
+    diaria: number | string | null;
+  }[])
+    if (r.car_category && Number(r.diaria) > 0)
+      diarias.set(r.car_category.trim().toLowerCase(), Number(r.diaria));
+  const hqLog = ((log as { data: unknown }).data ?? []) as HqLogRow[];
+  return { locations, vehicles, segments: segmentsReal, done, customers, regras, diarias, hqLog };
 }
 
 /** Relógio que avança a cada minuto (contagem regressiva). */
@@ -190,6 +216,8 @@ function FrotaPage() {
       now,
       horizonDays: horizonte,
       pins: pinsOf(ajustes),
+      regras: q.data.regras,
+      diarias: q.data.diarias,
     });
     const frota = { transfers: plano.transfers, shortages: plano.shortages };
     const actions = actionsFromPlan(plano, now);
@@ -279,6 +307,53 @@ function FrotaPage() {
   const evitadas = (q.data?.done ?? []).filter(
     (d) => Date.parse(d.done_at) >= semana && isAvoidedTransferKey(d.key),
   ).length;
+  const upgradesSemana = (q.data?.done ?? []).filter(
+    (d) => Date.parse(d.done_at) >= semana && d.key.startsWith("acao|upgrade|"),
+  ).length;
+  // Upgrade aplicado sem carro atribuído: alerta até resolver (ou o HQ já mostrar carro na reserva).
+  const hqParciais = useMemo(() => {
+    const comCarro = new Set(
+      (q.data?.segments ?? []).filter((x) => x.vehicle_id != null).map((x) => x.reservation_id),
+    );
+    const seen = new Set<string>();
+    return (q.data?.hqLog ?? []).filter((r) => {
+      if (
+        !r.partial ||
+        r.resolved_at ||
+        comCarro.has(r.reservation_id) ||
+        seen.has(r.reservation_id)
+      )
+        return false;
+      seen.add(r.reservation_id);
+      return true;
+    });
+  }, [q.data]);
+  const salvarRegras = async (r: FrotaRegras): Promise<boolean> => {
+    const { error } = await supabase
+      .from("fleet_settings")
+      .upsert({ id: 1, regras: r, updated_at: new Date().toISOString() });
+    if (error) {
+      toast.error(
+        error.message.includes("fleet_settings")
+          ? "A tabela de regras ainda não existe: rodar sql-para-gravar/frota_regras_log.sql."
+          : `Não deu para salvar: ${error.message}`,
+      );
+      return false;
+    }
+    toast.success("Regras salvas: plano refeito");
+    void qc.invalidateQueries({ queryKey: ["frota"] });
+    return true;
+  };
+  const resolverParcial = async (id: number) => {
+    const { error } = await supabase
+      .from("fleet_hq_log")
+      .update({ resolved_at: new Date().toISOString() })
+      .eq("id", id);
+    if (error) toast.error(`Não deu para marcar: ${error.message}`);
+    void qc.invalidateQueries({ queryKey: ["frota"] });
+  };
+  const voltasPendentes = pendentes.filter((a) => a.transfer?.returnTripOf).length;
+  const semSolucao = pendentes.filter((a) => a.type === "sem_solucao").length;
 
   const marcar = useMutation({
     mutationFn: async ({ a, feito }: { a: Action; feito: boolean }) => {
@@ -413,6 +488,8 @@ function FrotaPage() {
       now,
       horizonDays: horizonte,
       pins,
+      regras: q.data.regras,
+      diarias: q.data.diarias,
     });
     const depois = actionsFromPlan(plano, now).filter((x) => !doneKeys.has(x.key));
     return diffEffects(pendentes, depois, a.reservationId);
@@ -497,7 +574,10 @@ function FrotaPage() {
             <ArrowLeft className="mr-1 size-4" /> Voltar aos Módulos
           </Link>
         </Button>
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          {q.data && (
+            <RegrasDialog regras={q.data.regras} diarias={q.data.diarias} onSave={salvarRegras} />
+          )}
           <SyncButton fn={syncFrota} />
         </div>
         <div>
@@ -545,6 +625,7 @@ function FrotaPage() {
                 </Button>
               </div>
             )}
+            <AlertaHqParcial rows={hqParciais} onResolve={resolverParcial} />
             <PendenciasHq issues={pendenciasHq} />
             <Semaforo
               status={estoque.status}
@@ -631,8 +712,21 @@ function FrotaPage() {
                 ` (${semanaStats.byKind.outro_carro} outro carro, ${semanaStats.byKind.mantido} manteve o atual, ${semanaStats.byKind.fora} fora do plano)`}{" "}
               · <span className="font-semibold text-emerald-400">{evitadas}</span>{" "}
               {evitadas === 1 ? "transferência evitada" : "transferências evitadas"} com
-              troca/upgrade
+              troca/upgrade ·{" "}
+              <span className="font-semibold text-violet-400">{upgradesSemana}</span>{" "}
+              {upgradesSemana === 1 ? "upgrade dado" : "upgrades dados"}
+              <br />
+              Pendentes: <span className="font-semibold text-sky-400">{voltasPendentes}</span>{" "}
+              {voltasPendentes === 1 ? "viagem aproveita a volta" : "viagens aproveitam a volta"} ·{" "}
+              <span
+                className={`font-semibold ${semSolucao > 0 ? "text-red-500" : "text-foreground"}`}
+              >
+                {semSolucao}
+              </span>{" "}
+              sem solução
             </p>
+
+            <RegistroHq rows={q.data!.hqLog} />
 
             <PainelFrota
               selection={selecao}

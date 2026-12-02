@@ -1,0 +1,32 @@
+name: Testes e tipos
+
+# Roda os testes (vitest) e a checagem de tipos a cada push na main e em pull request,
+# para nenhuma mudança quebrar outra parte sem ninguém ver. Só código: não usa segredos.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'sql-para-gravar/**'
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Checagem de tipos
+        run: npm run typecheck
+      - name: Testes
+        run: npm test

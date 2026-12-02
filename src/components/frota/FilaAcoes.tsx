@@ -286,6 +286,19 @@ export function ActionCard({
             <Badge className={`${T.cls} gap-1`}>
               <T.icon className="size-3.5" /> {T.verb}
             </Badge>
+            {(a.transfer?.returnTripWith || a.transfer?.returnTripOf) && (
+              <Badge
+                variant="outline"
+                className="border-sky-500/60 text-sky-400"
+                title={
+                  a.transfer.returnTripWith
+                    ? `Na volta, o motorista traz ${carName(a.transfer.returnTripWith.vehicle)} (reserva ${a.transfer.returnTripWith.toReservation})`
+                    : `Volta da viagem de quem leva ${carName(a.transfer.returnTripOf!.vehicle)} (reserva ${a.transfer.returnTripOf!.toReservation})`
+                }
+              >
+                ⇄ {a.transfer.returnTripWith ? "Ida (com volta)" : "Volta"}
+              </Badge>
+            )}
             {change && (
               <Badge
                 className={
@@ -425,6 +438,19 @@ export function ActionCard({
               <Bloco title="❓ Problema">{tx.problem}</Bloco>
               <Bloco title="✅ Solução">
                 <p>{tx.solution}</p>
+                {(a.type === "transferir" || a.type === "sem_solucao") &&
+                  a.suggestion?.upgradeNote && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Upgrade não sugerido: {a.suggestion.upgradeNote}.
+                    </p>
+                  )}
+                {a.type === "upgrade" && a.suggestion?.upgradeLossUsd != null && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {a.suggestion.upgradeLossUsd > 0
+                      ? `Deixa de faturar ~US$ ${Math.round(a.suggestion.upgradeLossUsd).toLocaleString("pt-BR")} (diferença de diária × diárias).`
+                      : "Sem perda: a diária média da categoria de cima não é maior."}
+                  </p>
+                )}
                 {tx.newCar && (
                   <div className="mt-1.5">
                     <CarroTroca orig={tx.originalCar} novo={tx.newCar} />

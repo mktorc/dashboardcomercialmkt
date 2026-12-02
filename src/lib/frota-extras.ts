@@ -205,6 +205,21 @@ export function whatsappText(a: Action): string | null {
     `Levar para: ${t.toLocation ?? t.toRegion}`,
     `⏰ Sair até: *${fmt(a.deadline)}*`,
     `Reserva ${t.toReservation}: retirada ${fmt(Date.parse(t.needBy))}`,
+    ...(t.returnTripWith
+      ? [
+          "",
+          `🔁 *Na volta (${t.toRegion} → ${t.fromRegion})*`,
+          `Trazer: ${carName(t.returnTripWith.vehicle)} · placa ${t.returnTripWith.vehicle.plate ?? "—"}`,
+          `Retirar em: ${t.returnTripWith.fromLocation ?? t.toRegion}`,
+          `Levar para: ${t.returnTripWith.toLocation ?? t.fromRegion} (reserva ${t.returnTripWith.toReservation})`,
+        ]
+      : []),
+    ...(t.returnTripOf
+      ? [
+          "",
+          `🔁 Volta da viagem de quem leva ${carName(t.returnTripOf.vehicle)} (reserva ${t.returnTripOf.toReservation})`,
+        ]
+      : []),
   ].join("\n");
 }
 

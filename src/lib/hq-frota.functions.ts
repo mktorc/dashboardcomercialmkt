@@ -11,6 +11,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { syncReservationById } from "@/lib/hq-reservation";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
+
+type SupabaseCtx = SupabaseClient<Database>;
 
 type HqResp = {
   success?: boolean;
@@ -84,85 +88,113 @@ export const aplicarNoHq = createServerFn({ method: "POST" })
     },
   )
   .handler(async ({ data, context }): Promise<AplicarResult> => {
-    // Só quem tem o módulo Frota (ou admin).
-    const { data: acc } = await context.supabase
-      .from("user_access")
-      .select("modules, is_admin")
-      .eq("user_id", context.userId)
-      .maybeSingle();
-    if (!acc || !(acc.is_admin || (acc.modules ?? []).includes("frota")))
-      return { ok: false, message: "Sem acesso ao módulo Gestão de Frota." };
+    const res = await aplicar(data, context);
+    // Registro (auditoria): quem aplicou, o quê e o que o HQ respondeu. Sem a tabela, só segue.
+    if (res.message !== SEM_ACESSO)
+      await context.supabase
+        .from("fleet_hq_log" as never)
+        .insert({
+          user_id: context.userId,
+          user_email: (context.claims as { email?: string } | undefined)?.email ?? null,
+          reservation_id: data.reservationId,
+          vehicle_id: data.vehicleId,
+          upgrade_class_id: data.upgradeClassId ?? null,
+          ok: res.ok,
+          partial: res.partial ?? false,
+          message: res.message,
+        } as never)
+        .then(
+          () => undefined,
+          () => undefined,
+        );
+    return res;
+  });
 
-    const call = hq();
-    const r = data.reservationId;
-    const vid = data.vehicleId;
+const SEM_ACESSO = "Sem acesso ao módulo Gestão de Frota.";
 
-    // 1) Upgrade grátis (se a categoria do carro é acima da reservada).
-    if (data.upgradeClassId != null) {
-      const ups = await call(`/car-rental/reservations/${r}/free-vehicle-class-upgrades`);
-      if (!ups.success)
-        return { ok: false, message: `Não deu para consultar upgrades: ${errText(ups)}.` };
-      const ok = Array.isArray(ups.data)
-        ? ups.data.some(
-            (c) =>
-              Number(
-                (c as Record<string, unknown>)["vehicle_class_id"] ??
-                  (c as Record<string, unknown>)["id"],
-              ) === data.upgradeClassId,
-          )
-        : false;
-      if (!ok)
-        return {
-          ok: false,
-          message:
-            "O HQ não tem essa categoria disponível como upgrade para as datas da reserva. Nada foi alterado.",
-        };
-      const ap = await call(`/car-rental/reservations/${r}/free-vehicle-class-upgrades`, {
-        method: "POST",
-        body: { vehicle_class_id: data.upgradeClassId },
-      });
-      if (!ap.success)
-        return {
-          ok: false,
-          message: `Upgrade recusado pelo HQ: ${errText(ap)}. Nada foi alterado.`,
-        };
-    }
+async function aplicar(
+  data: { reservationId: string; vehicleId: number; upgradeClassId?: number | null },
+  context: { supabase: SupabaseCtx; userId: string },
+): Promise<AplicarResult> {
+  // Só quem tem o módulo Frota (ou admin).
+  const { data: acc } = await context.supabase
+    .from("user_access")
+    .select("modules, is_admin")
+    .eq("user_id", context.userId)
+    .maybeSingle();
+  if (!acc || !(acc.is_admin || (acc.modules ?? []).includes("frota")))
+    return { ok: false, message: SEM_ACESSO };
 
-    // 2) O HQ só atribui carro que ele lista como disponível para a reserva.
-    const av = await call(`/car-rental/reservations/${r}/available-vehicles`);
-    if (!av.success || !ids(av.data).includes(vid)) {
-      await syncReservationById(r).catch(() => undefined);
+  const call = hq();
+  const r = data.reservationId;
+  const vid = data.vehicleId;
+
+  // 1) Upgrade grátis (se a categoria do carro é acima da reservada).
+  if (data.upgradeClassId != null) {
+    const ups = await call(`/car-rental/reservations/${r}/free-vehicle-class-upgrades`);
+    if (!ups.success)
+      return { ok: false, message: `Não deu para consultar upgrades: ${errText(ups)}.` };
+    const ok = Array.isArray(ups.data)
+      ? ups.data.some(
+          (c) =>
+            Number(
+              (c as Record<string, unknown>)["vehicle_class_id"] ??
+                (c as Record<string, unknown>)["id"],
+            ) === data.upgradeClassId,
+        )
+      : false;
+    if (!ok)
       return {
         ok: false,
-        partial: data.upgradeClassId != null,
         message:
-          (data.upgradeClassId != null
-            ? "Upgrade grátis aplicado, mas o HQ não lista este carro como disponível: a reserva ficou SEM carro no HQ. Atribua o carro manualmente."
-            : "O HQ não lista este carro como disponível para a reserva (ocupado ou em outra situação no HQ). Nada foi alterado.") +
-          (av.success ? "" : ` (${errText(av)})`),
+          "O HQ não tem essa categoria disponível como upgrade para as datas da reserva. Nada foi alterado.",
       };
-    }
-
-    // 3) Atribui o carro (substitui o anterior).
-    const as = await call(`/car-rental/reservations/${r}/assign-vehicle/${vid}`, {
+    const ap = await call(`/car-rental/reservations/${r}/free-vehicle-class-upgrades`, {
       method: "POST",
+      body: { vehicle_class_id: data.upgradeClassId },
     });
-    if (!as.success) {
-      await syncReservationById(r).catch(() => undefined);
+    if (!ap.success)
       return {
         ok: false,
-        partial: data.upgradeClassId != null,
-        message: `O HQ recusou a troca do carro: ${errText(as)}.${data.upgradeClassId != null ? " O upgrade já foi aplicado: atribua o carro manualmente." : ""}`,
+        message: `Upgrade recusado pelo HQ: ${errText(ap)}. Nada foi alterado.`,
       };
-    }
+  }
 
-    // 4) Atualiza o banco já, sem esperar o sync.
+  // 2) O HQ só atribui carro que ele lista como disponível para a reserva.
+  const av = await call(`/car-rental/reservations/${r}/available-vehicles`);
+  if (!av.success || !ids(av.data).includes(vid)) {
     await syncReservationById(r).catch(() => undefined);
     return {
-      ok: true,
+      ok: false,
+      partial: data.upgradeClassId != null,
       message:
-        data.upgradeClassId != null
-          ? `Reserva ${r}: upgrade grátis registrado e carro atribuído no HQ.`
-          : `Reserva ${r}: carro trocado no HQ.`,
+        (data.upgradeClassId != null
+          ? "Upgrade grátis aplicado, mas o HQ não lista este carro como disponível: a reserva ficou SEM carro no HQ. Atribua o carro manualmente."
+          : "O HQ não lista este carro como disponível para a reserva (ocupado ou em outra situação no HQ). Nada foi alterado.") +
+        (av.success ? "" : ` (${errText(av)})`),
     };
+  }
+
+  // 3) Atribui o carro (substitui o anterior).
+  const as = await call(`/car-rental/reservations/${r}/assign-vehicle/${vid}`, {
+    method: "POST",
   });
+  if (!as.success) {
+    await syncReservationById(r).catch(() => undefined);
+    return {
+      ok: false,
+      partial: data.upgradeClassId != null,
+      message: `O HQ recusou a troca do carro: ${errText(as)}.${data.upgradeClassId != null ? " O upgrade já foi aplicado: atribua o carro manualmente." : ""}`,
+    };
+  }
+
+  // 4) Atualiza o banco já, sem esperar o sync.
+  await syncReservationById(r).catch(() => undefined);
+  return {
+    ok: true,
+    message:
+      data.upgradeClassId != null
+        ? `Reserva ${r}: upgrade grátis registrado e carro atribuído no HQ.`
+        : `Reserva ${r}: carro trocado no HQ.`,
+  };
+}

@@ -29,7 +29,13 @@ import {
   type Transfer,
   type Urgency,
 } from "@/lib/frota";
-import { CATEGORY_RANK, REGION_SHORT, categoryRank } from "@/lib/frota-config";
+import {
+  CATEGORY_RANK,
+  REGION_SHORT,
+  REGRAS_PADRAO,
+  categoryRank,
+  type FrotaRegras,
+} from "@/lib/frota-config";
 import { carName, type Suggestion } from "@/lib/frota-sugestao";
 
 const H = 3_600_000;
@@ -91,10 +97,11 @@ type PlanInput = {
   /** "Feito com ajuste": reserva travada num carro (vira fixa) ou "fora" do planejamento. */
   pins?: Map<string, number | "fora">;
   rankOf?: (classLabel: string | null) => number | null;
+  /** Regras do upgrade (tela de configuração). Padrão: REGRAS_PADRAO. */
+  regras?: FrotaRegras;
+  /** Diária média por categoria (class_label em minúsculas, US$). Sem ela, o preço não pesa. */
+  diarias?: Map<string, number>;
 };
-
-/** Janela em que uma transferência saindo da cidade permite trazer outro carro na volta. */
-const RETURN_TRIP_HOURS = 48;
 
 /**
  * Plano final. Se um upgrade cai numa cidade de onde, no mesmo período, já vai sair um carro para a
@@ -102,6 +109,7 @@ const RETURN_TRIP_HOURS = 48;
  * reserva e replaneja (aceita só se não deixar mais reservas sem carro).
  */
 export function planFrota(input: PlanInput): Plan {
+  const RETURN_TRIP_HOURS = (input.regras ?? REGRAS_PADRAO).janelaVoltaHoras;
   let plan = planFrotaOnce(input, new Set());
   const banned = new Set<string>();
   for (let round = 0; round < 3; round++) {
@@ -128,7 +136,10 @@ export function planFrota(input: PlanInput): Plan {
     if (!banned.has(t.toReservation)) continue;
     const pick = Date.parse(t.needBy);
     const ida = out
-      .filter((o) => o !== t && !used.has(o) && o.fromRegion === t.toRegion && o.toRegion === t.fromRegion)
+      .filter(
+        (o) =>
+          o !== t && !used.has(o) && o.fromRegion === t.toRegion && o.toRegion === t.fromRegion,
+      )
       .filter((o) => {
         const need = Date.parse(o.needBy);
         return need <= pick && pick - need <= RETURN_TRIP_HOURS * H;
@@ -137,8 +148,16 @@ export function planFrota(input: PlanInput): Plan {
     if (!ida) continue;
     used.add(ida);
     t.returnTripOf = { vehicle: ida.vehicle, toReservation: ida.toReservation };
+    ida.returnTripWith = {
+      vehicle: t.vehicle,
+      toReservation: t.toReservation,
+      fromLocation: t.fromLocation,
+      toLocation: t.toLocation,
+    };
     for (const s of plan.suggestions)
       if (s.transfer === t) s.text = `${s.text} — na volta de quem leva ${carName(ida.vehicle)}`;
+    for (const s of plan.suggestions)
+      if (s.transfer === ida) s.text = `${s.text} — na volta traz ${carName(t.vehicle)}`;
   }
   return plan;
 }
@@ -234,46 +253,93 @@ function planFrotaOnce(input: PlanInput, noUpgrade: Set<string>): Plan {
     if (vid === i.hq) return rr != null && vr != null && vr > rr ? COST.upgrade * (vr - rr) : 0;
     if (rr != null && vr != null) {
       if (vr === rr) return change;
-      if (vr === rr + 1) return upgradeAllowed(i, vr) ? COST.upgrade + change : null;
+      if (vr === rr + 1) return upgradeBlock(i, vr) == null ? upgradeCost(i, vid) + change : null;
       return null;
     }
     if (i.classId == null) return change;
     return byId.get(vid)?.vehicle_class_id === i.classId ? change : null;
   };
-  // ---- Regras do upgrade grátis (só sugere se TODAS valerem):
-  //   - reserva com menos de 7 diárias;
-  //   - categoria de destino abaixo de SUV Executive (nada de upgrade para Executive/Luxury; Van fica fora);
-  //   - mais de 1 carro da categoria de destino livre no período da reserva.
+  // ---- Regras do upgrade grátis (só sugere se TODAS valerem; editáveis em FrotaRegras):
+  //   - reserva com menos de N diárias;
+  //   - categoria de destino fora das bloqueadas (padrão: Executive e Luxury; Van já fica fora);
+  //   - pelo menos M carros da categoria de destino livres NA CIDADE da retirada no período;
+  //   - não vem um carro na volta de uma transferência (noUpgrade).
+  // O preço pesa no custo: quanto mais o upgrade deixa de faturar, mais perto fica da transferência.
+  const regras = input.regras ?? REGRAS_PADRAO;
+  const DAY = 86_400_000;
   const resSpan = new Map<string, { start: number; end: number }>();
   for (const s of valid) {
     const a = Date.parse(s.pick_up_at);
     const b = Date.parse(s.return_at);
     const cur = resSpan.get(s.reservation_id);
     if (!cur) resSpan.set(s.reservation_id, { start: a, end: b });
-    else resSpan.set(s.reservation_id, { start: Math.min(cur.start, a), end: Math.max(cur.end, b) });
+    else
+      resSpan.set(s.reservation_id, { start: Math.min(cur.start, a), end: Math.max(cur.end, b) });
   }
-  const execRank = CATEGORY_RANK.findIndex((l) => l.label === "SUV Executive");
+  const diariasOf = (i: Item) => {
+    const span = resSpan.get(i.reservation_id) ?? { start: i.start, end: i.end };
+    return Math.max(1, Math.ceil((span.end - span.start) / DAY - 1e-9));
+  };
+  const blockedRanks = new Set(
+    regras.categoriasSemUpgrade
+      .map((l) => CATEGORY_RANK.findIndex((x) => x.label === l))
+      .filter((n) => n >= 0),
+  );
   const busy = new Map<number, Item[]>();
   for (const it of items) if (it.hq != null) busy.set(it.hq, [...(busy.get(it.hq) ?? []), it]);
-  const freeUpCache = new Map<number, boolean>();
-  const upgradeAllowed = (i: Item, targetRank: number): boolean => {
-    if (noUpgrade.has(i.reservation_id)) return false; // vem um carro na volta de uma transferência
-    if (execRank >= 0 && targetRank >= execRank) return false;
-    const span = resSpan.get(i.reservation_id) ?? { start: i.start, end: i.end };
-    if (span.end - span.start >= 7 * 86_400_000) return false;
-    const cached = freeUpCache.get(i.idx);
-    if (cached != null) return cached;
+  for (const l of busy.values()) l.sort((a, b) => a.start - b.start);
+  /** Cidade onde o carro estará em t, pela escala do HQ (devolução anterior ou local atual). */
+  const regionAt = (v: FrotaVehicle, t: number): Region | null => {
+    const prev = (busy.get(v.id) ?? []).filter((x) => x.end <= t).pop();
+    return regionOf(
+      prev && prev.end > t0 ? prev.retLoc : (v.current_location_id ?? prev?.retLoc ?? null),
+    );
+  };
+  const levelLabel = (r: number) => CATEGORY_RANK[r]?.label ?? "categoria acima";
+  const reasonCache = new Map<number, string | null>();
+  /** null = upgrade liberado; senão, o motivo (texto para a tela). */
+  const upgradeBlock = (i: Item, targetRank: number): string | null => {
+    if (noUpgrade.has(i.reservation_id))
+      return "vem um carro da categoria na volta de uma transferência";
+    if (blockedRanks.has(targetRank)) return `${levelLabel(targetRank)} não recebe upgrade`;
+    const d = diariasOf(i);
+    if (d >= regras.maxDiariasUpgrade)
+      return `reserva de ${d} diárias (upgrade só abaixo de ${regras.maxDiariasUpgrade})`;
+    const cached = reasonCache.get(i.idx);
+    if (cached !== undefined) return cached;
     const gap = TURNAROUND_HOURS * H;
+    const want = regionOf(i.pickLoc);
     const free = active.filter((v) => {
       if (vRank.get(v.id) !== targetRank || v.id === i.hq) return false;
       if (v.entry_date && Date.parse(v.entry_date) > i.start) return false;
       if (v.exit_date && Date.parse(v.exit_date) < i.end) return false;
+      if (want != null && regionAt(v, i.start) !== want) return false;
       return !(busy.get(v.id) ?? []).some(
-        (x) => x.reservation_id !== i.reservation_id && x.start < i.end + gap && x.end + gap > i.start,
+        (x) =>
+          x.reservation_id !== i.reservation_id && x.start < i.end + gap && x.end + gap > i.start,
       );
     }).length;
-    freeUpCache.set(i.idx, free > 1);
-    return free > 1;
+    const city = want ?? "na cidade";
+    const r =
+      free >= regras.minLivresUpgrade
+        ? null
+        : free === 0
+          ? `nenhum ${levelLabel(targetRank)} livre em ${city}`
+          : `só ${free} ${levelLabel(targetRank)} livre em ${city} (mínimo ${regras.minLivresUpgrade})`;
+    reasonCache.set(i.idx, r);
+    return r;
+  };
+  /** Quanto o upgrade deixa de faturar (US$): diferença de diária × diárias. null = sem preço. */
+  const upgradeLoss = (i: Item, toLabel: string | null): number | null => {
+    const from = i.classId != null ? classLabel.get(i.classId) : null;
+    const a = from ? input.diarias?.get(from.trim().toLowerCase()) : undefined;
+    const b = toLabel ? input.diarias?.get(toLabel.trim().toLowerCase()) : undefined;
+    if (a == null || b == null) return null;
+    return Math.max(0, b - a) * diariasOf(i);
+  };
+  const upgradeCost = (i: Item, vid: number) => {
+    const loss = upgradeLoss(i, byId.get(vid)?.class_label ?? null) ?? 0;
+    return COST.upgrade + (loss / regras.custoTransferenciaUsd) * COST.transfer;
   };
 
   const compatible = new Map<number, number[]>();
@@ -546,6 +612,18 @@ function planFrotaOnce(input: PlanInput, noUpgrade: Set<string>): Plan {
   const transfers: Transfer[] = [];
   const shortages: Shortage[] = [];
   const suggestions: Suggestion[] = [];
+  const usd = (n: number) => `US$ ${Math.round(n).toLocaleString("pt-BR")}`;
+  /** Por que esta reserva não recebeu upgrade (null = não se aplica). */
+  const upgradeNoteOf = (i: Item): string | null => {
+    const r = resRank(i);
+    if (r == null || r + 1 >= CATEGORY_RANK.length) return null;
+    const block = upgradeBlock(i, r + 1);
+    if (block) return block;
+    const loss = upgradeLoss(i, CATEGORY_RANK[r + 1]!.hq[0] ?? null);
+    return loss != null && loss > 0
+      ? `upgrade deixaria de faturar ~${usd(loss)} (transferência ~${usd(regras.custoTransferenciaUsd)})`
+      : null;
+  };
 
   for (const i of movables) {
     const p = assign.get(i.idx) ?? null;
@@ -564,6 +642,7 @@ function planFrotaOnce(input: PlanInput, noUpgrade: Set<string>): Plan {
       region,
       alternatives: [] as Suggestion[],
       freesFor: null as string | null,
+      upgradeNote: upgradeNoteOf(i),
     };
     const none = {
       kind: "nenhuma" as const,
@@ -669,6 +748,8 @@ function planFrotaOnce(input: PlanInput, noUpgrade: Set<string>): Plan {
       vehicle: v,
       toClass: v.class_label,
       levels: lvl,
+      upgradeNote: null,
+      upgradeLossUsd: lvl > 0 ? upgradeLoss(i, v.class_label) : null,
       freeSince: freeSince ? new Date(freeSince).toISOString() : null,
       freeSinceReservation: l.prev?.reservation_id ?? null,
       transferAfter,

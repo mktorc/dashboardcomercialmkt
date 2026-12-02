@@ -20,6 +20,7 @@ import {
 } from "@/lib/frota";
 import { carName, type Suggestion } from "@/lib/frota-sugestao";
 import { planFrota, type Plan } from "@/lib/frota-otimizador";
+import type { FrotaRegras } from "@/lib/frota-config";
 import { dayKeyOf } from "@/lib/frota-timeline";
 
 const H = 3_600_000;
@@ -81,7 +82,7 @@ function transferOption(t: Transfer): ActionOption {
     vehicle: t.vehicle,
     deadline,
     text: `Levar ${carName(t.vehicle)} de ${t.fromRegion} para ${t.toRegion} (tempo disponível: ${t.windowHours}h)${t.returnTripOf ? ` — aproveitar a volta de quem leva ${carName(t.returnTripOf.vehicle)}` : ""}`,
-    instruction: `Transferir ${car} de ${t.fromLocation ?? t.fromRegion} para ${t.toLocation ?? t.toRegion}. Sair até ${fmtTime(deadline)} para chegar antes da retirada da reserva ${t.toReservation} (${fmtTime(needBy)}).${t.freeFrom ? ` Carro livre a partir de ${fmtTime(Date.parse(t.freeFrom))} (devolução ${t.fromReservation}).` : ""}${t.returnTripOf ? ` Aproveitar a volta: o motorista que leva ${carName(t.returnTripOf.vehicle)} (${t.returnTripOf.vehicle.plate ?? "sem placa"}) para ${t.fromRegion} (reserva ${t.returnTripOf.toReservation}) traz este carro na volta, em vez de dar upgrade.` : ""}`,
+    instruction: `Transferir ${car} de ${t.fromLocation ?? t.fromRegion} para ${t.toLocation ?? t.toRegion}. Sair até ${fmtTime(deadline)} para chegar antes da retirada da reserva ${t.toReservation} (${fmtTime(needBy)}).${t.freeFrom ? ` Carro livre a partir de ${fmtTime(Date.parse(t.freeFrom))} (devolução ${t.fromReservation}).` : ""}${t.returnTripWith ? ` Viagem com volta: na volta, trazer ${carName(t.returnTripWith.vehicle)} (${t.returnTripWith.vehicle.plate ?? "sem placa"}) de ${t.returnTripWith.fromLocation ?? t.toRegion} para ${t.returnTripWith.toLocation ?? t.fromRegion} (reserva ${t.returnTripWith.toReservation}).` : ""}${t.returnTripOf ? ` Aproveitar a volta: o motorista que leva ${carName(t.returnTripOf.vehicle)} (${t.returnTripOf.vehicle.plate ?? "sem placa"}) para ${t.fromRegion} (reserva ${t.returnTripOf.toReservation}) traz este carro na volta, em vez de dar upgrade.` : ""}`,
   };
 }
 
@@ -193,6 +194,8 @@ export function buildActions(input: {
   shortages?: Shortage[];
   now: Date;
   horizonDays?: number;
+  regras?: FrotaRegras;
+  diarias?: Map<string, number>;
 }): Action[] {
   return actionsFromPlan(planFrota(input), input.now);
 }
@@ -358,7 +361,8 @@ export function cityStatus(
     const saemPara: Partial<Record<Region, number>> = {};
     for (const a of mine) {
       if (!isTr(a)) continue;
-      if (a.region === r && a.fromRegion) chegamDe[a.fromRegion] = (chegamDe[a.fromRegion] ?? 0) + 1;
+      if (a.region === r && a.fromRegion)
+        chegamDe[a.fromRegion] = (chegamDe[a.fromRegion] ?? 0) + 1;
       if (a.fromRegion === r && a.region) saemPara[a.region] = (saemPara[a.region] ?? 0) + 1;
     }
     const pending = {
