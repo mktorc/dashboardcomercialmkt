@@ -226,7 +226,11 @@ export function ActionCard({
   // Reserva sem carro: não é troca, é atribuição.
   const T =
     a.type === "trocar" && a.currentVehicle == null
-      ? { ...TYPE.trocar, verb: "Atribuir carro", icon: UserCheck }
+      ? {
+          verb: "Atribuir carro",
+          icon: UserCheck,
+          cls: "bg-amber-500 text-black hover:bg-amber-500",
+        }
       : TYPE[a.type];
   const cd = countdown(a.deadline, now);
   const tx = describeAction(a, resInfo, now);
@@ -333,7 +337,11 @@ export function ActionCard({
                 size="sm"
                 onClick={() => setConfirmar(true)}
                 disabled={leaving || aplicando}
-                title={podeAplicar ? "Troca o carro no HQ e marca como feito" : undefined}
+                title={
+                  podeAplicar
+                    ? `${a.currentVehicle ? "Troca" : "Atribui"} o carro no HQ e marca como feito`
+                    : undefined
+                }
               >
                 <Check className="mr-1 size-4" /> Feito
               </Button>
@@ -370,7 +378,8 @@ export function ActionCard({
           {confirmar && podeAplicar && a.vehicle && (
             <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-emerald-600/50 bg-emerald-600/10 px-3 py-2 text-sm">
               <span className="flex-1">
-                Trocar no HQ: reserva <b>{a.reservationId}</b> → <b>{carName(a.vehicle)}</b>
+                {a.currentVehicle ? "Trocar" : "Atribuir"} no HQ: reserva <b>{a.reservationId}</b> →{" "}
+                <b>{carName(a.vehicle)}</b>
                 {a.currentVehicle ? ` (sai ${carName(a.currentVehicle)})` : ""}
                 {isUpgradeAction(a)
                   ? ` · registra upgrade grátis de ${a.fromClass} para ${a.vehicle.class_label}, mantendo o preço`
