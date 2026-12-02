@@ -53,20 +53,22 @@ const vehicles = [
   car(3, 2), // troca: carro 4 já está em Orlando
   car(4, 3),
   car(5, 1, 5), // upgrade: Fullsize em Orlando
+  car(7, 1, 5), // 2º Fullsize livre (upgrade exige mais de 1 livre)
   car(6, 2),
 ];
 const segments = [
   seg("T1", 1, "2026-11-15T10:00:00Z", "2026-11-20T10:00:00Z", 2, 2),
-  seg("T2", 1, "2026-11-24T10:00:00Z", "2026-11-30T10:00:00Z", 3, 3),
+  seg("T2", 1, "2026-11-24T10:00:00Z", "2026-12-01T10:00:00Z", 3, 3), // 7 diárias: sem upgrade
   seg("S1", 2, "2026-11-15T10:00:00Z", "2026-11-19T20:00:00Z", 2, 2),
   seg("S2", 2, "2026-11-19T23:00:00Z", "2026-11-24T12:00:00Z", 1, 1),
   seg("X1", 3, "2026-11-15T10:00:00Z", "2026-11-20T10:00:00Z", 2, 2),
   seg("X2", 3, "2026-11-20T20:00:00Z", "2026-11-25T10:00:00Z", 3, 3),
   seg("U1", 6, "2026-11-15T10:00:00Z", "2026-11-21T10:00:00Z", 2, 2),
   seg("U2", 6, "2026-11-21T14:00:00Z", "2026-11-25T10:00:00Z", 1, 1),
-  // Carros 4 e 5 ocupados em Orlando na hora da S2 (sem carro livre para ela); voltam a tempo de X2/U2.
+  // Carros 4, 5 e 7 ocupados em Orlando na hora da S2 (sem carro livre para ela); voltam a tempo de X2/U2.
   seg("W4", 4, "2026-11-19T13:00:00Z", "2026-11-20T18:00:00Z", 3, 3),
   seg("W5", 5, "2026-11-19T20:00:00Z", "2026-11-21T12:00:00Z", 1, 1, 5),
+  seg("W7", 7, "2026-11-19T20:00:00Z", "2026-11-21T12:00:00Z", 1, 1, 5),
 ];
 const frota = computeFrota(vehicles, segments, LOCS, NOW, 60);
 const actions: Action[] = buildActions({ vehicles, segments, locations: LOCS, ...frota, now: NOW });

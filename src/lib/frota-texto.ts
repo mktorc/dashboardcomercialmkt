@@ -208,7 +208,7 @@ function describeBase(a: Action, resInfo: Map<string, ResInfo>, now: number): Ac
       : "";
     const solution =
       a.type === "trocar"
-        ? `O ${car(novo)} (${novo.class_label ?? "—"}) já está livre em ${cityTxt}${desde}. Trocar ${evita}.${depois}`
+        ? `O ${car(novo)} (${novo.class_label ?? "—"}) já está livre em ${cityTxt}${desde}. ${orig ? "Trocar" : "Atribuir"} ${evita}.${depois}`
         : `O ${car(novo)} (${novo.class_label ?? "—"}) já está livre em ${cityTxt}${desde}. Dar upgrade ${evita}.${a.levels > 1 ? ` É um upgrade de ${a.levels} níveis porque não há carro livre na categoria logo acima.` : ""}${depois}`;
     const trocaPasso = orig
       ? `Trocar o veículo de ${plate(orig)} para ${plate(novo)}`
@@ -225,7 +225,7 @@ function describeBase(a: Action, resInfo: Map<string, ResInfo>, now: number): Ac
       a.type === "trocar"
         ? orig
           ? `Reserva ${a.reservationId}: trocar ${car(orig)} por ${car(novo)}, que já está em ${cityTxt}`
-          : `Reserva ${a.reservationId}: colocar ${car(novo)}, que já está em ${cityTxt}`
+          : `Reserva ${a.reservationId}: atribuir ${car(novo)}, que já está em ${cityTxt}`
         : `Reserva ${a.reservationId} (${a.fromClass ?? "—"}): entregar ${car(novo)} (${novo.class_label ?? "—"}) como upgrade grátis — até ${fmtDia(a.deadline)}`;
     return finish({
       headline,

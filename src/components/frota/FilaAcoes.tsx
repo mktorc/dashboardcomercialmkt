@@ -12,6 +12,7 @@ import {
   PhoneCall,
   Repeat,
   Truck,
+  UserCheck,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -222,7 +223,11 @@ export function ActionCard({
   const [alts, setAlts] = useState(false);
   const [det, setDet] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const T = TYPE[a.type];
+  // Reserva sem carro: não é troca, é atribuição.
+  const T =
+    a.type === "trocar" && a.currentVehicle == null
+      ? { ...TYPE.trocar, verb: "Atribuir carro", icon: UserCheck }
+      : TYPE[a.type];
   const cd = countdown(a.deadline, now);
   const tx = describeAction(a, resInfo, now);
   const res = resInfo.get(a.reservationId);
