@@ -2228,10 +2228,14 @@ function GoalsPanel({
   useEffect(() => {
     setM(month);
   }, [month]);
+  // Recarrega só quando o mês ou o conteúdo salvo muda — não a cada nova referência dos arrays
+  // (refetch em segundo plano recriava goals/sellers e apagava o que estava sendo digitado).
+  const goalsKey = JSON.stringify(goals);
+  const sellersKey = sellers.map((s) => s.name).join("|");
   useEffect(() => {
     load(m);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m, goals, sellers]);
+  }, [m, goalsKey, sellersKey]);
 
   return (
     <Card className="w-full p-4 sm:p-6">
