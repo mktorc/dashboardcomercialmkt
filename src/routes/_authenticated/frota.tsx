@@ -649,11 +649,6 @@ function FrotaPage() {
             )}
             <AlertaHqParcial rows={hqParciais} onResolve={resolverParcial} />
             <PendenciasHq issues={pendenciasHq} />
-            <EstoqueDetalhe
-              projection={estoque.projection}
-              regions={regiao === "todas" ? REGIONS : [regiao]}
-              days={result.dias}
-            />
 
             <Tabs defaultValue="acoes">
               <TabsList className="h-auto flex-wrap justify-start">
@@ -723,7 +718,14 @@ function FrotaPage() {
               </TabsContent>
 
               <TabsContent value="patio">
-                <PatioFrota position={result.position} regions={REGIONS} />
+                <div className="space-y-3">
+                  <PatioFrota position={result.position} regions={REGIONS} />
+                  <EstoqueDetalhe
+                    projection={estoque.projection}
+                    regions={regiao === "todas" ? REGIONS : [regiao]}
+                    days={result.dias}
+                  />
+                </div>
               </TabsContent>
             </Tabs>
 

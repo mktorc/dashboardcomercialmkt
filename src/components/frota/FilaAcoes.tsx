@@ -93,24 +93,6 @@ async function copy(text: string) {
 
 const colorOf = (r: Region | null) => (r ? REGION_COLOR[r] : "#64748b");
 
-/** "de Miami → para Orlando" — sempre de onde o carro está para onde precisa estar. */
-function Rota({ from, to }: { from: Region | null; to: Region | null }) {
-  return (
-    <span className="flex items-center gap-1 whitespace-nowrap text-xs">
-      <span className="text-muted-foreground">de</span>
-      <span className="font-medium" style={{ color: colorOf(from) }}>
-        {from ?? "sem carro"}
-      </span>
-      <ArrowRight className="size-3" />
-      <span className="text-muted-foreground">para</span>
-      <span className="font-medium" style={{ color: colorOf(to) }}>
-        {to ?? "?"}
-      </span>
-      {from && from === to && <span className="text-muted-foreground">(já está lá)</span>}
-    </span>
-  );
-}
-
 function CarroTroca({ orig, novo }: { orig: FrotaVehicle | null; novo: FrotaVehicle }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -337,12 +319,9 @@ export function ActionCard({
                   ({cd.text})
                 </span>
               </button>
-              <span className="flex flex-wrap items-center gap-x-2">
-                <Rota from={tx.from} to={tx.to} />
-                {res?.customer && (
-                  <span className="truncate text-xs text-muted-foreground">· {res.customer}</span>
-                )}
-              </span>
+              {res?.customer && (
+                <span className="truncate text-xs text-muted-foreground">{res.customer}</span>
+              )}
             </div>
             <div className="ml-auto flex items-center gap-1.5">
               <Button size="sm" variant="outline" onClick={() => copy(tx.instruction)}>
