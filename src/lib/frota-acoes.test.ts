@@ -92,7 +92,7 @@ describe("buildActions: prioridade", () => {
   });
 
   it("upgrade de 1 nível vence a transferência; 2 níveis não é opção", () => {
-    const a = actions([car(1, 2), car(5, 3, 5), car(4, 3, 4)], ate("2026-11-25T10:00:00Z"));
+    const a = actions([car(1, 2), car(5, 3, 5), car(6, 3, 5), car(4, 3, 4)], ate("2026-11-25T10:00:00Z"));
     expect(a[0]!.type).toBe("upgrade");
     expect(a[0]!.vehicle?.id).toBe(5);
     expect(a[0]!.levels).toBe(1);
@@ -216,8 +216,8 @@ describe("projectStock", () => {
       seg("X", 1, "2026-11-19T10:00:00Z", "2026-11-26T10:00:00Z", 2, 2),
       seg("Y", null, "2026-11-21T15:00:00Z", "2026-11-24T15:00:00Z", 2, 2),
     ];
-    const { p } = project([car(1, 2), car(5, 2, 5)], segs);
-    expect(p.get("Miami")!.get("Fullsize Suv")).toEqual([1, 1, 0, 0]);
+    const { p } = project([car(1, 2), car(5, 2, 5), car(6, 2, 5)], segs);
+    expect(p.get("Miami")!.get("Fullsize Suv")).toEqual([2, 2, 1, 1]);
     expect(p.get("Miami")!.get("Midsize Suv") ?? [0, 0, 0, 0]).toEqual([0, 0, 0, 0]);
   });
 });
@@ -237,6 +237,47 @@ describe("cityStatus com sem solução", () => {
   });
 });
 
+describe("upgrade: regras de liberação", () => {
+  it("não sugere upgrade se só há 1 carro livre na categoria de destino", () => {
+    const a = actions([car(1, 2), car(5, 3, 5)], ate("2026-11-25T10:00:00Z"));
+    expect(a[0]!.type).not.toBe("upgrade");
+  });
+
+  it("não sugere upgrade para reserva de 7 diárias ou mais", () => {
+    const segs = [seg("L", null, "2026-11-21T15:00:00Z", "2026-11-28T15:00:00Z", 2, 2)];
+    const a = actions([car(5, 2, 5), car(6, 2, 5)], segs);
+    expect(a.find((x) => x.reservationId === "L")!.type).not.toBe("upgrade");
+  });
+
+  it("não sugere upgrade para SUV Executive", () => {
+    const segs = [seg("M", null, "2026-11-21T15:00:00Z", "2026-11-23T15:00:00Z", 2, 2, 4)];
+    const a = actions([car(8, 2, 8), car(9, 2, 8)], segs);
+    expect(a.find((x) => x.reservationId === "M")!.type).not.toBe("upgrade");
+  });
+});
+
+describe("upgrade: volta da transferência", () => {
+  const segs = [
+    // O: Fullsize em Orlando, só há Fullsize em Miami → transferência MIA → MCO no dia 21.
+    seg("O", null, "2026-11-21T15:00:00Z", "2026-11-24T15:00:00Z", 1, 1, 5),
+    // M: SUV Médio em Miami no dia 22; o único SUV Médio está em Orlando.
+    seg("M", null, "2026-11-22T15:00:00Z", "2026-11-24T15:00:00Z", 2, 2),
+  ];
+  it("não sugere upgrade se o motorista já vai à outra cidade e pode trazer o carro na volta", () => {
+    const a = actions([car(3, 1), car(5, 2, 5), car(6, 2, 5), car(7, 2, 5)], segs);
+    expect(a.find((x) => x.reservationId === "O")!.type).toBe("transferir");
+    const m = a.find((x) => x.reservationId === "M")!;
+    expect(m.type).toBe("transferir");
+    expect(m.vehicle?.id ?? m.transfer?.vehicle.id).toBe(3);
+    expect(m.instruction).toContain("Aproveitar a volta");
+    expect(m.text).toContain("aproveitar a volta de quem leva Carro 5");
+  });
+  it("sem transferência saindo da cidade, o upgrade continua valendo", () => {
+    const a = actions([car(3, 1), car(6, 2, 5), car(7, 2, 5)], [segs[1]!]);
+    expect(a.find((x) => x.reservationId === "M")!.type).toBe("upgrade");
+  });
+});
+
 describe("planFrota: decisão global", () => {
   it("não gasta o carro da cidade numa reserva que podia ser atendida por transferência", () => {
     // P (Miami) escalada com o carro 1, em Orlando. Q (Miami, 14h depois) sem carro. Fullsize 5 em Miami.
@@ -244,12 +285,13 @@ describe("planFrota: decisão global", () => {
       seg("P", 1, "2026-11-23T10:00:00Z", "2026-11-26T10:00:00Z", 2, 2),
       seg("Q", null, "2026-11-24T00:00:00Z", "2026-11-27T10:00:00Z", 2, 2),
     ];
-    const a = actions([car(1, 1), car(5, 2, 5)], segs);
+    const a = actions([car(1, 1), car(5, 2, 5), car(6, 2, 5)], segs);
     const p = a.find((x) => x.reservationId === "P")!;
     const q = a.find((x) => x.reservationId === "Q")!;
-    expect(p.type).toBe("transferir");
+    // Com 2 Fullsize livres em Miami, as duas recebem upgrade (mais barato que transferir).
+    expect(p.type).toBe("upgrade");
     expect(q.type).toBe("upgrade");
-    expect(q.vehicle?.id).toBe(5);
+    expect(new Set([p.vehicle?.id, q.vehicle?.id])).toEqual(new Set([5, 6]));
   });
 
   it("reescala uma reserva sem problema para liberar o carro a quem precisa", () => {

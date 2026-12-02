@@ -55,6 +55,8 @@ export type Transfer = {
   urgency: Urgency;
   /** Horas entre ficar livre (ou agora) e a retirada. */
   windowHours: number;
+  /** Volta de outra transferência: o motorista que levou este carro traz o daqui na volta. */
+  returnTripOf?: { vehicle: FrotaVehicle; toReservation: string } | null;
 };
 
 export type Shortage = {

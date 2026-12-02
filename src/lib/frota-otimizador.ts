@@ -29,7 +29,7 @@ import {
   type Transfer,
   type Urgency,
 } from "@/lib/frota";
-import { REGION_SHORT, categoryRank } from "@/lib/frota-config";
+import { CATEGORY_RANK, REGION_SHORT, categoryRank } from "@/lib/frota-config";
 import { carName, type Suggestion } from "@/lib/frota-sugestao";
 
 const H = 3_600_000;
@@ -82,7 +82,7 @@ const fmtTime = (ms: number) =>
     minute: "2-digit",
   });
 
-export function planFrota(input: {
+type PlanInput = {
   vehicles: FrotaVehicle[];
   segments: FrotaSegment[];
   locations: FrotaLocation[];
@@ -91,7 +91,59 @@ export function planFrota(input: {
   /** "Feito com ajuste": reserva travada num carro (vira fixa) ou "fora" do planejamento. */
   pins?: Map<string, number | "fora">;
   rankOf?: (classLabel: string | null) => number | null;
-}): Plan {
+};
+
+/** Janela em que uma transferência saindo da cidade permite trazer outro carro na volta. */
+const RETURN_TRIP_HOURS = 48;
+
+/**
+ * Plano final. Se um upgrade cai numa cidade de onde, no mesmo período, já vai sair um carro para a
+ * outra cidade, o motorista pode trazer um carro da categoria certa na volta: proíbe o upgrade dessa
+ * reserva e replaneja (aceita só se não deixar mais reservas sem carro).
+ */
+export function planFrota(input: PlanInput): Plan {
+  let plan = planFrotaOnce(input, new Set());
+  const banned = new Set<string>();
+  for (let round = 0; round < 3; round++) {
+    const add = plan.suggestions.filter((s) => {
+      if (s.kind !== "upgrade" || !s.region || banned.has(s.reservationId)) return false;
+      const pick = Date.parse(s.pickUpAt);
+      return plan.transfers.some((t) => {
+        if (t.fromRegion !== s.region || t.toRegion === s.region) return false;
+        const need = Date.parse(t.needBy);
+        return need <= pick && pick - need <= RETURN_TRIP_HOURS * H;
+      });
+    });
+    if (add.length === 0) break;
+    const next = new Set([...banned, ...add.map((s) => s.reservationId)]);
+    const alt = planFrotaOnce(input, next);
+    if (alt.shortages.length > plan.shortages.length) break;
+    for (const id of next) banned.add(id);
+    plan = alt;
+  }
+  // Marca as transferências de volta: quem leva o carro para lá traz este na volta.
+  const out = plan.transfers;
+  const used = new Set<Transfer>();
+  for (const t of out) {
+    if (!banned.has(t.toReservation)) continue;
+    const pick = Date.parse(t.needBy);
+    const ida = out
+      .filter((o) => o !== t && !used.has(o) && o.fromRegion === t.toRegion && o.toRegion === t.fromRegion)
+      .filter((o) => {
+        const need = Date.parse(o.needBy);
+        return need <= pick && pick - need <= RETURN_TRIP_HOURS * H;
+      })
+      .sort((x, y) => Date.parse(y.needBy) - Date.parse(x.needBy))[0];
+    if (!ida) continue;
+    used.add(ida);
+    t.returnTripOf = { vehicle: ida.vehicle, toReservation: ida.toReservation };
+    for (const s of plan.suggestions)
+      if (s.transfer === t) s.text = `${s.text} — na volta de quem leva ${carName(ida.vehicle)}`;
+  }
+  return plan;
+}
+
+function planFrotaOnce(input: PlanInput, noUpgrade: Set<string>): Plan {
   const { vehicles, segments, locations, now } = input;
   const horizonDays = input.horizonDays ?? 7;
   const rankOf = input.rankOf ?? ((c: string | null) => categoryRank(c));
@@ -182,12 +234,48 @@ export function planFrota(input: {
     if (vid === i.hq) return rr != null && vr != null && vr > rr ? COST.upgrade * (vr - rr) : 0;
     if (rr != null && vr != null) {
       if (vr === rr) return change;
-      if (vr === rr + 1) return COST.upgrade + change;
+      if (vr === rr + 1) return upgradeAllowed(i, vr) ? COST.upgrade + change : null;
       return null;
     }
     if (i.classId == null) return change;
     return byId.get(vid)?.vehicle_class_id === i.classId ? change : null;
   };
+  // ---- Regras do upgrade grátis (só sugere se TODAS valerem):
+  //   - reserva com menos de 7 diárias;
+  //   - categoria de destino abaixo de SUV Executive (nada de upgrade para Executive/Luxury; Van fica fora);
+  //   - mais de 1 carro da categoria de destino livre no período da reserva.
+  const resSpan = new Map<string, { start: number; end: number }>();
+  for (const s of valid) {
+    const a = Date.parse(s.pick_up_at);
+    const b = Date.parse(s.return_at);
+    const cur = resSpan.get(s.reservation_id);
+    if (!cur) resSpan.set(s.reservation_id, { start: a, end: b });
+    else resSpan.set(s.reservation_id, { start: Math.min(cur.start, a), end: Math.max(cur.end, b) });
+  }
+  const execRank = CATEGORY_RANK.findIndex((l) => l.label === "SUV Executive");
+  const busy = new Map<number, Item[]>();
+  for (const it of items) if (it.hq != null) busy.set(it.hq, [...(busy.get(it.hq) ?? []), it]);
+  const freeUpCache = new Map<number, boolean>();
+  const upgradeAllowed = (i: Item, targetRank: number): boolean => {
+    if (noUpgrade.has(i.reservation_id)) return false; // vem um carro na volta de uma transferência
+    if (execRank >= 0 && targetRank >= execRank) return false;
+    const span = resSpan.get(i.reservation_id) ?? { start: i.start, end: i.end };
+    if (span.end - span.start >= 7 * 86_400_000) return false;
+    const cached = freeUpCache.get(i.idx);
+    if (cached != null) return cached;
+    const gap = TURNAROUND_HOURS * H;
+    const free = active.filter((v) => {
+      if (vRank.get(v.id) !== targetRank || v.id === i.hq) return false;
+      if (v.entry_date && Date.parse(v.entry_date) > i.start) return false;
+      if (v.exit_date && Date.parse(v.exit_date) < i.end) return false;
+      return !(busy.get(v.id) ?? []).some(
+        (x) => x.reservation_id !== i.reservation_id && x.start < i.end + gap && x.end + gap > i.start,
+      );
+    }).length;
+    freeUpCache.set(i.idx, free > 1);
+    return free > 1;
+  };
+
   const compatible = new Map<number, number[]>();
   for (const i of movables)
     compatible.set(

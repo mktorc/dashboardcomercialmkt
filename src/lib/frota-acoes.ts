@@ -80,8 +80,8 @@ function transferOption(t: Transfer): ActionOption {
     type: "transferir",
     vehicle: t.vehicle,
     deadline,
-    text: `Levar ${carName(t.vehicle)} de ${t.fromRegion} para ${t.toRegion} (tempo disponível: ${t.windowHours}h)`,
-    instruction: `Transferir ${car} de ${t.fromLocation ?? t.fromRegion} para ${t.toLocation ?? t.toRegion}. Sair até ${fmtTime(deadline)} para chegar antes da retirada da reserva ${t.toReservation} (${fmtTime(needBy)}).${t.freeFrom ? ` Carro livre a partir de ${fmtTime(Date.parse(t.freeFrom))} (devolução ${t.fromReservation}).` : ""}`,
+    text: `Levar ${carName(t.vehicle)} de ${t.fromRegion} para ${t.toRegion} (tempo disponível: ${t.windowHours}h)${t.returnTripOf ? ` — aproveitar a volta de quem leva ${carName(t.returnTripOf.vehicle)}` : ""}`,
+    instruction: `Transferir ${car} de ${t.fromLocation ?? t.fromRegion} para ${t.toLocation ?? t.toRegion}. Sair até ${fmtTime(deadline)} para chegar antes da retirada da reserva ${t.toReservation} (${fmtTime(needBy)}).${t.freeFrom ? ` Carro livre a partir de ${fmtTime(Date.parse(t.freeFrom))} (devolução ${t.fromReservation}).` : ""}${t.returnTripOf ? ` Aproveitar a volta: o motorista que leva ${carName(t.returnTripOf.vehicle)} (${t.returnTripOf.vehicle.plate ?? "sem placa"}) para ${t.fromRegion} (reserva ${t.returnTripOf.toReservation}) traz este carro na volta, em vez de dar upgrade.` : ""}`,
   };
 }
 
