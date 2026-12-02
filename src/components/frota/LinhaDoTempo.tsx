@@ -5,6 +5,13 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import type { Region } from "@/lib/frota";
 import { REGION_COLOR, REGION_SHORT } from "@/lib/frota-config";
 import { carName, type Suggestion } from "@/lib/frota-sugestao";
+
+/** "Maria Souza Lima" → "Maria L."; e-mail fica como está (cliente ainda sem nome). */
+const nomeCurto = (n: string) => {
+  if (n.includes("@")) return n;
+  const p = n.trim().split(/\s+/);
+  return p.length > 1 ? `${p[0]} ${p[p.length - 1]![0]}.` : p[0]!;
+};
 import {
   dayKeyOf,
   type Bar,
@@ -91,11 +98,16 @@ export function LinhaDoTempo({
           <button
             onClick={onClick}
             className={`absolute top-1 bottom-1 overflow-hidden rounded px-1 text-left text-[10px] font-medium leading-[22px] text-white ${
-              b.started ? "" : "border-2 border-dashed border-white/60 opacity-60"
+              b.started
+                ? ""
+                : "border border-dashed border-white/70 [filter:saturate(.7)_brightness(.95)]"
             }`}
             style={{ left, width: w, background: bg }}
           >
-            <span className="truncate drop-shadow">{w > 40 ? `#${b.reservationId}` : ""}</span>
+            <span className="truncate drop-shadow">
+              {w > 40 ? `#${b.reservationId}` : ""}
+              {w > 120 && cli ? ` · ${nomeCurto(cli)}` : ""}
+            </span>
           </button>
         </TooltipTrigger>
         <TooltipContent className="text-xs">
@@ -301,7 +313,7 @@ export function LinhaDoTempo({
                                   }}
                                 >
                                   {w > 40 &&
-                                    `#${u.bar.reservationId}${u.suggested ? ` → ${carName(u.suggested.vehicle)}` : ""}${s && s.kind !== "nenhuma" ? " 💡" : ""}`}
+                                    `#${u.bar.reservationId}${u.suggested ? ` → ${carName(u.suggested.vehicle)}` : ""}${s && s.kind !== "nenhuma" ? " · com sugestão" : ""}`}
                                 </button>
                               </TooltipTrigger>
                               <TooltipContent className="text-xs">
@@ -347,7 +359,6 @@ export function LinhaDoTempo({
                             <span className="mr-1 inline-block size-1.5 rounded-full bg-red-500 align-middle" />
                           )}
                           <span className="font-medium">{carName(r.vehicle)}</span>
-                          <span className="ml-1 text-muted-foreground">{r.vehicle.plate}</span>
                         </button>
                         <Track>
                           {r.gaps.map((gp, i) => (

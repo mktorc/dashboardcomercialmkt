@@ -375,6 +375,7 @@ export type Database = {
           commission_partner: string | null;
           created_at: string;
           customer_email: string | null;
+          customer_name: string | null;
           customer_phone: string | null;
           discount_amount: number;
           email_lc: string | null;
@@ -398,6 +399,7 @@ export type Database = {
           commission_partner?: string | null;
           created_at?: string;
           customer_email?: string | null;
+          customer_name?: string | null;
           customer_phone?: string | null;
           discount_amount?: number;
           email_lc?: string | null;
@@ -421,6 +423,7 @@ export type Database = {
           commission_partner?: string | null;
           created_at?: string;
           customer_email?: string | null;
+          customer_name?: string | null;
           customer_phone?: string | null;
           discount_amount?: number;
           email_lc?: string | null;

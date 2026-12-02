@@ -268,7 +268,9 @@ describe("upgrade: cidade, preço, motivo e regras", () => {
     const a = actions([car(3, 1), car(6, 2, 5), car(7, 1, 5)], segM);
     const m = a.find((x) => x.reservationId === "M")!;
     expect(m.type).toBe("transferir");
-    expect(m.suggestion.upgradeNote).toBe("só 1 Fullsize livre em Miami (mínimo 2)");
+    expect(m.suggestion.upgradeNote).toBe(
+      "só 1 Fullsize livre em Miami: com o upgrade, a categoria ficaria sem carro",
+    );
   });
   it("upgrade que deixa de faturar mais que a transferência perde para ela", () => {
     const vehicles = [car(3, 1), car(6, 2, 5), car(7, 2, 5)];

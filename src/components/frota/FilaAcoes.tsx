@@ -337,7 +337,12 @@ export function ActionCard({
                   ({cd.text})
                 </span>
               </button>
-              <Rota from={tx.from} to={tx.to} />
+              <span className="flex flex-wrap items-center gap-x-2">
+                <Rota from={tx.from} to={tx.to} />
+                {res?.customer && (
+                  <span className="truncate text-xs text-muted-foreground">· {res.customer}</span>
+                )}
+              </span>
             </div>
             <div className="ml-auto flex items-center gap-1.5">
               <Button size="sm" variant="outline" onClick={() => copy(tx.instruction)}>
@@ -529,8 +534,7 @@ export function ActionCard({
                       <span className="text-muted-foreground">Reserva:</span> {a.reservationId}
                     </div>
                     <div>
-                      <span className="text-muted-foreground">Cliente (e-mail):</span>{" "}
-                      {res?.customer ?? "—"}
+                      <span className="text-muted-foreground">Cliente:</span> {res?.customer ?? "—"}
                     </div>
                     <div>
                       <span className="text-muted-foreground">Retirada:</span>{" "}

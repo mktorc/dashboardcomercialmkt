@@ -18,6 +18,16 @@ export const money = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** "Nome Sobrenome" do cliente no HQ (cai no label se faltar o nome). */
+export function customerName(c: HqReservation): string | null {
+  const full = [c["first_name"], c["last_name"]]
+    .map((x) => (typeof x === "string" ? x.trim() : ""))
+    .filter(Boolean)
+    .join(" ");
+  const label = typeof c["label"] === "string" ? c["label"].trim() : "";
+  return full || label || null;
+}
+
 export function mapReservation(r: HqReservation, users: Map<string, string>) {
   const customer = (r["customer"] ?? {}) as HqReservation;
   const vehicleClass = (r["vehicle_class"] ?? {}) as HqReservation;
@@ -25,6 +35,7 @@ export function mapReservation(r: HqReservation, users: Map<string, string>) {
   return {
     reservation_id: String(r["prefixed_id"] ?? r["id"] ?? ""),
     customer_email: (customer["email"] as string | null) ?? null,
+    customer_name: customerName(customer),
     customer_phone: (customer["phone_number"] as string | null) ?? null,
     car_category: (vehicleClass["name"] as string | null) ?? null,
     rental_days: Number(r["total_days"]) || 1,

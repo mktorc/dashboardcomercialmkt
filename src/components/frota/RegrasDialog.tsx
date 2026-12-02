@@ -1,8 +1,7 @@
 // Regras do upgrade grátis e da volta da transferência, editáveis (tabela fleet_settings).
-import { useEffect, useState } from "react";
-import { Settings2 } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Check, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -13,8 +12,57 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { CATEGORY_RANK, REGRAS_PADRAO, type FrotaRegras } from "@/lib/frota-config";
+
+/** Uma regra: nome e explicação à esquerda, campo com unidade à direita. */
+function Campo({
+  id,
+  label,
+  help,
+  unidade,
+  value,
+  min,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  help: ReactNode;
+  unidade: string;
+  value: number;
+  min: number;
+  onChange: (n: number) => void;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-3">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium">
+          {label}
+        </label>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{help}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <Input
+          id={id}
+          type="number"
+          min={min}
+          value={value}
+          onChange={(e) => onChange(Math.max(min, Number(e.target.value) || 0))}
+          className="h-8 w-20 text-right tabular-nums"
+        />
+        <span className="w-14 text-xs text-muted-foreground">{unidade}</span>
+      </div>
+    </div>
+  );
+}
+
+function Grupo({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <section>
+      <h3 className="text-sm font-semibold text-foreground">{titulo}</h3>
+      <div className="divide-y">{children}</div>
+    </section>
+  );
+}
 
 export function RegrasDialog({
   regras,
@@ -32,21 +80,7 @@ export function RegrasDialog({
   useEffect(() => {
     if (open) setR(regras);
   }, [open, regras]);
-
-  const num = (k: keyof FrotaRegras, label: string, help: string, min = 0) => (
-    <div className="grid gap-1">
-      <Label htmlFor={k}>{label}</Label>
-      <Input
-        id={k}
-        type="number"
-        min={min}
-        value={r[k] as number}
-        onChange={(e) => setR({ ...r, [k]: Number(e.target.value) })}
-        className="h-8 w-32"
-      />
-      <span className="text-xs text-muted-foreground">{help}</span>
-    </div>
-  );
+  const sobra = r.minLivresUpgrade - 1;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -55,71 +89,109 @@ export function RegrasDialog({
           <Settings2 className="mr-1 size-4" /> Regras
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Regras do upgrade e da transferência</DialogTitle>
-          <DialogDescription>Valem para todo mundo assim que salvar.</DialogDescription>
+          <DialogDescription>
+            Valem para todo mundo assim que salvar. A explicação completa está na aba Como funciona.
+          </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4">
-          {num(
-            "maxDiariasUpgrade",
-            "Upgrade só para reservas com menos de (diárias)",
-            "Reserva com esta quantidade de diárias ou mais não recebe upgrade.",
-            1,
-          )}
-          {num(
-            "minLivresUpgrade",
-            "Mínimo de carros livres na categoria de cima",
-            "Contando só a cidade da retirada, no período da reserva.",
-            1,
-          )}
-          {num(
-            "janelaVoltaHoras",
-            "Janela para aproveitar a volta (horas)",
-            "Se um carro sai da cidade até este tempo antes da retirada, o motorista traz o outro na volta em vez de dar upgrade.",
-          )}
-          {num(
-            "custoTransferenciaUsd",
-            "Custo de uma transferência (US$)",
-            "Quanto mais o upgrade deixa de faturar perto deste valor, mais o sistema prefere transferir.",
-            1,
-          )}
-          <div className="grid gap-1.5">
-            <Label>Categorias que nunca recebem upgrade</Label>
-            {CATEGORY_RANK.slice(1).map((c) => {
-              const on = r.categoriasSemUpgrade.includes(c.label);
-              const d = c.hq.map((h) => diarias.get(h.toLowerCase())).find((x) => x != null);
-              return (
-                <label key={c.label} className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={on}
-                    onCheckedChange={(v) =>
-                      setR({
-                        ...r,
-                        categoriasSemUpgrade: v
-                          ? [...r.categoriasSemUpgrade, c.label]
-                          : r.categoriasSemUpgrade.filter((x) => x !== c.label),
-                      })
-                    }
-                  />
-                  {c.label}
-                  {d != null && (
-                    <span className="text-xs text-muted-foreground">
-                      diária média US$ {Math.round(d)}
-                    </span>
-                  )}
-                </label>
-              );
-            })}
-            <span className="text-xs text-muted-foreground">
-              Van 12 Seats fica sempre fora. Diárias: média das reservas confirmadas dos últimos 30
-              dias.
-            </span>
-          </div>
+
+        <div className="space-y-5">
+          <Grupo titulo="Upgrade grátis">
+            <Campo
+              id="maxDiarias"
+              label="Só para reservas com menos de"
+              help="Reserva com esta quantidade de diárias ou mais não recebe upgrade."
+              unidade="diárias"
+              value={r.maxDiariasUpgrade}
+              min={1}
+              onChange={(n) => setR({ ...r, maxDiariasUpgrade: n })}
+            />
+            <Campo
+              id="sobra"
+              label="Precisa sobrar livre na categoria de cima"
+              help={
+                <>
+                  Depois do upgrade, na cidade da retirada. Com {sobra}, são precisos{" "}
+                  <b className="font-medium text-foreground">{r.minLivresUpgrade} livres</b> para
+                  sugerir: um vai no upgrade e {sobra === 1 ? "sobra 1" : `sobram ${sobra}`}.
+                </>
+              }
+              unidade={sobra === 1 ? "carro" : "carros"}
+              value={sobra}
+              min={0}
+              onChange={(n) => setR({ ...r, minLivresUpgrade: n + 1 })}
+            />
+            <div className="py-3">
+              <p className="text-sm font-medium">Categorias que nunca recebem upgrade</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Clique para bloquear ou liberar. Diária média das reservas com retirada nos últimos
+                30 dias. Van 12 Seats fica sempre fora.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {CATEGORY_RANK.slice(1).map((c) => {
+                  const on = r.categoriasSemUpgrade.includes(c.label);
+                  const d = c.hq.map((h) => diarias.get(h.toLowerCase())).find((x) => x != null);
+                  return (
+                    <button
+                      key={c.label}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() =>
+                        setR({
+                          ...r,
+                          categoriasSemUpgrade: on
+                            ? r.categoriasSemUpgrade.filter((x) => x !== c.label)
+                            : [...r.categoriasSemUpgrade, c.label],
+                        })
+                      }
+                      className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${
+                        on
+                          ? "border-red-500/60 bg-red-500/10 text-red-300"
+                          : "text-muted-foreground hover:bg-muted"
+                      }`}
+                    >
+                      {on && <Check className="size-3" />}
+                      {c.label}
+                      {d != null && (
+                        <span className="tabular-nums opacity-70">US$ {Math.round(d)}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </Grupo>
+
+          <Grupo titulo="Transferência">
+            <Campo
+              id="janela"
+              label="Janela para aproveitar a volta"
+              help="Se um carro chega na outra cidade até este tempo antes da retirada, o motorista traz o carro certo na volta em vez de dar upgrade."
+              unidade="horas"
+              value={r.janelaVoltaHoras}
+              min={0}
+              onChange={(n) => setR({ ...r, janelaVoltaHoras: n })}
+            />
+            <Campo
+              id="custo"
+              label="Custo de uma transferência"
+              help="Quanto mais o upgrade deixa de faturar perto deste valor, mais o sistema prefere transferir."
+              unidade="US$"
+              value={r.custoTransferenciaUsd}
+              min={1}
+              onChange={(n) => setR({ ...r, custoTransferenciaUsd: n })}
+            />
+          </Grupo>
         </div>
+
         <DialogFooter className="gap-2">
-          <Button variant="outline" onClick={() => setR(REGRAS_PADRAO)} disabled={saving}>
+          <Button variant="ghost" onClick={() => setR(REGRAS_PADRAO)} disabled={saving}>
             Voltar ao padrão
+          </Button>
+          <Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>
+            Cancelar
           </Button>
           <Button
             disabled={saving}
@@ -130,7 +202,7 @@ export function RegrasDialog({
               if (ok) setOpen(false);
             }}
           >
-            Salvar
+            {saving ? "Salvando…" : "Salvar"}
           </Button>
         </DialogFooter>
       </DialogContent>

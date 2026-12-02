@@ -320,12 +320,17 @@ function planFrotaOnce(input: PlanInput, noUpgrade: Set<string>): Plan {
       );
     }).length;
     const city = want ?? "na cidade";
+    // Precisa SOBRAR carro livre na categoria de destino depois do upgrade (padrão: sobrar 1,
+    // ou seja, 2 livres antes). Com 1 livre só, o upgrade deixaria a categoria sem carro.
+    const sobra = regras.minLivresUpgrade - 1;
     const r =
       free >= regras.minLivresUpgrade
         ? null
         : free === 0
           ? `nenhum ${levelLabel(targetRank)} livre em ${city}`
-          : `só ${free} ${levelLabel(targetRank)} livre em ${city} (mínimo ${regras.minLivresUpgrade})`;
+          : free - 1 === 0
+            ? `só ${free} ${levelLabel(targetRank)} livre em ${city}: com o upgrade, a categoria ficaria sem carro`
+            : `só ${free} ${levelLabel(targetRank)} livres em ${city}: depois do upgrade sobrariam ${free - 1} (precisa sobrar ${sobra})`;
     reasonCache.set(i.idx, r);
     return r;
   };

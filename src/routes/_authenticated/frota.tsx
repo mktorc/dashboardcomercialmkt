@@ -68,6 +68,7 @@ import {
 import { EstoqueDetalhe, Semaforo } from "@/components/frota/Semaforo";
 import { RegrasDialog } from "@/components/frota/RegrasDialog";
 import { ComoFunciona } from "@/components/frota/ComoFunciona";
+import { PatioFrota } from "@/components/frota/PatioFrota";
 import { AlertaHqParcial, RegistroHq, type HqLogRow } from "@/components/frota/RegistroHq";
 
 // Tabelas novas (sql-para-gravar/gestao_frota.sql) ainda não estão em types.ts: cliente sem tipos.
@@ -113,6 +114,11 @@ async function fetchAll<T>(
 }
 
 type Done = DoneRow;
+type Cliente = {
+  reservation_id: string;
+  customer_email: string | null;
+  customer_name?: string | null;
+};
 
 async function loadFrota() {
   const desde = new Date(Date.now() - 120 * 86_400_000).toISOString();
@@ -132,13 +138,18 @@ async function loadFrota() {
     fetchAll<Done>("fleet_transfers_done", "key, done_at, vehicle_id, from_region, to_region", [
       "key",
     ]),
-    // Só para o tooltip/painel (o HQ não grava o nome do cliente; usamos o e-mail).
-    fetchAll<{ reservation_id: string; customer_email: string | null }>(
+    // Cliente da reserva (nome; e-mail se o nome ainda não foi sincronizado).
+    fetchAll<Cliente>(
       "reservations",
-      "reservation_id, customer_email",
+      "reservation_id, customer_email, customer_name",
       ["reservation_id"],
       (q) => q.gte("return_at", desde),
-    ).catch(() => []),
+    ).catch(() =>
+      // Sem a coluna customer_name (SQL ainda não rodado): só o e-mail.
+      fetchAll<Cliente>("reservations", "reservation_id, customer_email", ["reservation_id"], (q) =>
+        q.gte("return_at", desde),
+      ).catch(() => [] as Cliente[]),
+    ),
   ]);
   // Horários do HQ são de Orlando sem fuso (gravados como UTC): converte para o instante real.
   const segmentsReal = segments.map((s) => ({
@@ -147,7 +158,10 @@ async function loadFrota() {
     return_at: hqWallToInstant(s.return_at),
   }));
   const customers = new Map<string, string>();
-  for (const c of clientes) if (c.customer_email) customers.set(c.reservation_id, c.customer_email);
+  for (const c of clientes) {
+    const nome = c.customer_name?.trim() || c.customer_email;
+    if (nome) customers.set(c.reservation_id, nome);
+  }
   // Regras, diárias e registro do HQ: tabelas opcionais (sem elas, valem o padrão e nada é mostrado).
   const db = supabase as unknown as {
     from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -708,7 +722,7 @@ function FrotaPage() {
               </TabsContent>
 
               <TabsContent value="patio">
-                <Patio position={result.position} />
+                <PatioFrota position={result.position} regions={REGIONS} />
               </TabsContent>
             </Tabs>
 
@@ -768,46 +782,6 @@ function FrotaPage() {
         )}
       </main>
     </div>
-  );
-}
-
-function Patio({ position }: { position: ReturnType<typeof fleetPosition> }) {
-  const classes = [...new Set(position.map((p) => p.vehicle.class_label ?? "—"))].sort();
-  const cell = (cls: string, r: Region, rented: boolean) =>
-    position.filter(
-      (p) => (p.vehicle.class_label ?? "—") === cls && p.region === r && p.rented === rented,
-    ).length;
-  return (
-    <Card className="overflow-x-auto p-0">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b text-left">
-            <th className="p-2">Categoria</th>
-            {REGIONS.map((r) => (
-              <th key={r} className="p-2 text-center">
-                {r}
-                <div className="text-xs font-normal text-muted-foreground">
-                  pátio / volta de locação
-                </div>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {classes.map((c) => (
-            <tr key={c} className="border-b last:border-0">
-              <td className="p-2">{c}</td>
-              {REGIONS.map((r) => (
-                <td key={r} className="p-2 text-center tabular-nums">
-                  <span className="font-medium">{cell(c, r, false)}</span>
-                  <span className="text-muted-foreground"> / {cell(c, r, true)}</span>
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
   );
 }
 
