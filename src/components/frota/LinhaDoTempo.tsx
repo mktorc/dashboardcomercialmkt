@@ -6,6 +6,10 @@ import type { Region } from "@/lib/frota";
 import { REGION_COLOR, REGION_SHORT } from "@/lib/frota-config";
 import { carName, type Suggestion } from "@/lib/frota-sugestao";
 
+/** Só o primeiro nome (barra curta). */
+const primeiroNome = (n: string) =>
+  n.includes("@") ? n.split("@")[0]! : n.trim().split(/\s+/)[0]!;
+
 /** "Maria Souza Lima" → "Maria L."; e-mail fica como está (cliente ainda sem nome). */
 const nomeCurto = (n: string) => {
   if (n.includes("@")) return n;
@@ -106,7 +110,11 @@ export function LinhaDoTempo({
           >
             <span className="truncate drop-shadow">
               {w > 40 ? `#${b.reservationId}` : ""}
-              {w > 120 && cli ? ` · ${nomeCurto(cli)}` : ""}
+              {cli && w > 130
+                ? ` · ${nomeCurto(cli)}`
+                : cli && w > 80
+                  ? ` · ${primeiroNome(cli)}`
+                  : ""}
             </span>
           </button>
         </TooltipTrigger>
