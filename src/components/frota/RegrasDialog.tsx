@@ -112,7 +112,7 @@ export function RegrasDialog({
               );
             })}
             <span className="text-xs text-muted-foreground">
-              Van 12 Seats fica sempre fora. Diárias: média das reservas confirmadas dos últimos 180
+              Van 12 Seats fica sempre fora. Diárias: média das reservas confirmadas dos últimos 30
               dias.
             </span>
           </div>

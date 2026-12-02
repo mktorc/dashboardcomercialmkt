@@ -67,6 +67,7 @@ import {
 } from "@/components/frota/FilaAcoes";
 import { EstoqueDetalhe, Semaforo } from "@/components/frota/Semaforo";
 import { RegrasDialog } from "@/components/frota/RegrasDialog";
+import { ComoFunciona } from "@/components/frota/ComoFunciona";
 import { AlertaHqParcial, RegistroHq, type HqLogRow } from "@/components/frota/RegistroHq";
 
 // Tabelas novas (sql-para-gravar/gestao_frota.sql) ainda não estão em types.ts: cliente sem tipos.
@@ -647,6 +648,7 @@ function FrotaPage() {
                 </TabsTrigger>
                 <TabsTrigger value="linha">Linha do tempo</TabsTrigger>
                 <TabsTrigger value="patio">Onde está a frota</TabsTrigger>
+                <TabsTrigger value="regras">Como funciona</TabsTrigger>
               </TabsList>
 
               <TabsContent value="acoes">
@@ -694,6 +696,14 @@ function FrotaPage() {
                   onSelectReservation={(reservationId) =>
                     setSelecao({ kind: "reservation", reservationId })
                   }
+                />
+              </TabsContent>
+
+              <TabsContent value="regras">
+                <ComoFunciona
+                  regras={q.data!.regras}
+                  diarias={q.data!.diarias}
+                  horizonDays={horizonte}
                 />
               </TabsContent>
 

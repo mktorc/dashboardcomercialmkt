@@ -1,6 +1,6 @@
 -- Gestão de Frota: regras editáveis do upgrade, diária média por categoria e registro do "Aplicar no HQ".
 -- 1) fleet_settings: uma linha (id = 1) com as regras em JSON (lidas/gravadas pela tela).
--- 2) frota_diarias(): diária média por categoria das reservas confirmadas dos últimos 180 dias
+-- 2) frota_diarias(): diária média por categoria das reservas confirmadas dos últimos 30 dias
 --    (SECURITY DEFINER: quem tem só o módulo Frota não lê a tabela reservations inteira).
 -- 3) fleet_hq_log: cada "Aplicar no HQ" (quem, quando, o que, o que o HQ respondeu).
 -- Pode rodar mais de uma vez.
@@ -40,7 +40,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     AND r.car_category IS NOT NULL
     AND r.total_amount > 0
     AND r.rental_days > 0
-    AND r.pick_up_at >= now() - interval '180 days'
+    AND r.pick_up_at >= now() - interval '30 days'
+    AND r.pick_up_at <= now()
   GROUP BY r.car_category
 $$;
 REVOKE ALL ON FUNCTION public.frota_diarias() FROM public, anon;

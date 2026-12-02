@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import {
+  ArrowLeftRight,
   ArrowRight,
   ArrowUpCircle,
   Check,
@@ -68,6 +69,15 @@ export const KIND: Record<ActionKind, (typeof TYPE)[ActionType]> = {
   },
   upgrade: TYPE.upgrade,
   sem_solucao: TYPE.sem_solucao,
+};
+
+/** Borda do cartão e cor do ícone no filtro: a cor do tipo se lê de longe, sem abrir o cartão. */
+const KIND_TONE: Record<ActionKind, { border: string; icon: string }> = {
+  transferir: { border: "border-sky-600/45", icon: "text-sky-400" },
+  trocar: { border: "border-emerald-600/45", icon: "text-emerald-400" },
+  atribuir: { border: "border-amber-500/55", icon: "text-amber-400" },
+  upgrade: { border: "border-violet-600/45", icon: "text-violet-400" },
+  sem_solucao: { border: "border-red-600/70", icon: "text-red-400" },
 };
 
 async function copy(text: string) {
@@ -274,7 +284,7 @@ export function ActionCard({
       }`}
     >
       <div className="overflow-hidden">
-        <Card className="mb-2 p-2">
+        <Card className={`mb-2 p-2 ${KIND_TONE[kindOf(a)].border}`}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <button
               onClick={() => setOpen((o) => !o)}
@@ -296,7 +306,8 @@ export function ActionCard({
                     : `Volta da viagem de quem leva ${carName(a.transfer.returnTripOf!.vehicle)} (reserva ${a.transfer.returnTripOf!.toReservation})`
                 }
               >
-                ⇄ {a.transfer.returnTripWith ? "Ida (com volta)" : "Volta"}
+                <ArrowLeftRight className="mr-1 size-3.5" />
+                {a.transfer.returnTripWith ? "Ida (com volta)" : "Volta"}
               </Badge>
             )}
             {change && (
@@ -689,9 +700,12 @@ export function FilaAcoes({
               key={t}
               size="sm"
               variant={typeFilter === t ? "default" : "outline"}
+              className={typeFilter === t ? X.cls : counts[t] === 0 ? "opacity-50" : undefined}
+              aria-pressed={typeFilter === t}
               onClick={() => onTypeFilter(typeFilter === t ? "todas" : t)}
             >
-              <X.icon className="mr-1 size-3.5" /> {X.verb} ({counts[t]})
+              <X.icon className={`mr-1 size-3.5 ${typeFilter === t ? "" : KIND_TONE[t].icon}`} />{" "}
+              {X.verb} <span className="tabular-nums">({counts[t]})</span>
             </Button>
           );
         })}
