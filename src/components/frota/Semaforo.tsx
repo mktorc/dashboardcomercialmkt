@@ -35,7 +35,7 @@ export function Semaforo({
   onSelect: (r: Region | "todas") => void;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+    <div className="grid gap-2 sm:grid-cols-2">
       {status.map((c) => {
         const bad = c.shortage != null;
         const sel = selected === c.region;
@@ -54,7 +54,12 @@ export function Semaforo({
           <button
             key={c.region}
             onClick={() => onSelect(sel ? "todas" : c.region)}
-            className={`rounded-lg border p-3 text-left transition-colors ${
+            title={
+              partes.length
+                ? `Pendente: ${partes.join(" · ")}${pend.nextDeadline != null ? ` · próxima ${prazo(pend.nextDeadline)}` : ""}`
+                : undefined
+            }
+            className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors ${
               bad
                 ? "border-red-500/50 bg-red-500/10 hover:bg-red-500/15"
                 : warn
@@ -62,31 +67,22 @@ export function Semaforo({
                   : "border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/15"
             } ${sel ? "ring-2 ring-foreground" : ""}`}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 font-semibold">
-                <span
-                  className="size-2.5 rounded-full"
-                  style={{ background: REGION_COLOR[c.region] }}
-                />
-                {c.region}
-              </span>
-              <span className="text-xs text-muted-foreground">pátio {c.yard}</span>
-            </div>
-            <div
-              className={`mt-1 text-sm font-medium ${bad ? "text-red-400" : warn ? "text-amber-400" : "text-emerald-400"}`}
+            <span className="flex items-center gap-1.5 font-semibold">
+              <span
+                className="size-2.5 rounded-full"
+                style={{ background: REGION_COLOR[c.region] }}
+              />
+              {c.region}
+            </span>
+            <span
+              className={`text-sm ${bad ? "text-red-400" : warn ? "text-amber-400" : "text-emerald-400"}`}
             >
               {bad
                 ? `Falta ${c.shortage!.missing} ${c.shortage!.classLabel} em ${dia(c.shortage!.day)}`
                 : warn
-                  ? `Só fica ok se fizer as ações`
-                  : `Ok nos próximos ${days.length} dias`}
-            </div>
-            {partes.length > 0 && (
-              <div className="mt-0.5 text-xs text-muted-foreground">
-                Pendente: {partes.join(" · ")}
-                {pend.nextDeadline != null && <> · próxima {prazo(pend.nextDeadline)}</>}
-              </div>
-            )}
+                  ? `${pend.chegam + pend.saem + pend.outras} ${pend.chegam + pend.saem + pend.outras > 1 ? "ações pendentes" : "ação pendente"}`
+                  : "Ok"}
+            </span>
           </button>
         );
       })}

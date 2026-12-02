@@ -598,8 +598,7 @@ function FrotaPage() {
         <div>
           <h1 className="text-2xl font-semibold">Gestão de Frota · Central de Ações</h1>
           <p className="text-sm text-muted-foreground">
-            O que fazer, até quando, e o que está ok. Viagem Orlando ↔ Miami: 5h. Mesma cidade: 1h
-            entre reservas. Horários de Orlando.
+            O que fazer e até quando. Regras e tempos na aba Como funciona.
           </p>
         </div>
 
@@ -627,7 +626,15 @@ function FrotaPage() {
 
         {result && estoque && (
           <>
-            <StatusBar actions={pendentes} regions={REGIONS} dayResolved={dayResolved} />
+            <div className="grid gap-2 lg:grid-cols-[1fr_1fr]">
+              <StatusBar actions={pendentes} regions={REGIONS} dayResolved={dayResolved} />
+              <Semaforo
+                status={estoque.status}
+                days={result.dias}
+                selected={regiao}
+                onSelect={setRegiao}
+              />
+            </div>
             {mudancas.added + mudancas.changed + mudancas.removed > 0 && (
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm text-sky-200">
                 <span className="font-medium">O plano mudou desde a sua última visita:</span>
@@ -642,12 +649,6 @@ function FrotaPage() {
             )}
             <AlertaHqParcial rows={hqParciais} onResolve={resolverParcial} />
             <PendenciasHq issues={pendenciasHq} />
-            <Semaforo
-              status={estoque.status}
-              days={result.dias}
-              selected={regiao}
-              onSelect={setRegiao}
-            />
             <EstoqueDetalhe
               projection={estoque.projection}
               regions={regiao === "todas" ? REGIONS : [regiao]}
@@ -726,34 +727,16 @@ function FrotaPage() {
               </TabsContent>
             </Tabs>
 
-            <section aria-label="Placar da semana" className="space-y-2 pt-2">
-              <h2 className="text-sm font-semibold">Esta semana</h2>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-                <Placar valor={semanaStats.asSuggested} rotulo="feitas como sugerido" />
-                <Placar
-                  valor={semanaStats.adjusted}
-                  rotulo="feitas com ajuste"
-                  dica={
-                    semanaStats.adjusted > 0
-                      ? `${semanaStats.byKind.outro_carro} outro carro · ${semanaStats.byKind.mantido} manteve o atual · ${semanaStats.byKind.fora} fora do plano`
-                      : undefined
-                  }
-                />
-                <Placar valor={evitadas} rotulo="transferências evitadas" tom="text-emerald-400" />
-                <Placar valor={upgradesSemana} rotulo="upgrades dados" tom="text-violet-400" />
-                <Placar
-                  valor={voltasPendentes}
-                  rotulo="viagens aproveitam a volta (pendentes)"
-                  tom="text-sky-400"
-                />
-                <Placar
-                  valor={semSolucao}
-                  rotulo="sem solução (pendentes)"
-                  tom="text-red-400"
-                  alerta={semSolucao > 0}
-                />
-              </div>
-            </section>
+            <PlacarSemana
+              itens={[
+                [semanaStats.asSuggested, "feitas como sugerido", ""],
+                [semanaStats.adjusted, "com ajuste", ""],
+                [evitadas, "transferências evitadas", "text-emerald-400"],
+                [upgradesSemana, "upgrades", "text-violet-400"],
+                [voltasPendentes, "aproveitam a volta", "text-sky-400"],
+                [semSolucao, "sem solução", "text-red-400"],
+              ]}
+            />
 
             <RegistroHq rows={q.data!.hqLog} />
 
@@ -847,28 +830,22 @@ function ListaAjustes({
 
 /** Quadro "Corrigir no HQ": dados que atrapalham o plano e "Feito" que o HQ ainda não mostra. */
 /** Um número do placar da semana. Zero fica apagado; o tom só aparece quando há valor. */
-function Placar({
-  valor,
-  rotulo,
-  tom = "text-foreground",
-  dica,
-  alerta = false,
-}: {
-  valor: number;
-  rotulo: string;
-  tom?: string;
-  dica?: string | undefined;
-  alerta?: boolean;
-}) {
+/** Placar da semana numa linha; só aparece o que não é zero. */
+function PlacarSemana({ itens }: { itens: [number, string, string][] }) {
+  const vivos = itens.filter(([v]) => v > 0);
   return (
-    <Card className={`px-3 py-2.5 ${alerta ? "border-red-600/60 bg-red-600/5" : ""}`} title={dica}>
-      <div
-        className={`text-xl font-semibold tabular-nums leading-tight ${valor ? tom : "text-muted-foreground"}`}
-      >
-        {valor}
-      </div>
-      <div className="text-xs leading-snug text-muted-foreground">{rotulo}</div>
-    </Card>
+    <p className="text-sm text-muted-foreground">
+      <span className="font-medium text-foreground">Esta semana:</span>{" "}
+      {vivos.length === 0
+        ? "nenhuma ação concluída ainda."
+        : vivos.map(([v, rotulo, tom], i) => (
+            <span key={rotulo}>
+              {i > 0 && " · "}
+              <b className={`font-semibold tabular-nums ${tom || "text-foreground"}`}>{v}</b>{" "}
+              {rotulo}
+            </span>
+          ))}
+    </p>
   );
 }
 

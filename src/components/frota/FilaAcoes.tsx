@@ -676,22 +676,20 @@ export function FilaAcoes({
           )}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Buscar reserva ou placa…"
           aria-label="Buscar reserva ou placa"
-          className="h-8 w-full sm:w-64"
+          className="order-last h-8 w-full sm:ml-auto sm:w-56"
         />
         {searching && (
           <span className="text-sm text-muted-foreground">
             {total} {total === 1 ? "ação encontrada" : "ações encontradas"}
           </span>
         )}
-      </div>
-      <div className="flex flex-wrap gap-1.5">
         <Button
           size="sm"
           variant={typeFilter === "todas" ? "default" : "outline"}
@@ -701,12 +699,13 @@ export function FilaAcoes({
         </Button>
         {(Object.keys(KIND) as ActionKind[]).map((t) => {
           const X = KIND[t];
+          if (counts[t] === 0 && typeFilter !== t) return null;
           return (
             <Button
               key={t}
               size="sm"
               variant={typeFilter === t ? "default" : "outline"}
-              className={typeFilter === t ? X.cls : counts[t] === 0 ? "opacity-50" : undefined}
+              className={typeFilter === t ? X.cls : undefined}
               aria-pressed={typeFilter === t}
               onClick={() => onTypeFilter(typeFilter === t ? "todas" : t)}
             >
@@ -726,6 +725,7 @@ export function FilaAcoes({
       )}
 
       {groups.map((g) => {
+        if (g.list.length === 0 && !searching) return null;
         const isOpen = searching || openGroups[g.id];
         return (
           <section key={`${typeFilter}|${g.id}`}>
@@ -777,64 +777,32 @@ export function StatusBar({
   const hoje = n("hoje");
   const amanha = n("amanha");
   const prog = n("programado");
-  const ok = regions.filter((r) => !actions.some((a) => a.region === r || a.fromRegion === r));
-  const Stat = ({
-    value,
-    label,
-    dot,
-    strong,
-  }: {
-    value: number;
-    label: string;
-    dot: string;
-    strong: string;
-  }) => (
-    <div className="flex min-w-24 flex-col gap-0.5">
-      <span
-        className={`text-2xl font-semibold tabular-nums leading-none ${value ? strong : "text-muted-foreground"}`}
-      >
-        {value}
-      </span>
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <span className={`size-2 rounded-full ${dot}`} aria-hidden />
-        {label}
-      </span>
-    </div>
+  void regions;
+  const Stat = ({ value, label, strong }: { value: number; label: string; strong: string }) => (
+    <span>
+      <b className={`font-semibold tabular-nums ${value ? strong : ""}`}>{value}</b> {label}
+    </span>
   );
   return (
-    <Card
-      className={`flex flex-wrap items-center gap-x-8 gap-y-4 px-5 py-4 ${
-        hoje ? "border-red-600/60 bg-red-600/5" : "border-emerald-500/40 bg-emerald-500/5"
+    <div
+      className={`flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border px-4 py-2.5 ${
+        hoje ? "border-red-600/60 bg-red-600/5" : "border-emerald-500/30 bg-emerald-500/5"
       }`}
     >
-      <div className="flex min-w-56 flex-1 items-center gap-3">
-        {hoje ? (
-          <AlertTriangle className="size-7 shrink-0 text-red-400" />
-        ) : (
-          <CheckCircle2 className="size-7 shrink-0 text-emerald-400" />
-        )}
-        <div>
-          <p className={`text-lg font-semibold ${hoje ? "text-red-400" : "text-emerald-400"}`}>
-            {hoje
-              ? `${hoje} ${hoje === 1 ? "ação" : "ações"} para hoje`
-              : dayResolved
-                ? "Dia resolvido"
-                : "Nada para fazer hoje"}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {ok.length ? (
-              <span className="text-emerald-400">{ok.join(" e ")} sem pendência</span>
-            ) : (
-              <span className="text-amber-400">Todas as cidades têm pendência</span>
-            )}
-          </p>
-        </div>
+      <p
+        className={`flex flex-1 items-center gap-2 font-semibold ${hoje ? "text-red-400" : "text-emerald-400"}`}
+      >
+        {hoje ? <AlertTriangle className="size-5" /> : <CheckCircle2 className="size-5" />}
+        {hoje
+          ? `${hoje} ${hoje === 1 ? "ação" : "ações"} para hoje`
+          : dayResolved
+            ? "Dia resolvido"
+            : "Nada para fazer hoje"}
+      </p>
+      <div className="flex gap-5 text-sm text-muted-foreground">
+        <Stat value={amanha} label="até amanhã" strong="text-amber-400" />
+        <Stat value={prog} label="programadas" strong="text-sky-400" />
       </div>
-      <div className="flex gap-6">
-        <Stat value={hoje} label="hoje" dot="bg-red-500" strong="text-red-400" />
-        <Stat value={amanha} label="até amanhã" dot="bg-amber-500" strong="text-amber-400" />
-        <Stat value={prog} label="programadas" dot="bg-sky-500" strong="text-sky-400" />
-      </div>
-    </Card>
+    </div>
   );
 }
