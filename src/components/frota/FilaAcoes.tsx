@@ -54,6 +54,22 @@ export const TYPE: Record<ActionType, { verb: string; icon: typeof Truck; cls: s
   },
 };
 
+/** Tipo mostrado na tela: troca numa reserva sem carro é "atribuir". */
+export type ActionKind = ActionType | "atribuir";
+export const kindOf = (a: Pick<Action, "type" | "currentVehicle">): ActionKind =>
+  a.type === "trocar" && a.currentVehicle == null ? "atribuir" : a.type;
+export const KIND: Record<ActionKind, (typeof TYPE)[ActionType]> = {
+  transferir: TYPE.transferir,
+  trocar: TYPE.trocar,
+  atribuir: {
+    verb: "Atribuir carro",
+    icon: UserCheck,
+    cls: "bg-amber-500 text-black hover:bg-amber-500",
+  },
+  upgrade: TYPE.upgrade,
+  sem_solucao: TYPE.sem_solucao,
+};
+
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
@@ -223,15 +239,7 @@ export function ActionCard({
   const [alts, setAlts] = useState(false);
   const [det, setDet] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  // Reserva sem carro: não é troca, é atribuição.
-  const T =
-    a.type === "trocar" && a.currentVehicle == null
-      ? {
-          verb: "Atribuir carro",
-          icon: UserCheck,
-          cls: "bg-amber-500 text-black hover:bg-amber-500",
-        }
-      : TYPE[a.type];
+  const T = KIND[kindOf(a)];
   const cd = countdown(a.deadline, now);
   const tx = describeAction(a, resInfo, now);
   const res = resInfo.get(a.reservationId);
@@ -530,7 +538,7 @@ export function ActionCard({
   );
 }
 
-export type TypeFilter = ActionType | "todas";
+export type TypeFilter = ActionKind | "todas";
 
 const GROUPS: { id: Bucket; title: string }[] = [
   { id: "hoje", title: "Fazer hoje" },
@@ -558,13 +566,13 @@ export function groupActions(
       (regionFilter === "todas" || a.region === regionFilter || a.fromRegion === regionFilter) &&
       matches(a),
   );
-  const filtered = byRegion.filter((a) => typeFilter === "todas" || a.type === typeFilter);
+  const filtered = byRegion.filter((a) => typeFilter === "todas" || kindOf(a) === typeFilter);
   const counts = Object.fromEntries(
-    (Object.keys(TYPE) as ActionType[]).map((t) => [
+    (Object.keys(KIND) as ActionKind[]).map((t) => [
       t,
-      byRegion.filter((a) => a.type === t).length,
+      byRegion.filter((a) => kindOf(a) === t).length,
     ]),
-  ) as Record<ActionType, number>;
+  ) as Record<ActionKind, number>;
   const groups = GROUPS.map((g) => ({
     ...g,
     list: filtered.filter((a) => a.bucket === g.id),
@@ -648,8 +656,8 @@ export function FilaAcoes({
         >
           {regionFilter === "todas" ? "Todas" : `Todas em ${regionFilter}`} ({total})
         </Button>
-        {(Object.keys(TYPE) as ActionType[]).map((t) => {
-          const X = TYPE[t];
+        {(Object.keys(KIND) as ActionKind[]).map((t) => {
+          const X = KIND[t];
           return (
             <Button
               key={t}
