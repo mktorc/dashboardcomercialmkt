@@ -130,6 +130,7 @@ const ALIASES: Record<string, string> = {
   nathy: "nathalia",
   thay: "thayanne",
   talita: "thalita",
+  nicomedes: "neto",
 };
 
 export const sellerKey = (n: string | null | undefined) => {
@@ -541,7 +542,7 @@ export async function fetchComercial(from: string, to: string) {
 
 export type ComercialData = Awaited<ReturnType<typeof fetchComercial>>;
 
-const OPERATIONAL_SELLERS = new Set(["nathalia", "mauro", "gessica", "thalita"]);
+const OPERATIONAL_SELLERS = new Set(["nathalia", "mauro", "gessica", "thalita", "neto"]);
 export const isOperationalSeller = (name: string | null | undefined) =>
   OPERATIONAL_SELLERS.has(sellerKey(name));
 
