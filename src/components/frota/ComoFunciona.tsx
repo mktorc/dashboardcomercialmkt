@@ -298,7 +298,7 @@ export function ComoFunciona({
           {atual.icon}
           {atual.titulo}
         </h3>
-        <div className="max-w-[75ch] space-y-3 text-sm leading-relaxed text-muted-foreground [&_b]:font-semibold [&_b]:text-foreground">
+        <div className="space-y-3 text-sm leading-relaxed text-muted-foreground [&_b]:font-semibold [&_b]:text-foreground">
           {atual.corpo}
         </div>
       </Card>
