@@ -115,8 +115,8 @@ export function EstoqueDetalhe({
         onClick={() => setOpen((o) => !o)}
       >
         {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-        Ver detalhe por dia
-        <span className="text-xs font-normal text-muted-foreground">
+        <span className="shrink-0">Ver detalhe por dia</span>
+        <span className="hidden text-xs font-normal text-muted-foreground sm:inline">
           · estoque projetado acumulado (pátio + devoluções − retiradas ± transferências)
         </span>
       </button>

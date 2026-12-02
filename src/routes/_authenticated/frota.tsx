@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ArrowLeft } from "lucide-react";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -641,7 +641,7 @@ function FrotaPage() {
             />
 
             <Tabs defaultValue="acoes">
-              <TabsList className="flex-wrap">
+              <TabsList className="h-auto flex-wrap justify-start">
                 <TabsTrigger value="acoes">
                   Ações ({groupActions(pendentes, "todas", regiao).total}
                   {regiao !== "todas" ? ` em ${regiao}` : ""})
@@ -712,29 +712,34 @@ function FrotaPage() {
               </TabsContent>
             </Tabs>
 
-            <p className="pt-2 text-center text-sm text-muted-foreground">
-              Esta semana:{" "}
-              <span className="font-semibold text-foreground">{semanaStats.asSuggested}</span>{" "}
-              feitas como sugerido ·{" "}
-              <span className="font-semibold text-foreground">{semanaStats.adjusted}</span> com
-              ajuste
-              {semanaStats.adjusted > 0 &&
-                ` (${semanaStats.byKind.outro_carro} outro carro, ${semanaStats.byKind.mantido} manteve o atual, ${semanaStats.byKind.fora} fora do plano)`}{" "}
-              · <span className="font-semibold text-emerald-400">{evitadas}</span>{" "}
-              {evitadas === 1 ? "transferência evitada" : "transferências evitadas"} com
-              troca/upgrade ·{" "}
-              <span className="font-semibold text-violet-400">{upgradesSemana}</span>{" "}
-              {upgradesSemana === 1 ? "upgrade dado" : "upgrades dados"}
-              <br />
-              Pendentes: <span className="font-semibold text-sky-400">{voltasPendentes}</span>{" "}
-              {voltasPendentes === 1 ? "viagem aproveita a volta" : "viagens aproveitam a volta"} ·{" "}
-              <span
-                className={`font-semibold ${semSolucao > 0 ? "text-red-500" : "text-foreground"}`}
-              >
-                {semSolucao}
-              </span>{" "}
-              sem solução
-            </p>
+            <section aria-label="Placar da semana" className="space-y-2 pt-2">
+              <h2 className="text-sm font-semibold">Esta semana</h2>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                <Placar valor={semanaStats.asSuggested} rotulo="feitas como sugerido" />
+                <Placar
+                  valor={semanaStats.adjusted}
+                  rotulo="feitas com ajuste"
+                  dica={
+                    semanaStats.adjusted > 0
+                      ? `${semanaStats.byKind.outro_carro} outro carro · ${semanaStats.byKind.mantido} manteve o atual · ${semanaStats.byKind.fora} fora do plano`
+                      : undefined
+                  }
+                />
+                <Placar valor={evitadas} rotulo="transferências evitadas" tom="text-emerald-400" />
+                <Placar valor={upgradesSemana} rotulo="upgrades dados" tom="text-violet-400" />
+                <Placar
+                  valor={voltasPendentes}
+                  rotulo="viagens aproveitam a volta (pendentes)"
+                  tom="text-sky-400"
+                />
+                <Placar
+                  valor={semSolucao}
+                  rotulo="sem solução (pendentes)"
+                  tom="text-red-400"
+                  alerta={semSolucao > 0}
+                />
+              </div>
+            </section>
 
             <RegistroHq rows={q.data!.hqLog} />
 
@@ -867,6 +872,32 @@ function ListaAjustes({
 }
 
 /** Quadro "Corrigir no HQ": dados que atrapalham o plano e "Feito" que o HQ ainda não mostra. */
+/** Um número do placar da semana. Zero fica apagado; o tom só aparece quando há valor. */
+function Placar({
+  valor,
+  rotulo,
+  tom = "text-foreground",
+  dica,
+  alerta = false,
+}: {
+  valor: number;
+  rotulo: string;
+  tom?: string;
+  dica?: string | undefined;
+  alerta?: boolean;
+}) {
+  return (
+    <Card className={`px-3 py-2.5 ${alerta ? "border-red-600/60 bg-red-600/5" : ""}`} title={dica}>
+      <div
+        className={`text-xl font-semibold tabular-nums leading-tight ${valor ? tom : "text-muted-foreground"}`}
+      >
+        {valor}
+      </div>
+      <div className="text-xs leading-snug text-muted-foreground">{rotulo}</div>
+    </Card>
+  );
+}
+
 function PendenciasHq({ issues }: { issues: HqIssue[] }) {
   const [open, setOpen] = useState(false);
   if (issues.length === 0) return null;
@@ -877,7 +908,9 @@ function PendenciasHq({ issues }: { issues: HqIssue[] }) {
         className="flex w-full items-center justify-between gap-2 text-left text-sm"
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="font-medium text-amber-300">⚠️ Corrigir no HQ ({issues.length})</span>
+        <span className="flex items-center gap-1.5 font-medium text-amber-300">
+          <AlertTriangle className="size-4" /> Corrigir no HQ ({issues.length})
+        </span>
         <span className="text-xs text-muted-foreground">
           {kinds
             .map(

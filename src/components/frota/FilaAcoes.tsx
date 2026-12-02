@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   ArrowLeftRight,
   ArrowRight,
+  CheckCircle2,
   ArrowUpCircle,
   Check,
   ChevronDown,
@@ -732,9 +734,10 @@ export function FilaAcoes({
               <Badge variant="outline">{g.list.length}</Badge>
             </button>
             {isOpen && g.list.length === 0 && (
-              <Card className="p-4 text-center text-sm text-emerald-400">
-                {dayResolved ? "✅ Dia resolvido" : "✅ Nada para fazer hoje"}
-              </Card>
+              <p className="mb-2 flex items-center gap-1.5 pl-6 text-sm text-emerald-400">
+                <CheckCircle2 className="size-4" />
+                {dayResolved ? "Dia resolvido." : "Nada para hoje."}
+              </p>
             )}
             {isOpen &&
               g.list.map((a) => (
@@ -768,31 +771,66 @@ export function StatusBar({
 }) {
   const n = (b: Bucket) => actions.filter((a) => a.bucket === b).length;
   const hoje = n("hoje");
+  const amanha = n("amanha");
+  const prog = n("programado");
   const ok = regions.filter((r) => !actions.some((a) => a.region === r || a.fromRegion === r));
-  return (
-    <div className="space-y-2">
-      {hoje === 0 && (
-        <Card className="flex items-center justify-center gap-3 border-emerald-500/40 bg-emerald-500/10 p-6 text-xl font-semibold text-emerald-400">
-          ✅ {dayResolved ? "Dia resolvido" : "Nada para fazer hoje"}
-        </Card>
-      )}
-      <Card className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
-        <span className={hoje ? "font-semibold text-red-400" : "text-muted-foreground"}>
-          🔴 {hoje} {hoje === 1 ? "ação" : "ações"} para hoje
-        </span>
-        <span className="text-muted-foreground">·</span>
-        <span className={n("amanha") ? "font-semibold text-amber-400" : "text-muted-foreground"}>
-          🟠 {n("amanha")} até amanhã
-        </span>
-        <span className="text-muted-foreground">·</span>
-        <span className="text-sky-400">🔵 {n("programado")} programadas</span>
-        <span className="text-muted-foreground">·</span>
-        {ok.length ? (
-          <span className="text-emerald-400">✅ {ok.join(", ")} sem pendência</span>
-        ) : (
-          <span className="text-amber-400">⚠ todas as cidades têm pendência</span>
-        )}
-      </Card>
+  const Stat = ({
+    value,
+    label,
+    dot,
+    strong,
+  }: {
+    value: number;
+    label: string;
+    dot: string;
+    strong: string;
+  }) => (
+    <div className="flex min-w-24 flex-col gap-0.5">
+      <span
+        className={`text-2xl font-semibold tabular-nums leading-none ${value ? strong : "text-muted-foreground"}`}
+      >
+        {value}
+      </span>
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span className={`size-2 rounded-full ${dot}`} aria-hidden />
+        {label}
+      </span>
     </div>
+  );
+  return (
+    <Card
+      className={`flex flex-wrap items-center gap-x-8 gap-y-4 px-5 py-4 ${
+        hoje ? "border-red-600/60 bg-red-600/5" : "border-emerald-500/40 bg-emerald-500/5"
+      }`}
+    >
+      <div className="flex min-w-56 flex-1 items-center gap-3">
+        {hoje ? (
+          <AlertTriangle className="size-7 shrink-0 text-red-400" />
+        ) : (
+          <CheckCircle2 className="size-7 shrink-0 text-emerald-400" />
+        )}
+        <div>
+          <p className={`text-lg font-semibold ${hoje ? "text-red-400" : "text-emerald-400"}`}>
+            {hoje
+              ? `${hoje} ${hoje === 1 ? "ação" : "ações"} para hoje`
+              : dayResolved
+                ? "Dia resolvido"
+                : "Nada para fazer hoje"}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {ok.length ? (
+              <span className="text-emerald-400">{ok.join(" e ")} sem pendência</span>
+            ) : (
+              <span className="text-amber-400">Todas as cidades têm pendência</span>
+            )}
+          </p>
+        </div>
+      </div>
+      <div className="flex gap-6">
+        <Stat value={hoje} label="hoje" dot="bg-red-500" strong="text-red-400" />
+        <Stat value={amanha} label="até amanhã" dot="bg-amber-500" strong="text-amber-400" />
+        <Stat value={prog} label="programadas" dot="bg-sky-500" strong="text-sky-400" />
+      </div>
+    </Card>
   );
 }
