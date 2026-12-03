@@ -312,7 +312,10 @@ export function Competitividade({
   );
   // Legenda da régua: de quando são as coletas de cada locadora no período e de onde vieram.
   const origemDe = (c: string) => {
-    const qs = fullComps.flatMap((x) => x.quotes.filter((q) => q.row.competitor === c));
+    // Só as cotações que entram no ponto (as antigas, substituídas por coleta mais nova, ficam fora).
+    const qs = fullComps.flatMap((x) =>
+      x.quotes.filter((q) => q.row.competitor === c && q.reason == null),
+    );
     if (!qs.length) return null;
     const datas = qs.map((q) => q.row.collectedAt).sort();
     const fontes = new Map<string, number>();
@@ -638,7 +641,7 @@ export function Competitividade({
                             <>
                               <p>
                                 Consulta: {og.mesma ? og.ate : `de ${og.de} a ${og.ate}`} ({og.n}{" "}
-                                cotaç{og.n === 1 ? "ão" : "ões"} neste período)
+                                cotaç{og.n === 1 ? "ão usada" : "ões usadas"} na régua)
                               </p>
                               {og.fontes.map(([f, n]) => (
                                 <p key={f} className="text-muted-foreground">
