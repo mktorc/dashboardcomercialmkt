@@ -311,7 +311,9 @@ def coleta_florida(pickups, dias):
     with sync_playwright() as p:
         b = p.chromium.launch()
         pg = b.new_page(user_agent=UA, viewport={"width": 1280, "height": 900}, **BR)
-        for i, d in enumerate(pickups):
+        # Data pulada (página presa em "Escolha sua categoria") volta para o fim da fila uma vez, com página nova.
+        fila, refeitas = list(pickups), set()
+        for d in fila:
             fim = d + timedelta(days=dias)
             agora = datetime.now(timezone.utc)
             pg.goto(FLORIDA_URL.format(ini=d.isoformat(), fim=fim.isoformat()), timeout=60000)
@@ -348,7 +350,13 @@ def coleta_florida(pickups, dias):
             if not lista:
                 erro = pg.query_selector("dialog[open] .form-error, [role=alert]")
                 print(f"  {d}: lista de carros não apareceu em 90 s, data pulada"
-                      + (f" (aviso do site: {erro.inner_text()[:100]!r})" if erro else f" (tela: {pg.inner_text('body')[:160]!r})"))
+                      + (f" (aviso do site: {erro.inner_text()[:100]!r})" if erro else f" (tela: {pg.inner_text('body')[:160]!r})")
+                      + ("" if d in refeitas else "; tenta de novo no fim"))
+                if d not in refeitas:
+                    refeitas.add(d)
+                    fila.append(d)
+                pg.close()
+                pg = b.new_page(user_agent=UA, viewport={"width": 1280, "height": 900}, **BR)
                 continue
             try:  # a lista demora a carregar em algumas datas ("Carregando os carros disponíveis…"): espera os preços, não um tempo fixo
                 pg.wait_for_selector("text=Valor da diária", timeout=60000)
