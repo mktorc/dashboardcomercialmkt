@@ -1,6 +1,6 @@
 import { defineTool } from "@lovable.dev/mcp-js";
 import { z } from "zod";
-import { GLOBAL_GOAL, OCCUPANCY_GOAL } from "../../commercial-goals";
+import { GLOBAL_GOAL, OCCUPANCY_GOAL, withTeamGoals } from "../../commercial-goals";
 import { mcpDb } from "../supabase";
 import { isCancelled } from "./marketing";
 import { RES_COLS, resMetrics, type Res } from "./reservations";
@@ -283,7 +283,7 @@ export const salesGoalsProgress = defineTool({
   name: "sales_goals_progress",
   title: "Metas x realizado",
   description:
-    "Metas mensais (faturamento, ticket, conversão, desconto) por vendedor e o realizado em reservas confirmadas criadas no mês (cruzamento sales_goals.seller_name = reservations.seller_name). A meta geral ('empresa') compara com todas as reservas. Conversão e desconto: devolve a meta; o realizado de desconto é o total em USD.",
+    "Metas mensais (faturamento, ticket, conversão, desconto) por vendedor e o realizado em reservas confirmadas criadas no mês (cruzamento sales_goals.seller_name = reservations.seller_name). A meta geral ('empresa') é calculada das metas individuais (faturamento = soma; ticket, desconto e conversão = média) e compara com todas as reservas; não aparece com filtro de vendedor. Conversão e desconto: devolve a meta; o realizado de desconto é o total em USD.",
   inputSchema: {
     from_month: monthArg,
     to_month: monthArg.optional().describe("Padrão = from_month"),
@@ -315,7 +315,7 @@ export const salesGoalsProgress = defineTool({
         "id",
       )
     ).filter((r) => !isCancelled(r.status));
-    const rows = goals
+    const rows = (a.seller ? goals : withTeamGoals(goals))
       .filter((g) => g.seller_name !== OCCUPANCY_GOAL)
       .map((g) => {
         const mine = res.filter(

@@ -1149,8 +1149,9 @@ describe("consultas cruzadas", () => {
     expect(r["goals"]).toEqual([
       expect.objectContaining({
         seller: "empresa (meta geral)",
+        revenue_goal: 2000,
         revenue_actual: 4000,
-        revenue_attainment_pct: 50,
+        revenue_attainment_pct: 200,
       }),
       expect.objectContaining({
         seller: "Ana",

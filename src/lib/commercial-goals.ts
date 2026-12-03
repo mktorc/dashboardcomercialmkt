@@ -5,6 +5,44 @@ export const OCCUPANCY_GOAL = "__orc_occupancy_goal__";
 export const isGeneralGoal = (g: Goal) =>
   g.seller_name === GLOBAL_GOAL || g.seller_name === OCCUPANCY_GOAL;
 
+type AnyGoal = Omit<Goal, "discount_goal" | "conversion_goal"> & {
+  discount_goal?: number | null;
+  conversion_goal?: number | null;
+};
+
+/**
+ * Meta geral de um conjunto de metas individuais: faturamento é a soma; ticket,
+ * desconto e conversão são a média simples dos vendedores com valor preenchido.
+ */
+export function teamGoal(individual: AnyGoal[]) {
+  const average = (values: (number | null | undefined)[]) => {
+    const filled = values.filter((v): v is number => !!v && v > 0);
+    return filled.length ? filled.reduce((sum, v) => sum + v, 0) / filled.length : 0;
+  };
+  return {
+    revenue_goal: individual.reduce((sum, g) => sum + g.revenue_goal, 0),
+    ticket_goal: average(individual.map((g) => g.ticket_goal)),
+    discount_goal: average(individual.map((g) => g.discount_goal)),
+    conversion_goal: average(individual.map((g) => g.conversion_goal)),
+  };
+}
+
+/** Substitui as metas gerais gravadas (legado) pelas calculadas a partir de cada vendedor. */
+export function withTeamGoals<T extends AnyGoal>(goals: T[]) {
+  const byMonth = new Map<string, T[]>();
+  goals
+    .filter((g) => g.seller_name !== GLOBAL_GOAL && g.seller_name !== OCCUPANCY_GOAL)
+    .forEach((g) => byMonth.set(g.month, [...(byMonth.get(g.month) ?? []), g]));
+  return [
+    ...goals.filter((g) => g.seller_name !== GLOBAL_GOAL),
+    ...[...byMonth].map(([month, rows]) => ({
+      seller_name: GLOBAL_GOAL,
+      month,
+      ...teamGoal(rows),
+    })),
+  ];
+}
+
 export function nextGoalMonth(month: string) {
   const [year, m] = month.split("-").map(Number);
   if (year === undefined || m === undefined || !Number.isFinite(year) || !Number.isFinite(m))

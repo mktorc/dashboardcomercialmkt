@@ -9,6 +9,7 @@ import {
   goalProgress,
   nextGoalMonth,
   revenueAndTicketGoals,
+  withTeamGoals,
 } from "./commercial-goals";
 
 describe("comparação com metas", () => {
@@ -48,6 +49,19 @@ describe("comparação com metas", () => {
       discount: 0,
       conversion: 0,
     });
+  });
+  it("calcula a meta geral a partir dos vendedores, ignorando a gravada", () => {
+    const base = { month: "2026-12", discount_goal: 0.1, conversion_goal: 0.15 };
+    const result = withTeamGoals([
+      { ...base, seller_name: GLOBAL_GOAL, revenue_goal: 999, ticket_goal: 999 },
+      { ...base, seller_name: "Mauro", revenue_goal: 36000, ticket_goal: 900 },
+      { ...base, seller_name: "Neto", revenue_goal: 10000, ticket_goal: 700 },
+    ]);
+    const total = revenueAndTicketGoals(result, "2026-12-01", "2026-12-31");
+    expect(total.revenue).toBe(46000);
+    expect(total.ticket).toBe(800);
+    expect(total.discount).toBeCloseTo(0.1);
+    expect(total.conversion).toBeCloseTo(0.15);
   });
   it("compara ocupação do mês seguinte mesmo na virada do ano", () => {
     expect(nextGoalMonth("2026-12")).toBe("2027-01");

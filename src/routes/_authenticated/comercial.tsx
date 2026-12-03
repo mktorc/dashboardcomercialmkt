@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   Bar,
@@ -29,7 +29,6 @@ import {
   CircleHelp,
   Calculator,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import { guardPage } from "@/lib/roles";
 import { SyncButton } from "@/components/dashboard/SyncButton";
@@ -38,6 +37,7 @@ import { Card } from "@/components/ui/card";
 import { PeriodoPicker } from "@/components/PeriodoPicker";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { GoalsPanel, GoalsReadOnly } from "@/components/comercial/GoalsBoard";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, pct } from "@/lib/analytics";
 import {
@@ -51,21 +51,17 @@ import {
   fetchLeadOrigins,
   filterNonAgencyData,
   keepNonAgencyOpps,
-  saveGoals,
   sellerKey,
   type SellerRow,
-  type Goal,
   type COpp,
 } from "@/lib/comercial";
 import { fetchOccupancy } from "@/lib/occupancy";
 import {
   commissionFor,
-  GLOBAL_GOAL,
   OCCUPANCY_GOAL,
   expectedRevenueByDate,
   isGeneralGoal,
   monthProgress,
-  nextGoalMonth,
   revenueAndTicketGoals,
 } from "@/lib/commercial-goals";
 
@@ -476,12 +472,17 @@ export function ComercialPage({
       }
       value={k ? brl(k.ticket) : "—"}
       hint={k ? comparison(k.ticketVar) : undefined}
-      goal={{ actual: k?.ticket ?? 0, target: cardGoals.ticket, label: brl(cardGoals.ticket) }}
-      footer={
-        k && cardGoals.ticket > 0
-          ? `${ticketGoalDelta >= 0 ? "+" : ""}${brl(ticketGoalDelta)} da meta`
-          : undefined
-      }
+      goal={{
+        actual: k?.ticket ?? 0,
+        target: cardGoals.ticket,
+        label: brl(cardGoals.ticket),
+        badge: k
+          ? {
+              text: `${ticketGoalDelta >= 0 ? "+" : "−"}${brl(Math.abs(ticketGoalDelta))}`,
+              caption: ticketGoalDelta >= 0 ? "acima da meta" : "abaixo da meta",
+            }
+          : undefined,
+      }}
       compact
       aligned
       className={compactOperationalCardClass}
@@ -2009,454 +2010,6 @@ function GoalChart({
   );
 }
 
-// Visualização somente leitura das metas cadastradas na aba Gerencial.
-function GoalsReadOnly({
-  sellers,
-  month,
-  goals,
-}: {
-  sellers: SellerRow[];
-  month: string;
-  goals: Goal[];
-}) {
-  const [m, setM] = useState(month);
-  useEffect(() => setM(month), [month]);
-  const pctOrDash = (v: number | null | undefined) => (v == null || v === 0 ? "—" : pct(v));
-  const moneyOrDash = (v: number | null | undefined) => (v ? brl(v) : "—");
-  const general = goals.find((g) => g.seller_name === GLOBAL_GOAL && g.month === m);
-  const occCurrent = goals.find((g) => g.seller_name === OCCUPANCY_GOAL && g.month === m);
-  const occNext = goals.find(
-    (g) => g.seller_name === OCCUPANCY_GOAL && g.month === nextGoalMonth(m),
-  );
-  const items = [
-    { label: "Faturamento geral", value: moneyOrDash(general?.revenue_goal) },
-    { label: "Ticket médio geral", value: moneyOrDash(general?.ticket_goal) },
-    { label: "Conversão geral", value: pctOrDash(general?.conversion_goal) },
-    { label: "Desconto geral", value: pctOrDash(general?.discount_goal) },
-    { label: "Ocupação — mês de referência", value: pctOrDash(occCurrent?.discount_goal) },
-    { label: "Ocupação — mês seguinte", value: pctOrDash(occNext?.discount_goal) },
-  ];
-  return (
-    <Card className="w-full space-y-5 p-4 sm:p-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold">Metas</h2>
-          <p className="text-xs text-muted-foreground">
-            Somente visualização — definidas na aba Gerencial.
-          </p>
-        </div>
-        <label className="w-full text-xs text-muted-foreground sm:w-56">
-          Mês de referência
-          <Input
-            type="month"
-            value={m}
-            onChange={(e) => e.target.value && setM(e.target.value)}
-            className="mt-1"
-          />
-        </label>
-      </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {items.map((i) => (
-          <div key={i.label} className="rounded-lg border border-border/50 bg-card/40 p-3">
-            <p className="text-xs text-muted-foreground">{i.label}</p>
-            <p className="mt-1 text-lg font-semibold">{i.value}</p>
-          </div>
-        ))}
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-xs text-muted-foreground">
-              <th className="px-2 py-2 text-left font-medium">Vendedor</th>
-              <th className="px-2 py-2 text-center font-medium">Receita (US$)</th>
-              <th className="px-2 py-2 text-center font-medium">Ticket (US$)</th>
-              <th className="px-2 py-2 text-center font-medium">Desconto (%)</th>
-              <th className="px-2 py-2 text-center font-medium">Conversão (%)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sellers.map((s) => {
-              const g = goals.find((x) => x.month === m && x.seller_name === s.name);
-              return (
-                <tr key={s.key} className="border-b border-border/50">
-                  <td className="px-2 py-2 font-medium">{s.name}</td>
-                  <td className="px-2 py-2 text-center">{moneyOrDash(g?.revenue_goal)}</td>
-                  <td className="px-2 py-2 text-center">{moneyOrDash(g?.ticket_goal)}</td>
-                  <td className="px-2 py-2 text-center">{pctOrDash(g?.discount_goal)}</td>
-                  <td className="px-2 py-2 text-center">{pctOrDash(g?.conversion_goal)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </Card>
-  );
-}
-
-function GoalsPanel({
-  sellers,
-  month,
-  goals,
-}: {
-  sellers: SellerRow[];
-  month: string;
-  goals: Goal[];
-}) {
-  const qc = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"commercial" | "general">("commercial");
-  const [m, setM] = useState(month);
-
-  // Estado para metas por vendedor (Aba Comercial)
-  const [vals, setVals] = useState<Record<string, { r: string; t: string; d: string; c: string }>>(
-    {},
-  );
-
-  // Estado para a aba Meta Geral (Ocupação e Metas Globais)
-  const [generalVals, setGeneralVals] = useState({
-    occupancyCurrent: "",
-    occupancyNext: "",
-    revenue: "",
-    ticket: "",
-    discount: "",
-    conversion: "",
-  });
-
-  const load = (mm: string) => {
-    const next: Record<string, { r: string; t: string; d: string; c: string }> = {};
-    sellers.forEach((s) => {
-      const g = goals.find((x) => x.month === mm && x.seller_name === s.name);
-      next[s.name] = {
-        r: g ? String(g.revenue_goal) : "",
-        t: g ? String(g.ticket_goal) : "",
-        d: g && g.discount_goal !== undefined ? String(g.discount_goal * 100) : "",
-        c: g?.conversion_goal != null ? String(g.conversion_goal * 100) : "",
-      };
-    });
-    setVals(next);
-    const general = goals.find((g) => g.seller_name === GLOBAL_GOAL && g.month === mm);
-    const current = goals.find((g) => g.seller_name === OCCUPANCY_GOAL && g.month === mm);
-    const following = goals.find(
-      (g) => g.seller_name === OCCUPANCY_GOAL && g.month === nextGoalMonth(mm),
-    );
-    setGeneralVals({
-      revenue: general ? String(general.revenue_goal) : "",
-      ticket: general ? String(general.ticket_goal) : "",
-      conversion: general?.conversion_goal != null ? String(general.conversion_goal * 100) : "",
-      discount: general?.discount_goal != null ? String(general.discount_goal * 100) : "",
-      occupancyCurrent: current?.discount_goal != null ? String(current.discount_goal * 100) : "",
-      occupancyNext: following?.discount_goal != null ? String(following.discount_goal * 100) : "",
-    });
-  };
-
-  const mut = useMutation({
-    mutationFn: () => {
-      const percentageValues =
-        activeTab === "commercial"
-          ? Object.values(vals).flatMap((v) => [v.d, v.c])
-          : [
-              generalVals.discount,
-              generalVals.conversion,
-              generalVals.occupancyCurrent,
-              generalVals.occupancyNext,
-            ];
-      if (
-        percentageValues.some(
-          (v) => v !== "" && (!Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 100),
-        )
-      ) {
-        return Promise.reject(new Error("Informe percentuais entre 0 e 100%."));
-      }
-      if (activeTab === "commercial") {
-        return saveGoals(
-          Object.entries(vals)
-            .filter(([, v]) => v.r !== "" || v.t !== "" || v.d !== "" || v.c !== "")
-            .map(([name, v]) => ({
-              seller_name: name,
-              month: m,
-              revenue_goal: Number(v.r) || 0,
-              ticket_goal: Number(v.t) || 0,
-              discount_goal: (Number(v.d) || 0) / 100,
-              conversion_goal: (Number(v.c) || 0) / 100,
-            })),
-        );
-      } else {
-        const values = Object.values(generalVals)
-          .filter((v) => v !== "")
-          .map(Number);
-        if (
-          values.some((v) => !Number.isFinite(v) || v < 0) ||
-          Number(generalVals.occupancyCurrent) > 100 ||
-          Number(generalVals.occupancyNext) > 100
-        ) {
-          return Promise.reject(
-            new Error("Informe metas válidas; ocupação deve estar entre 0 e 100%."),
-          );
-        }
-        return saveGoals([
-          {
-            seller_name: GLOBAL_GOAL,
-            month: m,
-            revenue_goal: Number(generalVals.revenue) || 0,
-            ticket_goal: Number(generalVals.ticket) || 0,
-            discount_goal: (Number(generalVals.discount) || 0) / 100,
-            conversion_goal: (Number(generalVals.conversion) || 0) / 100,
-          },
-          {
-            seller_name: OCCUPANCY_GOAL,
-            month: m,
-            revenue_goal: 0,
-            ticket_goal: 0,
-            discount_goal: (Number(generalVals.occupancyCurrent) || 0) / 100,
-          },
-          {
-            seller_name: OCCUPANCY_GOAL,
-            month: nextGoalMonth(m),
-            revenue_goal: 0,
-            ticket_goal: 0,
-            discount_goal: (Number(generalVals.occupancyNext) || 0) / 100,
-          },
-        ]);
-      }
-    },
-    onSuccess: () => {
-      toast.success("Metas salvas com sucesso");
-      qc.invalidateQueries({ queryKey: ["comercial"] });
-    },
-    onError: (e) => toast.error((e as Error).message),
-  });
-
-  useEffect(() => {
-    setM(month);
-  }, [month]);
-  // Recarrega só quando o mês ou o conteúdo salvo muda — não a cada nova referência dos arrays
-  // (refetch em segundo plano recriava goals/sellers e apagava o que estava sendo digitado).
-  const goalsKey = JSON.stringify(goals);
-  const sellersKey = sellers.map((s) => s.name).join("|");
-  useEffect(() => {
-    load(m);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m, goalsKey, sellersKey]);
-
-  return (
-    <Card className="w-full p-4 sm:p-6">
-      <h2 className="mb-3 text-base font-semibold">Definição de Metas</h2>
-      <div>
-        {/* Seletor de Abas */}
-        <div className="flex space-x-2 border-b pb-2 mb-3">
-          <Button
-            variant={activeTab === "commercial" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("commercial")}
-          >
-            Metas Individuais
-          </Button>
-          <Button
-            variant={activeTab === "general" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("general")}
-          >
-            Metas Gerais
-          </Button>
-        </div>
-
-        {/* Seletor de Mês comum */}
-        <div className="mb-4 w-full sm:w-56">
-          <label className="text-xs text-muted-foreground block mb-1">Mês de referência:</label>
-          <Input
-            type="month"
-            value={m}
-            onChange={(e) => {
-              setM(e.target.value);
-              load(e.target.value);
-            }}
-          />
-        </div>
-
-        {activeTab === "commercial" ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-[minmax(8rem,1.5fr)_repeat(4,minmax(5rem,1fr))] gap-2 text-xs font-medium text-muted-foreground px-[calc(0.5rem+1px)]">
-              <span>Vendedor</span>
-              <span className="text-center">Receita (US$)</span>
-              <span className="text-center">Ticket (US$)</span>
-              <span className="text-center">Desconto (%)</span>
-              <span className="text-center">Conversão (%)</span>
-            </div>
-            {sellers.map((s: SellerRow) => (
-              <div
-                key={s.key}
-                className="grid grid-cols-2 sm:grid-cols-[minmax(8rem,1.5fr)_repeat(4,minmax(5rem,1fr))] gap-2 items-center bg-card/40 p-2 rounded-lg border border-border/50"
-              >
-                <span className="text-sm font-medium text-foreground truncate">{s.name}</span>
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
-                  placeholder="0"
-                  value={vals[s.name]?.r ?? ""}
-                  onChange={(e) =>
-                    setVals((v) => ({
-                      ...v,
-                      [s.name]: {
-                        c: v[s.name]?.c ?? "",
-                        r: e.target.value,
-                        t: v[s.name]?.t ?? "",
-                        d: v[s.name]?.d ?? "",
-                      },
-                    }))
-                  }
-                />
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
-                  placeholder="0"
-                  value={vals[s.name]?.t ?? ""}
-                  onChange={(e) =>
-                    setVals((v) => ({
-                      ...v,
-                      [s.name]: {
-                        c: v[s.name]?.c ?? "",
-                        r: v[s.name]?.r ?? "",
-                        t: e.target.value,
-                        d: v[s.name]?.d ?? "",
-                      },
-                    }))
-                  }
-                />
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
-                  placeholder="0"
-                  value={vals[s.name]?.d ?? ""}
-                  onChange={(e) =>
-                    setVals((v) => ({
-                      ...v,
-                      [s.name]: {
-                        c: v[s.name]?.c ?? "",
-                        r: v[s.name]?.r ?? "",
-                        t: v[s.name]?.t ?? "",
-                        d: e.target.value,
-                      },
-                    }))
-                  }
-                />
-                <Input
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
-                  min="0"
-                  max="100"
-                  placeholder="0"
-                  aria-label={`Meta de conversão de ${s.name} (%)`}
-                  value={vals[s.name]?.c ?? ""}
-                  onChange={(e) =>
-                    setVals((v) => ({
-                      ...v,
-                      [s.name]: {
-                        r: v[s.name]?.r ?? "",
-                        t: v[s.name]?.t ?? "",
-                        d: v[s.name]?.d ?? "",
-                        c: e.target.value,
-                      },
-                    }))
-                  }
-                />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 py-2 sm:grid-cols-2 xl:grid-cols-3">
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Meta de Ocupação - Mês Atual (%)</label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                placeholder="Ex: 75.5"
-                value={generalVals.occupancyCurrent}
-                onChange={(e) =>
-                  setGeneralVals((prev) => ({ ...prev, occupancyCurrent: e.target.value }))
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Meta de Ocupação - Mês Seguinte (%)</label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                placeholder="Ex: 80.0"
-                value={generalVals.occupancyNext}
-                onChange={(e) =>
-                  setGeneralVals((prev) => ({ ...prev, occupancyNext: e.target.value }))
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Meta Geral de Faturamento (US$)</label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                placeholder="Ex: 50000"
-                value={generalVals.revenue}
-                onChange={(e) => setGeneralVals((prev) => ({ ...prev, revenue: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Meta Geral de Ticket Médio (US$)</label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                placeholder="Ex: 750"
-                value={generalVals.ticket}
-                onChange={(e) => setGeneralVals((prev) => ({ ...prev, ticket: e.target.value }))}
-              />
-            </div>
-            <div className="space-y-2">
-              <label htmlFor="global-conversion" className="text-sm font-medium">
-                Meta Geral de Conversão (%)
-              </label>
-              <Input
-                id="global-conversion"
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min="0"
-                max="100"
-                value={generalVals.conversion}
-                onChange={(e) =>
-                  setGeneralVals((prev) => ({ ...prev, conversion: e.target.value }))
-                }
-              />
-            </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium">Meta Geral de Desconto (%)</label>
-              <Input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                placeholder="Ex: 10"
-                value={generalVals.discount}
-                onChange={(e) => setGeneralVals((prev) => ({ ...prev, discount: e.target.value }))}
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="mt-4 flex justify-end">
-          <Button onClick={() => mut.mutate()} disabled={mut.isPending}>
-            Salvar metas
-          </Button>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
 function RevenueBreakdownChart({
   data,
 }: {
@@ -2584,7 +2137,7 @@ function CommissionModule({
         <p className="text-base font-semibold text-foreground">
           {teamGoal > 0
             ? `${brl(teamSold)} de ${brl(teamGoal)} (${(teamAtt * 100).toFixed(1)}%)`
-            : "Meta geral não cadastrada"}
+            : "Sem metas individuais no período"}
         </p>
         <p className="text-xs text-muted-foreground">
           {hit

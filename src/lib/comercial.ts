@@ -7,6 +7,7 @@ import {
   GLOBAL_GOAL,
   OCCUPANCY_GOAL,
   previousYearDate,
+  withTeamGoals,
   yearOverYearDiscount,
 } from "@/lib/commercial-goals";
 
@@ -558,7 +559,7 @@ export function filterOperationalData(data: ComercialData): ComercialData {
     opportunities: data.opportunities.filter((row) => isOperationalSeller(row.seller_name)),
     reservations: data.reservations.filter((row) => isOperationalSeller(row.seller_name)),
     tasks: data.tasks.filter((row) => isOperationalSeller(row.user_name)),
-    goals: data.goals.filter(keepGoal),
+    goals: withTeamGoals(data.goals.filter(keepGoal)),
     yearReservations: data.yearReservations.filter((row) => isOperationalSeller(row.seller_name)),
     yearOpportunities: data.yearOpportunities.filter((row) => isOperationalSeller(row.seller_name)),
     prevData: {

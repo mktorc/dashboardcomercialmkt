@@ -411,7 +411,7 @@ export const DATASETS: readonly Dataset[] = [
     view: "mcp_sales_goals",
     domain: "gestao_metas",
     description:
-      "Metas mensais por vendedor (month = YYYY-MM). seller_name '__orc_global_goal__' = meta geral da empresa.",
+      "Metas mensais por vendedor (month = YYYY-MM). Linhas '__orc_global_goal__' são legado: a meta geral é calculada das individuais (use sales_goals_progress).",
     columns: [
       ["id", "uuid"],
       ["seller_name", "text"],

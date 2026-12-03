@@ -56,7 +56,14 @@ export function KpiCard({
   icon: LucideIcon;
   highlight?: boolean | undefined;
   goal?:
-    | { actual: number; target?: number | undefined; label: string; kind?: "target" | "limit" }
+    | {
+        actual: number;
+        target?: number | undefined;
+        label: string;
+        kind?: "target" | "limit";
+        /** Troca o "% da meta" por outro destaque (ex.: diferença em valor). */
+        badge?: { text: string; caption: string } | undefined;
+      }
     | undefined;
   pace?:
     | {
@@ -109,10 +116,12 @@ export function KpiCard({
       {progress ? (
         <div className="shrink-0 text-right">
           <p className={cn("font-bold leading-none", compact ? "text-xl" : "text-2xl", tone.text)}>
-            {progress.percent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%
+            {goal.badge
+              ? goal.badge.text
+              : `${progress.percent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
           </p>
           <p className="mt-0.5 text-[10px] leading-3 text-muted-foreground">
-            {isLimit ? "do limite" : "da meta"}
+            {goal.badge ? goal.badge.caption : isLimit ? "do limite" : "da meta"}
           </p>
         </div>
       ) : null}
