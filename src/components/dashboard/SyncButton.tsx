@@ -9,6 +9,18 @@ import { syncAll } from "@/lib/sync-all.functions";
 
 const KEY = "last-sync-at";
 
+// Nome de cada sync no tooltip do indicador.
+const FONTES: Record<string, string> = {
+  "webhook-hqrentals": "Reservas HQ (tempo real)",
+  "webhook-clickmassa": "ClickMassa (tempo real)",
+  hqrentals: "Reservas HQ (conferência)",
+  "hq-rates": "Tarifas HQ",
+  "meta-ads": "Meta Ads",
+  "google-ads": "Google Ads",
+  clickmassa: "Contatos ClickMassa",
+  "clickmassa-opportunities": "Oportunidades ClickMassa",
+};
+
 function readStored(): string | null {
   try {
     return localStorage.getItem(KEY);
@@ -38,18 +50,31 @@ export function SyncButton({
   const [isSyncing, setIsSyncing] = useState(false);
   const [last, setLast] = useState<string | null>(readStored);
 
-  // Última carga real (manual ou agendada): mais recente entre os syncs registrados em sync_runs.
-  const { data: serverLast } = useQuery({
+  // Última carga real: mais recente entre os syncs agendados/manuais e os webhooks em tempo real
+  // (HQ e ClickMassa gravam em sync_runs a cada evento processado). O detalhe por fonte vai no tooltip.
+  const { data: runs } = useQuery({
     queryKey: ["last-sync-server"],
     queryFn: async () => {
-      const { data } = await supabase.from("sync_runs").select("last_success_at");
-      const times = (data ?? [])
-        .map((r) => Date.parse(r.last_success_at))
-        .filter((t) => !Number.isNaN(t));
-      return times.length ? new Date(Math.max(...times)).toISOString() : null;
+      const { data } = await supabase.from("sync_runs").select("service, last_success_at");
+      const rows = (data ?? [])
+        .map((r) => ({ service: r.service, ts: Date.parse(r.last_success_at) }))
+        .filter((r) => !Number.isNaN(r.ts));
+      const max = rows.length ? Math.max(...rows.map((r) => r.ts)) : null;
+      const porFonte = new Map<string, number>();
+      for (const r of rows) {
+        const nome = FONTES[r.service] ?? r.service;
+        porFonte.set(nome, Math.max(porFonte.get(nome) ?? 0, r.ts));
+      }
+      const detalhe = [...porFonte.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([nome, ts]) => `${nome}: ${format(new Date(ts).toISOString())}`)
+        .join("\n");
+      return { last: max ? new Date(max).toISOString() : null, detalhe };
     },
     staleTime: 60_000,
+    refetchInterval: 60_000,
   });
+  const serverLast = runs?.last ?? null;
 
   useEffect(() => {
     if (!serverLast) return;
@@ -106,7 +131,9 @@ export function SyncButton({
               : "sem dados"}
         </span>
       ) : last ? (
-        <span className="text-xs text-foreground/60">Última atualização: {format(last)}</span>
+        <span className="text-xs text-foreground/60" title={runs?.detalhe}>
+          Última atualização: {format(last)}
+        </span>
       ) : null}
       <Button
         size="sm"

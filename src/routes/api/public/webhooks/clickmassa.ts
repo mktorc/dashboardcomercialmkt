@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { resumirPayload } from "@/lib/webhook-audit";
+import { recordSyncRun } from "@/lib/sync-runs";
 
 // Webhook ClickMassa (Eventos PUSH) -> tabela `crm_leads`.
 // Proteção: header Authorization: Bearer <CLICKMASSA_WEBHOOK_SECRET>.
@@ -221,6 +222,8 @@ async function auditAndProcess(rawBody: string, authHeader: string): Promise<voi
     // Fila de Leads em tempo real (registro da autodistribuição e simulação).
     const { filaEventoClickMassa } = await import("@/lib/sync/fila-tempo-real.server");
     await filaEventoClickMassa(payload);
+    // Indicador "Última atualização": o webhook é a atualização em tempo real.
+    await recordSyncRun("webhook-clickmassa");
 
     if (logId) {
       const { error } = await supabaseAdmin

@@ -4,6 +4,7 @@ import type { Json } from "@/integrations/supabase/types";
 import { syncReservationById, syncVehicleById } from "@/lib/hq-reservation";
 import { notifyReservationsOpened } from "@/lib/push.server";
 import { resumirPayload } from "@/lib/webhook-audit";
+import { recordSyncRun } from "@/lib/sync-runs";
 
 // Webhook de reservas do HQ Rentals (tempo real). Registra cada evento em `webhook_logs`
 // (source = 'hq_rentals') e, se autorizado, rele a reserva completa no HQ e grava em `reservations`,
@@ -73,6 +74,7 @@ async function handle(rawBody: string, ok: boolean): Promise<void> {
     } catch (e) {
       vStatus = `error: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
     }
+    if (vStatus === "processed") await recordSyncRun("webhook-hqrentals");
     if (inserted?.id)
       await supabaseAdmin
         .from("webhook_logs")
@@ -86,6 +88,7 @@ async function handle(rawBody: string, ok: boolean): Promise<void> {
   try {
     await syncReservationById(hqId);
     await notifyReservationsOpened();
+    await recordSyncRun("webhook-hqrentals");
   } catch (e) {
     status = `error: ${e instanceof Error ? e.message : String(e)}`.slice(0, 500);
     console.error("[webhook-hqrentals] processamento:", e);
