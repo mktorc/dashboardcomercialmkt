@@ -713,7 +713,8 @@ def _apify_token():
         from hq import carregar_env
         carregar_env()
         carregar_env(str(Path(__file__).resolve().parents[2] / ".env.local"))
-    t = os.environ.get("APIFY_TOKEN")
+    # O segredo do GitHub veio com espaço/quebra de linha: "Invalid header value" derrubava o DiscoverCars.
+    t = (os.environ.get("APIFY_TOKEN") or "").strip().strip('"').strip()
     if not t:
         raise RuntimeError("APIFY_TOKEN não definido (.env.local ou segredo do GitHub)")
     return t
