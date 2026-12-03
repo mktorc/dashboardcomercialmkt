@@ -1783,7 +1783,8 @@ const COLUMN_HELP: Record<string, string> = {
   Vendedor: "Responsável pela oportunidade ou reserva.",
   Oportunidades: "Oportunidades criadas no período para o vendedor.",
   "Tarefas totais": "Total de tarefas das oportunidades do vendedor.",
-  Atrasadas: "Tarefas com prazo vencido e ainda não concluídas.",
+  Atrasadas:
+    'Tarefas criadas no período, de responsabilidade do vendedor, ainda abertas e com prazo (data e hora) vencido. O gráfico "Oportunidades com tarefas em atraso" conta oportunidades abertas com tarefa atrasada, de qualquer período, por isso os números são diferentes.',
   Concluídas: "Tarefas já concluídas.",
   "Sem tarefa": "Oportunidades ativas do vendedor sem nenhuma tarefa.",
   Reservas: "Reservas criadas no período.",

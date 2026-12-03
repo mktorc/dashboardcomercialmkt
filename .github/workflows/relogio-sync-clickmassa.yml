@@ -1,0 +1,61 @@
+name: Relógio das sincronizações do ClickMassa
+
+# O agendador (cron) do GitHub pula a maioria das execuções: o "de hora em hora" das oportunidades
+# e o "a cada 3 h" dos contatos rodavam ~1 a 3 vezes por dia, e o painel mostrava tarefas já
+# concluídas/remarcadas como atrasadas (03/12: 249 no gráfico x 179 no ClickMassa).
+# Este relógio não depende do cron: fica ligado ~5 h disparando as rotinas (workflow_dispatch) e,
+# no fim, dispara a si mesmo. O cron abaixo só religa a corrente se ela parar (falha, cancelamento).
+# Repositório público: minutos do Actions não são cobrados. workflow_dispatch feito com o
+# GITHUB_TOKEN cria execução (é a exceção da regra que impede um workflow de disparar outro).
+
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+
+# Uma corrente só: um disparo novo espera o atual terminar (e substitui outro que já esteja na fila).
+concurrency:
+  group: relogio-sync-clickmassa
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  relogio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Disparar oportunidades (toda hora) e contatos (a cada 3 h) por ~5 h
+        run: |
+          set -u
+          disparar() {
+            # Não empilha: se a rotina ainda está rodando ou na fila, espera a próxima volta.
+            ativas=$(gh run list --workflow "$1" --json status \
+              -q '[.[] | select(.status != "completed")] | length' -L 5 || echo 0)
+            if [ "${ativas:-0}" != "0" ]; then
+              echo "$(date -u +%H:%M) $1 já em andamento: pulado"
+            else
+              gh workflow run "$1" --ref main && echo "$(date -u +%H:%M) $1 disparado" \
+                || echo "::warning::falha ao disparar $1"
+            fi
+          }
+          for volta in 0 1 2 3 4; do
+            disparar sync-oportunidades-clickmassa.yml
+            # Contatos + lista completa de tarefas (150 MB): na 1ª e na 4ª volta (a cada 3 h).
+            if [ "$volta" = "0" ] || [ "$volta" = "3" ]; then
+              sleep 240 # deixa as oportunidades terminarem antes (as duas gravam crm_tasks)
+              disparar sync-contatos-clickmassa.yml
+              sleep 3360
+            else
+              sleep 3600
+            fi
+          done
+
+      - name: Religar a corrente
+        if: ${{ !cancelled() }}
+        run: gh workflow run relogio-sync-clickmassa.yml --ref main

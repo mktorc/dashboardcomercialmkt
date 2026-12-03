@@ -21,7 +21,8 @@ async function main(): Promise<number> {
     // Faixa opcional (disparo manual): oportunidades <from> <to>
     const from = Number(process.argv[3]) || 0;
     const to = Number(process.argv[4]) || 0;
-    const r = await syncClickMassaOpportunities({ from, to, budgetMs: 8 * MIN });
+    // withTasks: tarefas das abertas também (mantém o gráfico de atrasadas em dia).
+    const r = await syncClickMassaOpportunities({ from, to, budgetMs: 8 * MIN, withTasks: true });
     console.log(JSON.stringify({ status: r.status, ...r.body }));
     return r.status === 200 ? 0 : 1;
   }

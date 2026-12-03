@@ -113,6 +113,8 @@ export type CTask = {
   user_name: string | null;
   completed: boolean;
   due_date: string | null;
+  /** Vencimento com hora (null em tarefas antigas: vale due_date). */
+  due_at?: string | null;
   created_at: string;
 };
 export type Goal = {
@@ -353,7 +355,7 @@ export async function fetchComercial(from: string, to: string) {
     fetchAll((a, b) =>
       supabase
         .from("crm_tasks")
-        .select("task_id, lead_id, user_name, completed, due_date, created_at")
+        .select("task_id, lead_id, user_name, completed, due_date, due_at, created_at")
         .gte("created_at", startIso(from))
         .lte("created_at", endIso(to))
         .order("task_id")
@@ -431,7 +433,7 @@ export async function fetchComercial(from: string, to: string) {
       fetchAll((a, b) =>
         supabase
           .from("crm_tasks")
-          .select("task_id, lead_id, user_name, completed, due_date, created_at")
+          .select("task_id, lead_id, user_name, completed, due_date, due_at, created_at")
           .in("lead_id", periodLeadIds.slice(i * 300, (i + 1) * 300))
           .order("task_id")
           .range(a, b),
@@ -796,7 +798,9 @@ export function computeComercial(
   seller: string,
   useHqRackRate = false,
 ) {
-  const today = new Date().toISOString().slice(0, 10);
+  // Vencimento de tarefa: "hoje" no fuso local (o UTC já vira o dia seguinte às 21h de Brasília).
+  const nowIso = new Date().toISOString();
+  const todayLocal = ymdLocal(new Date());
   const inPeriod = (iso: string) => iso >= startIso(from) && iso <= endIso(to);
   const names = new Map<string, string>();
   const nameOf = (n: string | null) => {
@@ -861,7 +865,8 @@ export function computeComercial(
       if (t.completed) r.done++;
       else {
         r.pending++;
-        if (t.due_date && t.due_date < today) r.overdue++;
+        // Mesma regra do gráfico "tarefas em atraso" e do ClickMassa: data + hora de Brasília.
+        if (t.due_at ? t.due_at < nowIso : !!t.due_date && t.due_date < todayLocal) r.overdue++;
       }
     });
 

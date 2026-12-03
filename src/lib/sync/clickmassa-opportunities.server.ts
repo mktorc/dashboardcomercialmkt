@@ -2,7 +2,11 @@ import { recordSyncRun } from "@/lib/sync-runs";
 import { fetchAll } from "@/lib/fetch-all";
 import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import type { SyncResult } from "@/lib/sync/clickmassa-contacts.server";
+import {
+  removeMissingTasks,
+  toTaskRow,
+  type SyncResult,
+} from "@/lib/sync/clickmassa-contacts.server";
 
 // Sincroniza oportunidades do ClickMassa buscando GET /opportunity/:id
 // (a API não tem listagem). Varre uma faixa de IDs e faz upsert em crm_opportunities.
@@ -54,18 +58,21 @@ export async function syncClickMassaOpportunities(opts: {
   from?: number;
   to?: number;
   budgetMs?: number;
+  /** Também lê as tarefas de cada oportunidade aberta (GET /tasks?opportunityId=) e atualiza
+   * crm_tasks. Sem isso, as tarefas só se atualizavam pela sincronização de contatos (lista
+   * completa de 150 MB, que o agendador do GitHub roda ~1x/dia): concluídas e remarcadas depois
+   * dela seguiam "atrasadas" no gráfico. Só no GitHub Actions (dobra as requisições). */
+  withTasks?: boolean;
 }): Promise<SyncResult> {
-const base = clickMassaBase();
+  const base = clickMassaBase();
   let token: string;
   try {
     token = await getClickMassaToken();
   } catch (e) {
-    return res({ ok: false, error: e instanceof Error ? e.message : String(e) },
-      { status: 502 },
-    );
+    return res({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 502 });
   }
-  
-          let from = opts.from || 0;
+
+  let from = opts.from || 0;
   let to = opts.to || 0;
   if (!from || !to) {
     const { data } = await supabaseAdmin
@@ -77,8 +84,7 @@ const base = clickMassaBase();
     from = from || Math.max(1, max - 1500);
     to = to || max + 400;
   }
-  if (to - from > 5000)
-    return res({ error: "Faixa máxima: 5000 IDs" }, { status: 400 });
+  if (to - from > 5000) return res({ error: "Faixa máxima: 5000 IDs" }, { status: 400 });
 
   const rows: ReturnType<typeof toRow>[] = [];
   // Origem do Lead: o contato da oportunidade traz leadOriginId; o nome vem de /lead-origin
@@ -94,6 +100,22 @@ const base = clickMassaBase();
     /* segue sem origem */
   }
   const originByLead = new Map<string, string>();
+  const userNames = new Map<string, string>();
+  if (opts.withTasks) {
+    try {
+      const u = await fetch(`${base}/users`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+      });
+      if (u.ok)
+        for (const x of ((await u.json()) as Obj)["users"] as Obj[])
+          userNames.set(String(x["id"]), String(x["name"] ?? ""));
+    } catch {
+      /* segue sem nome do responsável */
+    }
+  }
+  const taskRows: ReturnType<typeof toTaskRow>[] = [];
+  const tasksReadFor: string[] = []; // oportunidades cujas tarefas foram lidas por inteiro
+  let taskErrors = 0;
   let errors = 0;
   const errorReasons: Record<string, number> = {}; // motivo → contagem, para diagnóstico
   const noteError = (k: string) => (errorReasons[k] = (errorReasons[k] ?? 0) + 1);
@@ -126,6 +148,30 @@ const base = clickMassaBase();
   const deadline = Date.now() + (opts.budgetMs ?? 120_000);
   let skipped = 0;
   let authFailed = false;
+  const readTasks = async (oppId: string) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await fetch(`${base}/tasks?opportunityId=${oppId}`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (r.ok) {
+          const list = (await r.json()) as unknown;
+          if (!Array.isArray(list)) break;
+          // Confere o filtro: se a API ignorar o parâmetro, devolveria tarefas de outras.
+          if (list.some((t) => String((t as Obj)["opportunityId"]) !== oppId)) break;
+          taskRows.push(...list.map((t) => toTaskRow(t as Obj, userNames)));
+          tasksReadFor.push(oppId);
+          return;
+        }
+        if (r.status === 401 || r.status === 403) break;
+      } catch {
+        /* retenta */
+      }
+      await new Promise((res) => setTimeout(res, 500 * 2 ** attempt));
+    }
+    taskErrors++;
+  };
   const worker = async () => {
     while (ids.length) {
       if (Date.now() > deadline) {
@@ -165,6 +211,7 @@ const base = clickMassaBase();
           const p = (await r.json()) as Obj;
           if (p["id"] != null) {
             rows.push(toRow(p));
+            if (opts.withTasks && s(p["status"]) === "open") await readTasks(String(p["id"]));
             const oid = Number(obj(p["contact"])["leadOriginId"]);
             const name = originNames.get(oid);
             if (p["contactId"] && name) originByLead.set(`cm-${p["contactId"]}`, name);
@@ -183,7 +230,8 @@ const base = clickMassaBase();
   // Nada lido com sucesso: não é sucesso e NUNCA apaga (404 em tudo = URL/token errado, não
   // "excluídas"). O workflow fica vermelho e o último sucesso não avança.
   if (authFailed || (rows.length === 0 && (errors > 0 || notFound.length > 0)))
-    return res({
+    return res(
+      {
         ok: false,
         ...(authFailed
           ? {
@@ -210,9 +258,7 @@ const base = clickMassaBase();
   }
   // Grava a Origem do Lead nos leads do ClickMassa
   const byOrigin = new Map<string, string[]>();
-  originByLead.forEach((name, lead) =>
-    byOrigin.set(name, [...(byOrigin.get(name) ?? []), lead]),
-  );
+  originByLead.forEach((name, lead) => byOrigin.set(name, [...(byOrigin.get(name) ?? []), lead]));
   let originsUpdated = 0;
   for (const [name, leads] of byOrigin) {
     for (let i = 0; i < leads.length; i += 300) {
@@ -230,6 +276,23 @@ const base = clickMassaBase();
       .delete()
       .in("opportunity_id", notFound.slice(i, i + 500));
   }
+  // Tarefas das oportunidades abertas: grava e apaga as que sumiram (excluídas) só nas
+  // oportunidades lidas por inteiro. Sem nome de usuário (falha em /users), não sobrescreve.
+  let tasksSynced = 0;
+  let tasksRemoved = 0;
+  if (opts.withTasks && taskRows.length > 0) {
+    const upsertRows = userNames.size
+      ? taskRows
+      : taskRows.map(({ user_name: _omit, ...rest }) => rest);
+    for (let i = 0; i < upsertRows.length; i += 1000) {
+      const { error } = await supabaseAdmin
+        .from("crm_tasks")
+        .upsert(upsertRows.slice(i, i + 1000) as never, { onConflict: "task_id" });
+      if (error) return res({ error: `crm_tasks: ${error.message}` }, { status: 500 });
+    }
+    tasksSynced = taskRows.length;
+    tasksRemoved = await removeMissingTasks(new Set(taskRows.map((t) => t.task_id)), tasksReadFor);
+  }
   await recordSyncRun("clickmassa-opportunities");
   return res({
     ok: true,
@@ -238,6 +301,9 @@ const base = clickMassaBase();
     found: rows.length,
     originsUpdated,
     removed: notFound.length,
+    ...(opts.withTasks
+      ? { tasksSynced, tasksRemoved, tasksReadFor: tasksReadFor.length, taskErrors }
+      : {}),
     errors,
     skipped,
     errorReasons,

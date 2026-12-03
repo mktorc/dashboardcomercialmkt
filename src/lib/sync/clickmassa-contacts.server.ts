@@ -40,24 +40,72 @@ function dueAt(raw: string | null, day: string | null, time: string | null, full
   return isNaN(Date.parse(iso)) ? null : new Date(iso).toISOString();
 }
 
+/** Linha de crm_tasks a partir de uma tarefa da API (GET /tasks). names: id do usuário → nome. */
+export function toTaskRow(t: Obj, names: Map<string, string>) {
+  const raw = s(t["dueDate"]) ?? s(t["date"]);
+  const d = raw ? raw.slice(0, 10).replace(/^(\d{5,})/, (m) => m.slice(-4)) : null;
+  return {
+    task_id: String(t["id"]),
+    user_name: names.get(String(t["responsibleUserId"])) ?? null,
+    lead_id: t["contactId"] ? `cm-${t["contactId"]}` : null,
+    opportunity_id: t["opportunityId"] != null ? String(t["opportunityId"]) : null,
+    // Cancelada não conta como pendente nem atrasada no ClickMassa.
+    completed: Boolean(t["completed"]) || Boolean(t["canceledAt"]),
+    completed_at: s(t["completedAt"]) ?? s(t["completed_at"]),
+    due_date: d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null,
+    // Vencimento com hora: o ClickMassa já conta como atrasada a tarefa de hoje cujo horário passou.
+    // Sem dueDate, o vencimento é date + time no horário de Brasília (é assim que o
+    // ClickMassa decide "vencida": conferido contra o countDelayed das oportunidades).
+    due_at: dueAt(raw, d, s(t["time"]), Boolean(t["fullDay"])),
+    created_at: s(t["createdAt"]) ?? new Date().toISOString(),
+  };
+}
+
+/** Tarefas excluídas no ClickMassa somem da API mas ficavam pendentes no banco para sempre (e
+ * contavam como atrasadas). Apaga do banco as que não vieram em `keepIds`, como já é feito com
+ * oportunidades excluídas (marcar como concluída inflaria a coluna "Concluídas").
+ * scopeOpportunities: só as dessas oportunidades (leitura por oportunidade); sem ele, todas. */
+export async function removeMissingTasks(keepIds: Set<string>, scopeOpportunities?: string[]) {
+  const inDb: string[] = [];
+  const scopes = scopeOpportunities
+    ? Array.from({ length: Math.ceil(scopeOpportunities.length / 200) }, (_, i) =>
+        scopeOpportunities.slice(i * 200, i * 200 + 200),
+      )
+    : [null];
+  for (const scope of scopes) {
+    for (let from = 0; ; from += 1000) {
+      let q = supabaseAdmin.from("crm_tasks").select("task_id");
+      if (scope) q = q.in("opportunity_id", scope);
+      const { data, error } = await q.order("task_id").range(from, from + 999);
+      if (error) throw error;
+      inDb.push(...(data ?? []).map((r) => r.task_id as string));
+      if ((data ?? []).length < 1000) break;
+    }
+  }
+  const gone = inDb.filter((id) => !keepIds.has(id));
+  for (let i = 0; i < gone.length; i += 300) {
+    const { error } = await supabaseAdmin
+      .from("crm_tasks")
+      .delete()
+      .in("task_id", gone.slice(i, i + 300));
+    if (error) throw error;
+  }
+  return gone.length;
+}
+
 export async function syncClickMassaContacts(opts: {
   startPage?: number;
   maxPages?: number;
 }): Promise<SyncResult> {
-const base = clickMassaBase();
+  const base = clickMassaBase();
   let token: string;
   try {
     token = await getClickMassaToken();
   } catch (e) {
-    return res({ error: e instanceof Error ? e.message : String(e) },
-      { status: 502 },
-    );
+    return res({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
   }
-          const startPage = Math.max(1, opts.startPage || 1);
-  const maxPages = Math.min(
-    1000,
-    Math.max(1, opts.maxPages || 1000),
-  );
+  const startPage = Math.max(1, opts.startPage || 1);
+  const maxPages = Math.min(1000, Math.max(1, opts.maxPages || 1000));
 
   const get = async (path: string) => {
     const r = await fetch(`${base}${path}`, {
@@ -144,7 +192,7 @@ const base = clickMassaBase();
         };
       });
 
-              // A lista de contatos não traz a Origem do Lead: nunca apaga a origem já gravada
+    // A lista de contatos não traz a Origem do Lead: nunca apaga a origem já gravada
     // (ela vem da sincronização de oportunidades e do webhook).
     const withOrigin = rows.filter((r) => r.lead_origin);
     const withoutOrigin = rows
@@ -161,6 +209,7 @@ const base = clickMassaBase();
 
     // Tarefas + usuários (aba Comercial)
     let tasksSynced = 0;
+    let tasksRemoved = 0;
     try {
       const usersRes = await get("/users");
       const names = new Map<string, string>();
@@ -168,25 +217,7 @@ const base = clickMassaBase();
         names.set(String(u["id"]), String(u["name"] ?? "")),
       );
       const tasks = (await get("/tasks")) as unknown as Obj[];
-      const taskRows = tasks.map((t) => {
-        const raw = s(t["dueDate"]) ?? s(t["date"]);
-        const d = raw ? raw.slice(0, 10).replace(/^(\d{5,})/, (m) => m.slice(-4)) : null;
-        return {
-          task_id: String(t["id"]),
-          user_name: names.get(String(t["responsibleUserId"])) ?? null,
-          lead_id: t["contactId"] ? `cm-${t["contactId"]}` : null,
-          opportunity_id: t["opportunityId"] != null ? String(t["opportunityId"]) : null,
-          // Cancelada não conta como pendente nem atrasada no ClickMassa.
-          completed: Boolean(t["completed"]) || Boolean(t["canceledAt"]),
-          completed_at: s(t["completedAt"]) ?? s(t["completed_at"]),
-          due_date: d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null,
-          // Vencimento com hora: o ClickMassa já conta como atrasada a tarefa de hoje cujo horário passou.
-          // Sem dueDate, o vencimento é date + time no horário de Brasília (é assim que o
-          // ClickMassa decide "vencida": conferido contra o countDelayed das oportunidades).
-          due_at: dueAt(raw, d, s(t["time"]), Boolean(t["fullDay"])),
-          created_at: s(t["createdAt"]) ?? new Date().toISOString(),
-        };
-      });
+      const taskRows = tasks.map((t) => toTaskRow(t, names));
       for (let i = 0; i < taskRows.length; i += 1000) {
         const { error } = await supabaseAdmin
           .from("crm_tasks")
@@ -194,6 +225,12 @@ const base = clickMassaBase();
         if (error) throw error;
       }
       tasksSynced = taskRows.length;
+      // Excluídas no ClickMassa: só com a lista completa (nunca com resposta vazia ou parcial).
+      const { count } = await supabaseAdmin
+        .from("crm_tasks")
+        .select("task_id", { count: "exact", head: true });
+      if (taskRows.length > 0 && taskRows.length >= 0.95 * (count ?? 0))
+        tasksRemoved = await removeMissingTasks(new Set(taskRows.map((t) => t.task_id)));
     } catch (e) {
       console.error("tasks sync", e);
     }
@@ -202,6 +239,7 @@ const base = clickMassaBase();
     return res({
       ok: true,
       tasksSynced,
+      tasksRemoved,
       pipelines: pipelines.map((p) => p["name"]),
       tickets: tickets.length,
       ticketsOk,
