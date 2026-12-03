@@ -57,6 +57,25 @@ export function goalProgress(actual: number, target: number | undefined) {
   return { percent, bar: Math.min(100, percent) };
 }
 
+/** Faixa de tolerância, em pontos percentuais, para metas que já são percentuais. */
+export const PP_BAND = 5;
+
+/** Metas em %: diferença em pontos percentuais (valores de 0 a 1), com uma casa. */
+export function goalDeltaPp(actual: number, target: number | undefined) {
+  if (!target || target <= 0 || !Number.isFinite(target) || !Number.isFinite(actual)) return null;
+  return Math.round((actual - target) * 1000) / 10 || 0;
+}
+
+export function formatPp(pp: number) {
+  const value = pp.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${pp > 0 ? "+" : ""}${value} p.p.`;
+}
+
+/** Na meta ou acima; até PP_BAND abaixo; ou mais que isso abaixo. */
+export function ppStatus(pp: number) {
+  return pp >= 0 ? "ok" : pp >= -PP_BAND ? "near" : "far";
+}
+
 export function monthProgress(to: string) {
   const [year, month, day] = to.split("-").map(Number);
   if (year === undefined || month === undefined || day === undefined || month < 1 || month > 12)

@@ -59,6 +59,8 @@ import { fetchOccupancy } from "@/lib/occupancy";
 import {
   commissionFor,
   OCCUPANCY_GOAL,
+  formatPp,
+  goalDeltaPp,
   expectedRevenueByDate,
   isGeneralGoal,
   monthProgress,
@@ -258,7 +260,6 @@ export function ComercialPage({
   const monthProgressPercent = monthProgress(to) * 100;
   const paceDelta = (k?.faturamento ?? 0) - revenuePace;
   const ticketGoalDelta = (k?.ticket ?? 0) - cardGoals.ticket;
-  const discountLimitDeltaPp = (cardGoals.discount - (k?.descontoPct ?? 0)) * 100;
   const selectedPeriodDays = Math.max(
     1,
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1,
@@ -509,16 +510,12 @@ export function ComercialPage({
           : undefined
       }
       goal={{
-        actual: k?.descontoPct ?? 0,
+        actual: k?.descontoPct,
         target: cardGoals.discount,
         label: pct(cardGoals.discount),
         kind: "limit",
+        unit: "pp",
       }}
-      footer={
-        k && cardGoals.discount > 0
-          ? `${discountLimitDeltaPp >= 0 ? "+" : ""}${discountLimitDeltaPp.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} p.p. do limite`
-          : undefined
-      }
       compact
       aligned
       className={compactOperationalCardClass}
@@ -540,9 +537,10 @@ export function ComercialPage({
       hint={k ? comparisonPp(k.conversaoDiffPp) : undefined}
       highlight
       goal={{
-        actual: k?.conversao ?? 0,
+        actual: k?.conversao,
         target: cardGoals.conversion,
         label: pct(cardGoals.conversion),
+        unit: "pp",
       }}
       compact
       tight
@@ -598,9 +596,10 @@ export function ComercialPage({
                     : `Ocupação de ${occupancyMonth.split("-").reverse().join("/")}: ${pct(occupancyRate)}${occupancyTarget ? ` (meta ${pct(occupancyTarget)})` : ""}`
                 }
                 goal={{
-                  actual: occupancyRate ?? 0,
+                  actual: occupancyRate,
                   target: occupancyTarget,
                   label: pct(occupancyTarget ?? 0),
+                  unit: "pp",
                 }}
                 className={occupancyCardClass}
               />
@@ -1895,6 +1894,11 @@ function GoalChart({
   deltaMode?: "higher" | "lower";
 }) {
   const showLabel = showAttainment || !!deltaMode;
+  // Metas que já são percentuais: diferença em pontos percentuais.
+  const fmtDelta = (actual: number, target: number) =>
+    a === "descontoPct"
+      ? formatPp(goalDeltaPp(actual, target) ?? 0)
+      : `${actual - target > 0 ? "+" : ""}${fmt(actual - target)}`;
   const calcLines = b
     ? data
         .filter((row) => Number(row[a]) || Number(row[b]))
@@ -1906,7 +1910,7 @@ function GoalChart({
               ? ` ÷ ${bLabel.toLowerCase()} ${fmt(target)} = ${pct(actual / target)}`
               : ` (sem ${bLabel.toLowerCase()})`
             : target > 0
-              ? ` vs. ${bLabel.toLowerCase()} ${fmt(target)} → ${actual - target > 0 ? "+" : ""}${fmt(actual - target)}`
+              ? ` vs. ${bLabel.toLowerCase()} ${fmt(target)} → ${fmtDelta(actual, target)}`
               : ` (sem ${bLabel.toLowerCase()})`;
           return `${row.name}: ${fmt(actual)}${detail}`;
         })
@@ -1971,7 +1975,7 @@ function GoalChart({
                       let color: string | undefined;
                       if (deltaMode) {
                         const delta = Number(row[a]) - goal;
-                        text = `${delta > 0 ? "+" : ""}${fmt(delta)}`;
+                        text = fmtDelta(Number(row[a]), goal);
                         if (deltaMode === "higher")
                           color = value >= 100 ? "#44E500" : value < 50 ? "#ef4444" : "#facc15";
                         else color = delta <= 0 ? "#44E500" : "#ef4444";

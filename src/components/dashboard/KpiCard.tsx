@@ -2,7 +2,7 @@ import { Calculator, CircleHelp, type LucideIcon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { goalProgress } from "@/lib/commercial-goals";
+import { formatPp, goalDeltaPp, goalProgress, ppStatus } from "@/lib/commercial-goals";
 import { cn } from "@/lib/utils";
 
 export function InfoPopover({
@@ -57,12 +57,15 @@ export function KpiCard({
   highlight?: boolean | undefined;
   goal?:
     | {
-        actual: number;
+        /** Sem valor = dado ainda não carregado. */
+        actual: number | undefined;
         target?: number | undefined;
         label: string;
         kind?: "target" | "limit";
         /** Troca o "% da meta" por outro destaque (ex.: diferença em valor). */
         badge?: { text: string; caption: string } | undefined;
+        /** Meta que já é um percentual (0 a 1): mostra a diferença em p.p. */
+        unit?: "pp" | undefined;
       }
     | undefined;
   pace?:
@@ -87,15 +90,27 @@ export function KpiCard({
   breakdown?: { columns: string[]; rows: { label: string; values: string[] }[] } | undefined;
   className?: string | undefined;
 }) {
-  const progress = goal ? goalProgress(goal.actual, goal.target) : null;
+  const progress = goal ? goalProgress(goal.actual ?? 0, goal.target) : null;
   const isLimit = goal?.kind === "limit";
-  const overLimit = isLimit && progress !== null && progress.percent > 100;
-  // Cor pelo atingimento: verde na meta, âmbar perto, laranja longe; no limite, vermelho ao estourar.
+  const isPp = goal?.unit === "pp";
+  const pp = isPp && goal.actual !== undefined ? goalDeltaPp(goal.actual, goal.target) : null;
+  const overLimit =
+    isLimit && (isPp ? pp !== null && pp > 0 : progress !== null && progress.percent > 100);
+  const status = isPp
+    ? pp === null
+      ? "ok"
+      : ppStatus(pp)
+    : progress === null || progress.percent >= 100
+      ? "ok"
+      : progress.percent >= 75
+        ? "near"
+        : "far";
+  // Cor: verde na meta, âmbar perto, laranja longe; no limite, vermelho ao estourar.
   const tone = overLimit
     ? { text: "text-destructive", bar: "[&>div]:bg-destructive" }
-    : progress === null || isLimit || progress.percent >= 100
+    : isLimit || status === "ok"
       ? { text: "text-accent", bar: "[&>div]:bg-accent" }
-      : progress.percent >= 75
+      : status === "near"
         ? { text: "text-amber-400", bar: "[&>div]:bg-amber-400" }
         : { text: "text-orange-500", bar: "[&>div]:bg-orange-500" };
   const goalLabelDetails = goal ? (
@@ -113,15 +128,27 @@ export function KpiCard({
           {progress ? goal.label : "Não definida"}
         </p>
       </div>
-      {progress ? (
+      {progress && (!isPp || pp !== null) ? (
         <div className="shrink-0 text-right">
           <p className={cn("font-bold leading-none", compact ? "text-xl" : "text-2xl", tone.text)}>
-            {goal.badge
-              ? goal.badge.text
-              : `${progress.percent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
+            {pp !== null
+              ? formatPp(pp)
+              : goal.badge
+                ? goal.badge.text
+                : `${progress.percent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
           </p>
           <p className="mt-0.5 text-[10px] leading-3 text-muted-foreground">
-            {goal.badge ? goal.badge.caption : isLimit ? "do limite" : "da meta"}
+            {pp !== null
+              ? pp === 0
+                ? isLimit
+                  ? "no limite"
+                  : "na meta"
+                : `${pp > 0 ? "acima" : "abaixo"} ${isLimit ? "do limite" : "da meta"}`
+              : goal.badge
+                ? goal.badge.caption
+                : isLimit
+                  ? "do limite"
+                  : "da meta"}
           </p>
         </div>
       ) : null}

@@ -7,6 +7,9 @@ import {
   previousYearDate,
   yearOverYearDiscount,
   goalProgress,
+  goalDeltaPp,
+  formatPp,
+  ppStatus,
   nextGoalMonth,
   revenueAndTicketGoals,
   withTeamGoals,
@@ -123,5 +126,21 @@ describe("comparação com metas", () => {
   it("usa o mesmo período do ano anterior inclusive em ano bissexto", () => {
     expect(previousYearDate("2026-10-08")).toBe("2025-10-08");
     expect(previousYearDate("2024-02-29")).toBe("2023-02-28");
+  });
+});
+
+describe("metas em percentual", () => {
+  it("compara em pontos percentuais, não em % da meta", () => {
+    expect(goalDeltaPp(0.49, 0.5)).toBe(-1);
+    expect(goalDeltaPp(0.35, 0.3)).toBe(5);
+    expect(goalDeltaPp(0.3, 0.3)).toBe(0);
+    expect(goalDeltaPp(0.3, undefined)).toBeNull();
+    expect(formatPp(5)).toBe("+5,0 p.p.");
+    expect(formatPp(-1.2)).toBe("-1,2 p.p.");
+  });
+  it("tolera até 5 p.p. abaixo da meta", () => {
+    expect(ppStatus(0)).toBe("ok");
+    expect(ppStatus(goalDeltaPp(0.2, 0.25)!)).toBe("near");
+    expect(ppStatus(-5.1)).toBe("far");
   });
 });
