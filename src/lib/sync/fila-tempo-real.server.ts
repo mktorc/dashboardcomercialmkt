@@ -123,11 +123,9 @@ async function eventoNovoAtendimento(t: Ticket): Promise<void> {
     createdAt?: string;
     wallets?: unknown[];
   }>(`/contacts/${t.contactId}`);
-  // Cliente com carteira volta direto ao dono; não é lead novo. Exceção: contato que nasceu com este
-  // atendimento (lead novo) e foi posto numa carteira à mão sem ninguém assumir a conversa: passa pela
-  // fila como os outros (pedido do usuário em 04/12, caso Luciara Melo).
-  const contatoNovo = Date.parse(c.createdAt ?? "") >= Date.parse(t.createdAt) - 10 * 60_000;
-  if ((c.wallets ?? []).length && !contatoNovo) return;
+  // Contato com carteira fica com o dono da carteira, mesmo se acabou de ser criado e posto à mão
+  // (indicação, "segue com o Matheus"): a fila não mexe (decisão do usuário em 04/12).
+  if ((c.wallets ?? []).length) return;
   const out: ResultadoSimulacao = {
     janelaHoras: 0,
     pendentesSemDono: 1,
