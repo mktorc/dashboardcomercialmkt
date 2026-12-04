@@ -135,6 +135,44 @@ describe("computeAttribution", () => {
     });
     expect(rows.map((row) => row.utm)).toEqual(["Sem origem / sem rastreamento"]);
   });
+
+  it("com as reservas do card, Meta/Google contam só elas e as demais vão para o parceiro", () => {
+    const base = {
+      created_at: "2026-11-01T14:00:00Z",
+      pick_up_at: null,
+      car_category: "SUV",
+      rental_days: 2,
+      status: "confirmed",
+      utm_campaign: null,
+    };
+    const doCard = {
+      ...base,
+      reservation_id: "1",
+      total_amount: 100,
+      commission_partner: "Meta Ads",
+    };
+    const soLead = {
+      ...base,
+      reservation_id: "2",
+      total_amount: 200,
+      lead_origin: "Meta Ads",
+      commission_partner: "Turistorlando",
+    };
+    const rows = computeAttribution(
+      {
+        meta: [],
+        google: [],
+        reservations: [doCard, soLead],
+        opportunities: [],
+        updatedOpportunities: [],
+      },
+      { meta: [{ ...doCard }], google: [] },
+    );
+    const meta = rows.find((r) => r.utm.startsWith("Meta Ads"));
+    expect(meta?.reservas).toBe(1);
+    expect(meta?.faturamento).toBe(100);
+    expect(rows.find((r) => r.utm === "Turistorlando / por origem")?.reservas).toBe(1);
+  });
 });
 
 describe("filterAnalyticsByOrigin", () => {

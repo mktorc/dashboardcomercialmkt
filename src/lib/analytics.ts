@@ -607,7 +607,18 @@ export const originDisplay = (key: string) =>
 export const reservationOrigin = (r: ReservationRow) =>
   r.lead_origin?.trim() || r.commission_partner || null;
 
-export function computeAttribution(d: AnalyticsData) {
+/**
+ * Reservas de Meta e Google pela regra do card de CAC (channelReservations). Com elas, a tabela de
+ * atribuição dá a Meta/Google exatamente essas reservas; as demais nunca caem em canal pago.
+ */
+export type PaidChannelReservations = {
+  meta: ReservationRow[];
+  google: ReservationRow[];
+  /** Reservas pagas fora do filtro atual: só saem das outras linhas. */
+  exclude?: ReservationRow[];
+};
+
+export function computeAttribution(d: AnalyticsData, paid?: PaidChannelReservations) {
   const normalizeSource = normalizeOrigin;
   const sourceLabel = originDisplay;
   const campaignSources = new Map<string, Set<string>>();
@@ -669,23 +680,69 @@ export function computeAttribution(d: AnalyticsData) {
       : touch(source, "sem_utm", paid ? "todas as campanhas (por origem)" : "por origem");
     row.leads += 1;
   });
+  const isPaid = (v: string | null | undefined) =>
+    ["meta", "google"].includes(normalizeSource(v ?? null));
+  const addReservation = (r: ReservationRow, row: ReturnType<typeof touch>) => {
+    row.reservas += 1;
+    row.faturamento += r.total_amount;
+  };
+  // Mesma reserva pode vir como objeto diferente: compara pelo ID do HQ quando houver.
+  const resKey = (r: ReservationRow) => r.reservation_id ?? r;
+  const paidKeys = new Set<unknown>(
+    paid ? [...paid.meta, ...paid.google, ...(paid.exclude ?? [])].map(resKey) : [],
+  );
+  if (paid) {
+    (["meta", "google"] as const).forEach((channel) => {
+      const seen = new Set<unknown>();
+      paid[channel].forEach((r) => {
+        if (seen.has(resKey(r))) return;
+        seen.add(resKey(r));
+        const tagged = r.utm_campaign?.trim();
+        const sources = tagged ? campaignSources.get(tagged.toLowerCase()) : undefined;
+        // Campanha só quando a UTM é do próprio canal; senão, a linha do canal.
+        const row =
+          tagged && sources?.size === 1 && sources.has(channel)
+            ? touch(channel, tagged)
+            : touch(channel, "sem_utm", "todas as campanhas (por origem)");
+        addReservation(r, row);
+      });
+    });
+  }
   d.reservations
-    .filter((r) => r.status === "confirmed")
+    .filter((r) => r.status === "confirmed" && !paidKeys.has(resKey(r)))
     .forEach((r) => {
       const tagged = r.utm_campaign?.trim();
       // Sem UTM não há como saber a origem: nunca herdar a origem de outra linha.
       const campaign = tagged || "sem_utm";
       const sources = tagged ? campaignSources.get(tagged.toLowerCase()) : undefined;
-      const partner = reservationOrigin(r);
-      const source = sources?.size === 1 ? [...sources][0]! : (partner ?? "sem_origem");
-      const paid = ["meta", "google"].includes(normalizeSource(partner));
+      let partner = reservationOrigin(r);
+      let source = sources?.size === 1 ? [...sources][0]! : (partner ?? "sem_origem");
+      // Pela regra do card, quem não está nas reservas de Meta/Google não é de canal pago:
+      // vai para o parceiro do HQ (ou a origem do lead) que não seja pago.
+      if (paid && isPaid(source)) {
+        partner =
+          [r.commission_partner, r.lead_origin]
+            .map((v) => v?.trim())
+            .find((v) => v && !isPaid(v)) ?? null;
+        source = partner ?? "sem_origem";
+        addReservation(
+          r,
+          partner
+            ? touch(partner, "sem_utm", "por origem")
+            : touch("sem_origem", "sem_utm", "sem rastreamento"),
+        );
+        return;
+      }
       const row = tagged
         ? touch(source, campaign)
         : partner
-          ? touch(partner, "sem_utm", paid ? "todas as campanhas (por origem)" : "por origem")
+          ? touch(
+              partner,
+              "sem_utm",
+              isPaid(partner) ? "todas as campanhas (por origem)" : "por origem",
+            )
           : touch("sem_origem", "sem_utm", "sem rastreamento");
-      row.reservas += 1;
-      row.faturamento += r.total_amount;
+      addReservation(r, row);
     });
   return [...map.values()]
     .map((r) => ({

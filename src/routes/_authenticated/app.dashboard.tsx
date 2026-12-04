@@ -364,7 +364,19 @@ function Dashboard() {
     [data12, channelMode, last12Key, teamCosts],
   );
   const series = originData ? computeTimeseries(originData, from) : [];
-  const attribution = originData ? computeAttribution(originData) : [];
+  // Meta e Google na tabela com as mesmas reservas do card de CAC (regra mês a mês).
+  const attribution = useMemo(() => {
+    if (!originData) return [];
+    if (!channelData) return computeAttribution(originData);
+    const key = selectedOrigin ? normalizeOrigin(selectedOrigin) : null;
+    const pick = (c: "meta" | "google") =>
+      key === null || key === c ? channelData.reservations[c] : [];
+    return computeAttribution(originData, {
+      meta: pick("meta"),
+      google: pick("google"),
+      exclude: [...channelData.reservations.meta, ...channelData.reservations.google],
+    });
+  }, [originData, channelData, selectedOrigin]);
   // "Todas as Origens": uma única série consolidada (atual vs. anterior), sem barras por origem.
   const originSources =
     originFilter === "all"

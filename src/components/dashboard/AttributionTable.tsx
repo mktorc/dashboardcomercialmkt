@@ -274,9 +274,10 @@ export function AttributionTable({ rows, loading }: { rows: Row[]; loading: bool
         </table>
       </div>
       <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
-        O total soma todas as linhas, inclusive leads e reservas de origens sem investimento
-        (orgânico, indicação etc.). Por isso o ROAS e o CAC do total podem diferir dos cards do
-        topo, que contam só Meta + Google.
+        Meta Ads e Google Ads usam as mesmas reservas dos cards do topo (parceiro de comissão no HQ,
+        mês a mês). O total soma todas as linhas, inclusive leads e reservas de origens sem
+        investimento (orgânico, indicação etc.); por isso o ROAS e o CAC do total podem diferir dos
+        cards, que contam só Meta + Google.
       </p>
     </Card>
   );
