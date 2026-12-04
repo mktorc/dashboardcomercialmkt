@@ -199,17 +199,57 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
       .single();
     const silencioMs = (cfg?.silencio_min ?? 5) * 60_000;
 
-    // O webhook só cobre o canal onde foi configurado (Campanha Meta). Os IDs de atendimento são
-    // sequenciais, mas com buracos (IDs de outras contas do ClickMassa): lê os novos um a um para enxergar também os outros canais (ex.: IA Oficial AFS).
+    // O webhook só cobre o canal onde foi configurado (Campanha Meta). Os outros canais (ex.: 94, 95,
+    // IA Oficial AFS) chegam por duas leituras:
+    // 1) A lista de pendentes do ClickMassa (todos os canais, menos os atendimentos já em departamento).
+    const corteLista = Date.now() - 6 * 3_600_000;
+    const listados: Ticket[] = [];
+    for (let page = 1; page <= 8; page++) {
+      try {
+        const r = await cmGet<{ tickets?: Ticket[]; hasMore?: boolean }>(
+          `/tickets/?pageNumber=${page}&showAll=true&status=pending`,
+        );
+        const lista = r.tickets ?? [];
+        listados.push(...lista.filter((t) => Date.parse(t.createdAt) >= corteLista));
+        if (!r.hasMore || !lista.length) break;
+        if (Math.min(...lista.map((t) => Date.parse(t.createdAt))) < corteLista) break;
+      } catch (e) {
+        out.erros.push(`lista de pendentes: ${e instanceof Error ? e.message : String(e)}`);
+        break;
+      }
+    }
+    for (const t of listados) {
+      try {
+        await eventoNovoAtendimento(t);
+      } catch (e) {
+        out.erros.push(`pendente ${t.id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+
+    // 2) Leitura um a um dos IDs novos (pega os que já estão no departamento Comercial, fora da lista).
+    // Os IDs são sequenciais, mas com buracos (IDs de outras contas do ClickMassa). Um buraco abaixo do
+    // maior ID que a lista provou existir é pulado; acima dele, pode ser atendimento que ainda não
+    // nasceu, então para e tenta de novo depois. (Antes parava em 30 faltas sem avançar e travou em
+    // 03/12 diante de um buraco maior: os canais sem webhook ficaram de fora.)
+    const ids = listados.map((t) => t.id);
+    const maxListado = ids.length ? Math.max(...ids) : 0;
+    const vistos = new Set(ids);
     let ultimo = Number(cfg?.ultimo_ticket_id ?? 0);
+    // Muito atrás: reancora no pendente mais antigo da janela (nunca volta para trás).
+    if (ids.length && maxListado - ultimo > 300) ultimo = Math.max(ultimo, Math.min(...ids) - 1);
     if (ultimo > 0) {
       let faltas = 0;
       for (let id = ultimo + 1, n = 0; n < 80 && faltas < 30; id++, n++) {
+        if (vistos.has(id)) {
+          ultimo = id;
+          continue;
+        }
         let t: Ticket | null = null;
         try {
           t = await cmGet<Ticket>(`/tickets/${id}`);
         } catch {
-          faltas++;
+          if (id <= maxListado) ultimo = id;
+          else faltas++;
           continue;
         }
         faltas = 0;
