@@ -199,7 +199,8 @@ export function ModuleSelection() {
     cta: string;
   }>(logado ? MODULES.filter((m) => canAccess(access, m.page)) : publico ? PUBLIC_MODULES : []);
   const comReservas = logado ? [...base, RESERVAS_MODULE] : base;
-  const todos = logado && canSeePricing(email) ? [...comReservas, PRICING_MODULE] : comReservas;
+  const todos =
+    logado && canSeePricing(email, access) ? [...comReservas, PRICING_MODULE] : comReservas;
   const termo = busca.trim().toLowerCase();
   const modulos = [...todos]
     .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"))

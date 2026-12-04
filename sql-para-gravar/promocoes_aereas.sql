@@ -27,7 +27,7 @@ GRANT ALL ON public.promocoes_aereas TO service_role;
 
 DROP POLICY IF EXISTS "promocoes aereas pricing read" ON public.promocoes_aereas;
 CREATE POLICY "promocoes aereas pricing read" ON public.promocoes_aereas FOR SELECT TO authenticated
-  USING (lower(auth.jwt() ->> 'email') = 'marketing@orlandorentcar.com');
+  USING (public.pode_ver_precificacao());
 
 -- 2) Datas exatas de cada promoção (Melhores Destinos: tabela de trechos da matéria). Uma linha por ida/volta
 --    por origem→destino. O coletor apaga e regrava as datas de cada promoção a cada execução.
@@ -61,4 +61,4 @@ GRANT ALL ON public.promocoes_aereas_datas TO service_role;
 
 DROP POLICY IF EXISTS "promocoes aereas datas pricing read" ON public.promocoes_aereas_datas;
 CREATE POLICY "promocoes aereas datas pricing read" ON public.promocoes_aereas_datas FOR SELECT TO authenticated
-  USING (lower(auth.jwt() ->> 'email') = 'marketing@orlandorentcar.com');
+  USING (public.pode_ver_precificacao());

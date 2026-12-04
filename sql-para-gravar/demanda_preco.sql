@@ -21,7 +21,7 @@ GRANT ALL ON public.ntto_chegadas TO service_role;
 
 DROP POLICY IF EXISTS "ntto chegadas pricing read" ON public.ntto_chegadas;
 CREATE POLICY "ntto chegadas pricing read" ON public.ntto_chegadas FOR SELECT TO authenticated
-  USING (lower(auth.jwt() ->> 'email') = 'marketing@orlandorentcar.com');
+  USING (public.pode_ver_precificacao());
 
 -- 2) Loja de retirada em cada reserva (HQ pick_up_location_id). O sync passa a gravar e o histórico é
 --    preenchido a partir do HQ. Sem esta coluna a aba não consegue separar Orlando.

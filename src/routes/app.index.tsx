@@ -22,7 +22,7 @@ export const Route = createFileRoute("/app/")({
       !access.admin &&
       !temVariosModulos(access) &&
       homeOf(access) !== "/app" &&
-      !canSeePricing(await getMyEmail())
+      !canSeePricing(await getMyEmail(), access)
     )
       throw redirect({ to: homeOf(access) });
   },

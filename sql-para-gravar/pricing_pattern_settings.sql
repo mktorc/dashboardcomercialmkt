@@ -20,7 +20,7 @@ GRANT ALL ON public.pricing_pattern_settings TO service_role;
 
 DROP POLICY IF EXISTS "pricing pattern email all" ON public.pricing_pattern_settings;
 CREATE POLICY "pricing pattern email all" ON public.pricing_pattern_settings FOR ALL TO authenticated
-  USING (lower(auth.jwt() ->> 'email') = 'marketing@orlandorentcar.com')
-  WITH CHECK (lower(auth.jwt() ->> 'email') = 'marketing@orlandorentcar.com');
+  USING (public.pode_ver_precificacao())
+  WITH CHECK (public.pode_ver_precificacao());
 
 INSERT INTO public.pricing_pattern_settings (id) VALUES ('padrao') ON CONFLICT (id) DO NOTHING;

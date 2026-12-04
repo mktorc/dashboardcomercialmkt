@@ -11,6 +11,7 @@ export type PageKey =
   | "frota"
   | "kb-comercial"
   | "kb-cs"
+  | "precificacao"
   // Página da Base de Conhecimento: liberada para quem tem qualquer uma das duas áreas.
   | "base-conhecimento";
 
@@ -26,6 +27,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   frota: "Gestão de Frota",
   "kb-comercial": "Base de Conhecimento - Comercial",
   "kb-cs": "Base de Conhecimento - CS",
+  precificacao: "Gestor de Precificação Dinâmico",
 };
 export const MODULE_KEYS = Object.keys(MODULE_LABELS) as ModuleKey[];
 
@@ -34,6 +36,8 @@ export type Access = { modules: ModuleKey[]; admin: boolean; canPay: boolean };
 
 export function canAccess(access: Access | null, page: PageKey) {
   if (!access) return false;
+  // Precificação é sigilosa: nem o Admin entra sem o módulo marcado (o e-mail do estudo entra por canSeePricing).
+  if (page === "precificacao") return access.modules.includes("precificacao");
   if (access.admin) return true;
   if (page === "configuracoes") return false;
   if (page === "base-conhecimento")
@@ -50,6 +54,7 @@ const HOME_ORDER: [ModuleKey, HomePath][] = [
   ["frota", "/frota"],
   ["kb-comercial", "/base-conhecimento"],
   ["kb-cs", "/base-conhecimento"],
+  ["precificacao", "/precificacao"],
 ];
 type HomePath =
   | "/app/dashboard"
@@ -58,7 +63,8 @@ type HomePath =
   | "/fila-leads"
   | "/app/comissoes/a-pagar"
   | "/frota"
-  | "/base-conhecimento";
+  | "/base-conhecimento"
+  | "/precificacao";
 
 /** Página inicial: o primeiro módulo liberado; sem nenhum, o hub. */
 export function homeOf(access: Access): HomePath | "/app" {
@@ -67,7 +73,16 @@ export function homeOf(access: Access): HomePath | "/app" {
 }
 
 // Sem a barra lateral, o hub é o único jeito de trocar de módulo: perfis com mais de um ficam nele.
-const PAGINAS_HUB = ["dashboard", "comercial", "comercial-operacional", "comissoes", "fila-leads", "frota", "base-conhecimento"] as const;
+const PAGINAS_HUB = [
+  "dashboard",
+  "comercial",
+  "comercial-operacional",
+  "comissoes",
+  "fila-leads",
+  "frota",
+  "base-conhecimento",
+  "precificacao",
+] as const;
 export const temVariosModulos = (access: Access) =>
   PAGINAS_HUB.filter((p) => canAccess(access, p)).length > 1;
 
@@ -113,13 +128,15 @@ export async function guardPage(page: PageKey) {
 }
 
 /**
- * Página oculta "Precificação": acesso por e-mail, fora dos módulos (nem o Admin a enxerga).
- * A proteção real é a RLS de pricing_study_report (migração 0042); isto só esconde menu e rota.
+ * Página "Precificação": aberta ao e-mail do estudo e a quem tiver o módulo "precificacao" marcado
+ * em Configurações (o Admin não entra sozinho). A proteção real é a RLS das tabelas pricing_*,
+ * que chama public.pode_ver_precificacao() (migração 0063); isto só esconde menu e rota.
  */
 export const PRICING_STUDY_EMAIL = "marketing@orlandorentcar.com";
 
-export function canSeePricing(email: string | null | undefined) {
-  return (email ?? "").trim().toLowerCase() === PRICING_STUDY_EMAIL;
+export function canSeePricing(email: string | null | undefined, access: Access | null = null) {
+  if ((email ?? "").trim().toLowerCase() === PRICING_STUDY_EMAIL) return true;
+  return canAccess(access, "precificacao");
 }
 
 export async function getMyEmail(): Promise<string | null> {
@@ -127,11 +144,11 @@ export async function getMyEmail(): Promise<string | null> {
   return data.user?.email ?? null;
 }
 
-/** Use em beforeLoad da rota /precificacao: quem não for o e-mail autorizado volta para a sua home. */
+/** Use em beforeLoad da rota /precificacao: quem não tiver acesso volta para a sua home. */
 export async function guardPricingPage() {
   const { data } = await supabase.auth.getUser();
   if (!data.user) throw redirect({ to: "/auth", search: { next: undefined } });
-  if (canSeePricing(data.user.email)) return;
   const access = await getMyAccess();
+  if (canSeePricing(data.user.email, access)) return;
   throw redirect(access ? { to: homeOf(access) } : { to: "/auth", search: { next: undefined } });
 }

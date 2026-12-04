@@ -43,5 +43,12 @@ describe("página oculta de precificação", () => {
     expect(canSeePricing("marketing@orlandorentcar.com.br")).toBe(false);
     expect(canSeePricing(null)).toBe(false);
     expect(canSeePricing(undefined)).toBe(false);
+    expect(canSeePricing("x@y.com", acc([], true))).toBe(false);
+  });
+  it("quem tem o módulo marcado enxerga", () => {
+    expect(canSeePricing("x@y.com", acc(["precificacao"]))).toBe(true);
+    expect(canAccess(acc(["precificacao"]), "precificacao")).toBe(true);
+    expect(canAccess(acc([], true), "precificacao")).toBe(false);
+    expect(homeOf(acc(["precificacao"]))).toBe("/precificacao");
   });
 });
