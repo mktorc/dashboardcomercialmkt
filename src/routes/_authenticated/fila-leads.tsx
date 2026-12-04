@@ -145,7 +145,7 @@ const REGRAS: [string, string][] = [
 // Por onde o lead chega: mesmas etiquetas do Histórico (ORIGEM_ESTILO, declarado mais abaixo).
 const ORIGENS: {
   rotulo: string;
-  estilo: "ia" | "fila" | "auto" | "depto" | "externo";
+  estilo: "ia" | "fila" | "auto" | "manual" | "depto" | "externo";
   texto: string;
 }[] = [
   {
@@ -165,10 +165,16 @@ const ORIGENS: {
     texto: "Um vendedor registrou aqui um lead que pegou por fora (WhatsApp direto, indicação).",
   },
   {
+    rotulo: "Fora da fila (manual)",
+    estilo: "manual",
+    texto:
+      "O contato entrou na carteira de um vendedor sem passar pela fila (alguém pôs à mão no ClickMassa). Aparece em destaque no Histórico.",
+  },
+  {
     rotulo: "Autodistribuição",
     estilo: "auto",
     texto:
-      "Entrega antiga do próprio ClickMassa. Desligada desde 01/12; não aparece em leads novos.",
+      "Entrega antiga do robô do ClickMassa, até a manhã de 03/12, quando foi desligada para todos os vendedores.",
   },
 ];
 
@@ -321,16 +327,26 @@ const ORIGEM_ESTILO = {
   fila: "border-teal-500/30 bg-teal-500/15 text-teal-300",
   ia: "border-emerald-500/30 bg-emerald-500/15 text-emerald-300",
   auto: "border-violet-500/30 bg-violet-500/15 text-violet-300",
+  manual: "border-rose-500/30 bg-rose-500/15 text-rose-300",
   depto: "border-amber-500/30 bg-amber-500/15 text-amber-300",
   externo: "border-sky-500/30 bg-sky-500/15 text-sky-300",
 } as const;
+
+// Manhã de 03/12/2026 (8h de Brasília): o ClickMassa desligou a autodistribuição de todos os vendedores.
+const FIM_AUTODISTRIBUICAO = Date.parse("2026-12-03T11:00:00Z");
 
 function origemDe(h: Historico): { rotulo: string; estilo: keyof typeof ORIGEM_ESTILO } {
   const origem = (h.origem ?? "").toLowerCase();
   // A fila automática grava status "Distribuído": por isso ela é checada antes da IA.
   if (origem.startsWith("fila autom")) return { rotulo: "Fila automática", estilo: "fila" };
   if (origem === "ia" || h.status === "Distribuído") return { rotulo: "IA", estilo: "ia" };
-  if (origem.startsWith("autodistribui")) return { rotulo: "Autodistribuição", estilo: "auto" };
+  // O registro "Autodistribuição" é todo contato que entrou na carteira de um vendedor sem passar
+  // pela fila. Até a manhã de 03/12 era o robô do ClickMassa; desde então ele está desligado para
+  // todos os vendedores, e o que sobra é alguém pondo o contato na carteira à mão.
+  if (origem.startsWith("autodistribui"))
+    return Date.parse(h.created_at) < FIM_AUTODISTRIBUICAO
+      ? { rotulo: "Autodistribuição", estilo: "auto" }
+      : { rotulo: "Fora da fila (manual)", estilo: "manual" };
   if (origem.startsWith("depart")) return { rotulo: "Departamento", estilo: "depto" };
   return { rotulo: h.origem ?? "Externo", estilo: "externo" };
 }
@@ -802,6 +818,10 @@ function HistoricoTab({
         m.set(h.vendedor_nome, (m.get(h.vendedor_nome) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [rows, vendedores, hoje]);
+  const foraDaFilaHoje = useMemo(
+    () => rows.filter((h) => diaDe(h.created_at) === hoje && origemDe(h).estilo === "manual"),
+    [rows, hoje],
+  );
   const grupos = useMemo(() => {
     const out: { dia: string; itens: Historico[] }[] = [];
     for (const h of rows) {
@@ -820,6 +840,31 @@ function HistoricoTab({
 
   return (
     <div className="mt-4 space-y-5">
+      {foraDaFilaHoje.length ? (
+        <section
+          aria-label="Leads fora da fila hoje"
+          className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4"
+        >
+          <p className="text-sm font-medium text-rose-200">
+            {foraDaFilaHoje.length === 1
+              ? "1 lead entrou hoje na carteira de um vendedor sem passar pela fila"
+              : `${foraDaFilaHoje.length} leads entraram hoje na carteira de um vendedor sem passar pela fila`}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Alguém pôs o contato na carteira à mão no ClickMassa. Esses leads contam no rodízio, mas
+            não foram escolhidos por ele.
+          </p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {foraDaFilaHoje.map((h) => (
+              <li key={h.id} className="flex gap-2">
+                <span className="tabular-nums text-muted-foreground">{hhmm(h.created_at)}</span>
+                <span className="truncate text-foreground">{h.nome_lead ?? "Sem nome"}</span>
+                <span className="text-muted-foreground">→ {h.vendedor_nome ?? "?"}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <section aria-label="Leads de hoje por vendedor" className="rounded-xl border bg-card p-4">
         <p className="text-sm text-muted-foreground">Leads de hoje por vendedor</p>
         <div className="mt-3 flex flex-wrap gap-2">
