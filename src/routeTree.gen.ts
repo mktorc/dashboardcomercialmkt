@@ -22,6 +22,7 @@ import { Route as AuthenticatedComercialRouteImport } from './routes/_authentica
 import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authenticated/configuracoes'
 import { Route as AuthenticatedFilaLeadsRouteImport } from './routes/_authenticated/fila-leads'
 import { Route as AuthenticatedFrotaRouteImport } from './routes/_authenticated/frota'
+import { Route as AuthenticatedOrcClubeRouteImport } from './routes/_authenticated/orc-clube'
 import { Route as AuthenticatedPrecificacaoRouteImport } from './routes/_authenticated/precificacao'
 import { Route as AppIndexRouteImport } from './routes/app.index'
 import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
@@ -56,6 +57,7 @@ import { Route as ApiFilaPlantoesIndexRouteImport } from './routes/api/fila/plan
 import { Route as ApiFilaPlantoesIdRouteImport } from './routes/api/fila/plantoes/$id'
 import { Route as ApiFilaVendedoresIndexRouteImport } from './routes/api/fila/vendedores/index'
 import { Route as ApiFilaVendedoresIdRouteImport } from './routes/api/fila/vendedores/$id'
+import { Route as ApiPublicClubeInscricaoRouteImport } from './routes/api/public/clube/inscricao'
 import { Route as ApiPublicPushSubscribeRouteImport } from './routes/api/public/push/subscribe'
 import { Route as ApiPublicSyncClickmassaRouteImport } from './routes/api/public/sync/clickmassa'
 import { Route as ApiPublicSyncClickmassaOpportunitiesRouteImport } from './routes/api/public/sync/clickmassa-opportunities'
@@ -133,6 +135,11 @@ const AuthenticatedFilaLeadsRoute = AuthenticatedFilaLeadsRouteImport.update({
 const AuthenticatedFrotaRoute = AuthenticatedFrotaRouteImport.update({
   id: '/frota',
   path: '/frota',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedOrcClubeRoute = AuthenticatedOrcClubeRouteImport.update({
+  id: '/orc-clube',
+  path: '/orc-clube',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedPrecificacaoRoute =
@@ -316,6 +323,11 @@ const ApiFilaVendedoresIdRoute = ApiFilaVendedoresIdRouteImport.update({
   path: '/api/fila/vendedores/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicClubeInscricaoRoute = ApiPublicClubeInscricaoRouteImport.update({
+  id: '/api/public/clube/inscricao',
+  path: '/api/public/clube/inscricao',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicPushSubscribeRoute = ApiPublicPushSubscribeRouteImport.update({
   id: '/api/public/push/subscribe',
   path: '/api/public/push/subscribe',
@@ -395,6 +407,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/fila-leads': typeof AuthenticatedFilaLeadsRoute
   '/frota': typeof AuthenticatedFrotaRoute
+  '/orc-clube': typeof AuthenticatedOrcClubeRoute
   '/precificacao': typeof AuthenticatedPrecificacaoRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/app/': typeof AppIndexRoute
@@ -426,6 +439,7 @@ export interface FileRoutesByFullPath {
   '/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
   '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
+  '/api/public/clube/inscricao': typeof ApiPublicClubeInscricaoRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/sync/clickmassa': typeof ApiPublicSyncClickmassaRoute
   '/api/public/sync/clickmassa-opportunities': typeof ApiPublicSyncClickmassaOpportunitiesRoute
@@ -455,6 +469,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/fila-leads': typeof AuthenticatedFilaLeadsRoute
   '/frota': typeof AuthenticatedFrotaRoute
+  '/orc-clube': typeof AuthenticatedOrcClubeRoute
   '/precificacao': typeof AuthenticatedPrecificacaoRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/app': typeof AppIndexRoute
@@ -485,6 +500,7 @@ export interface FileRoutesByTo {
   '/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
   '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
+  '/api/public/clube/inscricao': typeof ApiPublicClubeInscricaoRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/sync/clickmassa': typeof ApiPublicSyncClickmassaRoute
   '/api/public/sync/clickmassa-opportunities': typeof ApiPublicSyncClickmassaOpportunitiesRoute
@@ -516,6 +532,7 @@ export interface FileRoutesById {
   '/_authenticated/configuracoes': typeof AuthenticatedConfiguracoesRoute
   '/_authenticated/fila-leads': typeof AuthenticatedFilaLeadsRoute
   '/_authenticated/frota': typeof AuthenticatedFrotaRoute
+  '/_authenticated/orc-clube': typeof AuthenticatedOrcClubeRoute
   '/_authenticated/precificacao': typeof AuthenticatedPrecificacaoRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/app/': typeof AppIndexRoute
@@ -547,6 +564,7 @@ export interface FileRoutesById {
   '/_authenticated/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
   '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
+  '/api/public/clube/inscricao': typeof ApiPublicClubeInscricaoRoute
   '/api/public/push/subscribe': typeof ApiPublicPushSubscribeRoute
   '/api/public/sync/clickmassa': typeof ApiPublicSyncClickmassaRoute
   '/api/public/sync/clickmassa-opportunities': typeof ApiPublicSyncClickmassaOpportunitiesRoute
@@ -578,6 +596,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/fila-leads'
     | '/frota'
+    | '/orc-clube'
     | '/precificacao'
     | '/oauth/consent'
     | '/app/'
@@ -609,6 +628,7 @@ export interface FileRouteTypes {
     | '/base-conhecimento/$area/trilha'
     | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
+    | '/api/public/clube/inscricao'
     | '/api/public/push/subscribe'
     | '/api/public/sync/clickmassa'
     | '/api/public/sync/clickmassa-opportunities'
@@ -638,6 +658,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/fila-leads'
     | '/frota'
+    | '/orc-clube'
     | '/precificacao'
     | '/oauth/consent'
     | '/app'
@@ -668,6 +689,7 @@ export interface FileRouteTypes {
     | '/base-conhecimento/$area/trilha'
     | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
+    | '/api/public/clube/inscricao'
     | '/api/public/push/subscribe'
     | '/api/public/sync/clickmassa'
     | '/api/public/sync/clickmassa-opportunities'
@@ -698,6 +720,7 @@ export interface FileRouteTypes {
     | '/_authenticated/configuracoes'
     | '/_authenticated/fila-leads'
     | '/_authenticated/frota'
+    | '/_authenticated/orc-clube'
     | '/_authenticated/precificacao'
     | '/oauth/consent'
     | '/app/'
@@ -729,6 +752,7 @@ export interface FileRouteTypes {
     | '/_authenticated/base-conhecimento/$area/trilha'
     | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
+    | '/api/public/clube/inscricao'
     | '/api/public/push/subscribe'
     | '/api/public/sync/clickmassa'
     | '/api/public/sync/clickmassa-opportunities'
@@ -777,6 +801,7 @@ export interface RootRouteChildren {
   AppComissoesHistoricoRoute: typeof AppComissoesHistoricoRoute
   ApiFilaPlantoesIdRoute: typeof ApiFilaPlantoesIdRoute
   ApiFilaVendedoresIdRoute: typeof ApiFilaVendedoresIdRoute
+  ApiPublicClubeInscricaoRoute: typeof ApiPublicClubeInscricaoRoute
   ApiPublicPushSubscribeRoute: typeof ApiPublicPushSubscribeRoute
   ApiPublicSyncClickmassaRoute: typeof ApiPublicSyncClickmassaRoute
   ApiPublicSyncClickmassaOpportunitiesRoute: typeof ApiPublicSyncClickmassaOpportunitiesRoute
@@ -884,6 +909,13 @@ declare module '@tanstack/react-router' {
       path: '/frota'
       fullPath: '/frota'
       preLoaderRoute: typeof AuthenticatedFrotaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/orc-clube': {
+      id: '/_authenticated/orc-clube'
+      path: '/orc-clube'
+      fullPath: '/orc-clube'
+      preLoaderRoute: typeof AuthenticatedOrcClubeRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/precificacao': {
@@ -1124,6 +1156,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFilaVendedoresIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/clube/inscricao': {
+      id: '/api/public/clube/inscricao'
+      path: '/api/public/clube/inscricao'
+      fullPath: '/api/public/clube/inscricao'
+      preLoaderRoute: typeof ApiPublicClubeInscricaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/push/subscribe': {
       id: '/api/public/push/subscribe'
       path: '/api/public/push/subscribe'
@@ -1246,6 +1285,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedConfiguracoesRoute: typeof AuthenticatedConfiguracoesRoute
   AuthenticatedFilaLeadsRoute: typeof AuthenticatedFilaLeadsRoute
   AuthenticatedFrotaRoute: typeof AuthenticatedFrotaRoute
+  AuthenticatedOrcClubeRoute: typeof AuthenticatedOrcClubeRoute
   AuthenticatedPrecificacaoRoute: typeof AuthenticatedPrecificacaoRoute
   AuthenticatedAppDashboardRoute: typeof AuthenticatedAppDashboardRoute
   AuthenticatedBaseConhecimentoAreaRoute: typeof AuthenticatedBaseConhecimentoAreaRouteWithChildren
@@ -1258,6 +1298,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedConfiguracoesRoute: AuthenticatedConfiguracoesRoute,
   AuthenticatedFilaLeadsRoute: AuthenticatedFilaLeadsRoute,
   AuthenticatedFrotaRoute: AuthenticatedFrotaRoute,
+  AuthenticatedOrcClubeRoute: AuthenticatedOrcClubeRoute,
   AuthenticatedPrecificacaoRoute: AuthenticatedPrecificacaoRoute,
   AuthenticatedAppDashboardRoute: AuthenticatedAppDashboardRoute,
   AuthenticatedBaseConhecimentoAreaRoute:
@@ -1303,6 +1344,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppComissoesHistoricoRoute: AppComissoesHistoricoRoute,
   ApiFilaPlantoesIdRoute: ApiFilaPlantoesIdRoute,
   ApiFilaVendedoresIdRoute: ApiFilaVendedoresIdRoute,
+  ApiPublicClubeInscricaoRoute: ApiPublicClubeInscricaoRoute,
   ApiPublicPushSubscribeRoute: ApiPublicPushSubscribeRoute,
   ApiPublicSyncClickmassaRoute: ApiPublicSyncClickmassaRoute,
   ApiPublicSyncClickmassaOpportunitiesRoute:

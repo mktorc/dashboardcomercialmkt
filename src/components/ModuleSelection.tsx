@@ -19,6 +19,7 @@ import {
   Car,
   BookOpen,
   LayoutDashboard,
+  Gift,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -90,6 +91,15 @@ const MODULES = [
     title: "Base de Conhecimento",
     description: "Tire dúvidas com a IA usando os arquivos das pastas do Drive do time.",
     cta: "Acessar Base de Conhecimento",
+  },
+  {
+    page: "orc-clube" as PageKey,
+    to: "/orc-clube",
+    icon: Gift,
+    title: "ORC Clube",
+    description:
+      "Inscrições e indicações do programa de indicação: status, prêmios e Top Indicador.",
+    cta: "Acessar ORC Clube",
   },
 ] as const;
 
