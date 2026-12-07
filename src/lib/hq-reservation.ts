@@ -251,7 +251,8 @@ export async function syncReservationById(hqId: string | number) {
   for (const d of vehicles) await updateFleetVehicle(supabaseAdmin as unknown as SupabaseClient, d);
   const { error } = await supabaseAdmin
     .from("reservations")
-    .upsert(row, { onConflict: "reservation_id" });
+    // webhook_at: o sync completo que estiver no meio não sobrescreve com dado mais velho.
+    .upsert({ ...row, webhook_at: new Date().toISOString() }, { onConflict: "reservation_id" });
   if (error) throw new Error(`reservations: ${error.message}`);
 
   const segments = extractSegments(detail, row.reservation_id, row.status, skip);

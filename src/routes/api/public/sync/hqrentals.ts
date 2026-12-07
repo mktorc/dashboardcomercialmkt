@@ -224,13 +224,13 @@ export const Route = createFileRoute("/api/public/sync/hqrentals")({
             .in("id", [...excludedVehicles]);
         if (soldIds.length > 0)
           await supabaseAdmin.from("fleet_vehicles").delete().in("id", soldIds);
-        // O sync leva um tempo entre ler o HQ e gravar. Se nesse meio o webhook atualizou uma reserva
-        // (ex.: virou confirmed), a lista lida aqui está velha e voltaria o status para pending: pula essas.
+        // O sync leva um tempo entre ler o HQ e gravar. Se nesse meio o webhook gravou uma reserva
+        // (status, valor, categoria...), a lista lida aqui está velha e desfaria a mudança: pula essas.
         const recentes = await fetchAll((a, b) =>
           supabaseAdmin
-            .from("reservation_status_history")
+            .from("reservations")
             .select("reservation_id")
-            .gte("changed_at", startedAt)
+            .gte("webhook_at", startedAt)
             .range(a, b),
         );
         if (recentes.error) return Response.json({ error: recentes.error.message }, { status: 500 });

@@ -392,6 +392,7 @@ export type Database = {
           status: string;
           total_amount: number;
           utm_campaign: string | null;
+          webhook_at: string | null;
         };
         Insert: {
           additional_charges_price?: number | null;
@@ -416,6 +417,7 @@ export type Database = {
           status?: string;
           total_amount?: number;
           utm_campaign?: string | null;
+          webhook_at?: string | null;
         };
         Update: {
           additional_charges_price?: number | null;
@@ -440,6 +442,7 @@ export type Database = {
           status?: string;
           total_amount?: number;
           utm_campaign?: string | null;
+          webhook_at?: string | null;
         };
         Relationships: [];
       };
