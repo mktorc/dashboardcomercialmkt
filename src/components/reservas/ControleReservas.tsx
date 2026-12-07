@@ -81,9 +81,16 @@ async function fetchPendingToOpen(from: string, to: string) {
       .range(a, b),
   );
   if (history.error) throw history.error;
-  const changes = history.data as Change[];
+  // O histórico pode ter a mesma transição gravada mais de uma vez (sync repetido):
+  // conta cada reserva uma vez só, ficando com a mudança mais recente (lista vem desc).
+  const seen = new Set<string>();
+  const changes = (history.data as Change[]).filter((c) => {
+    if (seen.has(c.reservation_id)) return false;
+    seen.add(c.reservation_id);
+    return true;
+  });
 
-  const ids = [...new Set(changes.map((c) => c.reservation_id))];
+  const ids = changes.map((c) => c.reservation_id);
   const info = new Map<string, ReservationInfo>();
   for (let i = 0; i < ids.length; i += 150) {
     const { data, error } = await supabase
