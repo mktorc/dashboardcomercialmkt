@@ -41,6 +41,7 @@ export function KpiCard({
   goal,
   pace,
   footer,
+  trend,
   compact = false,
   tight = false,
   aligned = false,
@@ -77,6 +78,8 @@ export function KpiCard({
       }
     | undefined;
   footer?: string | undefined;
+  /** Selo de variação contra o período anterior, ao lado do valor. */
+  trend?: React.ReactNode;
   compact?: boolean;
   tight?: boolean;
   aligned?: boolean;
@@ -258,15 +261,18 @@ export function KpiCard({
           tight ? "mt-0.5 flex-none" : compact ? "mt-1 flex-none" : "mt-2 flex-1",
         )}
       >
-        <p
-          className={cn(
-            "truncate font-semibold",
-            tight ? "text-[22px] leading-7" : "text-2xl",
-            highlight ? "text-accent" : "text-foreground",
-          )}
-        >
-          {value}
-        </p>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <p
+            className={cn(
+              "truncate font-semibold",
+              tight ? "text-[22px] leading-7" : "text-2xl",
+              highlight ? "text-accent" : "text-foreground",
+            )}
+          >
+            {value}
+          </p>
+          {trend}
+        </div>
         {hint ? (
           <p
             className={cn(
