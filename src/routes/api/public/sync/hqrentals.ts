@@ -1,3 +1,4 @@
+import { fetchAll } from "@/lib/fetch-all";
 import { createFileRoute } from "@tanstack/react-router";
 import { isSyncAuthorized } from "@/lib/sync-auth";
 import { recordSyncRun } from "@/lib/sync-runs";
@@ -31,6 +32,8 @@ export const Route = createFileRoute("/api/public/sync/hqrentals")({
         const daysParam = Number(new URL(request.url).searchParams.get("days"));
         const cutoff = daysParam > 0 ? Date.now() - daysParam * 86400000 : null;
         const openFrom = Date.now() - 86400000;
+        // Hora em que a leitura do HQ começou: o que o webhook gravar depois disso é mais novo que esta lista.
+        const startedAt = new Date().toISOString();
 
         const all: HqReservation[] = [];
         let page = 1;
@@ -87,7 +90,7 @@ export const Route = createFileRoute("/api/public/sync/hqrentals")({
           if (uj.data?.last_page && up >= uj.data.last_page) break;
         }
         // A paginação do HQ pode repetir uma reserva entre páginas (criação durante a leitura): o upsert não aceita duplicadas.
-        const mapped = [
+        let mapped = [
           ...new Map(
             all
               .map((raw) => ({ raw, row: mapReservation(raw, users) }))
@@ -95,7 +98,7 @@ export const Route = createFileRoute("/api/public/sync/hqrentals")({
               .map((m) => [m.row.reservation_id, m] as const),
           ).values(),
         ];
-        const rows = mapped.map(({ row }) => row);
+        let rows = mapped.map(({ row }) => row);
         // Log diagnóstico dos primeiros registos para verificar se taxas e cobranças estão a ser extraídas
         if (rows.length > 0) {
           const sample = rows.slice(0, 3);
@@ -221,6 +224,23 @@ export const Route = createFileRoute("/api/public/sync/hqrentals")({
             .in("id", [...excludedVehicles]);
         if (soldIds.length > 0)
           await supabaseAdmin.from("fleet_vehicles").delete().in("id", soldIds);
+        // O sync leva um tempo entre ler o HQ e gravar. Se nesse meio o webhook atualizou uma reserva
+        // (ex.: virou confirmed), a lista lida aqui está velha e voltaria o status para pending: pula essas.
+        const recentes = await fetchAll((a, b) =>
+          supabaseAdmin
+            .from("reservation_status_history")
+            .select("reservation_id")
+            .gte("changed_at", startedAt)
+            .range(a, b),
+        );
+        if (recentes.error) return Response.json({ error: recentes.error.message }, { status: 500 });
+        const tocadas = new Set(
+          (recentes.data as { reservation_id: string }[]).map((h) => h.reservation_id),
+        );
+        if (tocadas.size > 0) {
+          mapped = mapped.filter(({ row }) => !tocadas.has(row.reservation_id));
+          rows = mapped.map(({ row }) => row);
+        }
         // Upsert em lotes para não estourar o limite de payload
         const BATCH = 500;
         for (let i = 0; i < rows.length; i += BATCH) {
