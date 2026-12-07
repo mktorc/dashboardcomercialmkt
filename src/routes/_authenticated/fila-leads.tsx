@@ -295,11 +295,12 @@ function ComoFunciona() {
 }
 
 // Frase curta embaixo do nome: o que está acontecendo e o que vem a seguir.
-function situacao(v: Vendedor): string {
+function situacao(v: Vendedor, cobrindo = false): string {
   if (!v.usar_horario)
     return v.ativo ? "Recebendo (sem horário programado)" : "Parado (sem horário programado)";
   if (v.forcar_ativo) return "Recebendo fora do horário até alguém desligar";
   if (recebendo(v)) return "Recebendo agora pelo horário programado";
+  if (cobrindo) return "De plantão pela escala — desligar pausa até o próximo turno";
   const pausa = v.pausado_ate && new Date(v.pausado_ate) > new Date();
   if (pausa) return `Pausado até ${hhmm(v.pausado_ate!)} — volta sozinho no próximo turno`;
   return "Fora do horário — liga sozinho no próximo turno";
@@ -648,7 +649,9 @@ function EquipeTab({
             <p className="p-4 text-sm text-muted-foreground">Nenhum vendedor cadastrado.</p>
           ) : null}
           {ordenados.map((v) => {
-            const on = disponivel(v);
+            // Na fila de fato agora: horário, plantão da escala ou cobertura fora do expediente.
+            const on = posicao.has(v.id);
+            const cobrindoAgora = on && !disponivel(v);
             const pausado = !!v.pausado_ate && new Date(v.pausado_ate) > new Date();
             const pos = posicao.get(v.id);
             return (
@@ -688,7 +691,7 @@ function EquipeTab({
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="text-sm text-muted-foreground">{situacao(v)}</p>
+                  <p className="text-sm text-muted-foreground">{situacao(v, cobrindoAgora)}</p>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span title={v.ultimo_lead_at ? fmt(v.ultimo_lead_at) : undefined}>
                       Último lead {v.ultimo_lead_at ? haQuanto(v.ultimo_lead_at) : ": nenhum"}
