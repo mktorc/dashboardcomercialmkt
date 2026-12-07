@@ -2,10 +2,10 @@
 // Regra (SQL fila_plantao_ids / fila_cobertura_ids, sql-para-gravar/fila_plantoes.sql):
 // ninguém no horário normal → rodízio entre quem está de plantão no momento; sem plantão cadastrado
 // para o momento → quem tem "Recebe fora do expediente". Data especial substitui a escala semanal.
-import { useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarDays, Moon, Plus, Trash2, X } from "lucide-react";
+import { CalendarDays, Moon, Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -544,6 +544,7 @@ function EscalaPessoa({
     ) as Record<number, LinhaExp>;
   const [linhas, setLinhas] = useState(inicial);
   const [novoDia, setNovoDia] = useState<number | null>(null);
+  const [editando, setEditando] = useState<number | null>(null);
   const set = (d: number, p: Partial<LinhaExp>) =>
     setLinhas((l) => ({ ...l, [d]: { ...l[d]!, ...p } }));
   const erro = ORDEM.some((d) => linhas[d]!.on && min(linhas[d]!.fim) <= min(linhas[d]!.ini));
@@ -631,17 +632,40 @@ function EscalaPessoa({
                   ORDEM.indexOf(a.dia ?? 0) - ORDEM.indexOf(b.dia ?? 0) || min(a.ini) - min(b.ini),
               )
               .map((p) => (
-                <li key={p.id} className="flex items-center gap-2 px-4 py-2 text-sm">
-                  <span className="min-w-0 flex-1 text-foreground">{fonteTxt(p)}</span>
-                  <button
-                    type="button"
-                    disabled={removendo}
-                    onClick={() => onRemover(p.id)}
-                    aria-label={`Remover sobreaviso: ${fonteTxt(p)}`}
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
+                <li key={p.id} className="space-y-2 px-4 py-2 text-sm">
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 text-foreground">{fonteTxt(p)}</span>
+                    <BotaoEditar
+                      ativo={editando === p.id}
+                      onClick={() => setEditando(editando === p.id ? null : p.id)}
+                      rotulo={`Ajustar sobreaviso: ${fonteTxt(p)}`}
+                    />
+                    <button
+                      type="button"
+                      disabled={removendo}
+                      onClick={() => onRemover(p.id)}
+                      aria-label={`Remover sobreaviso: ${fonteTxt(p)}`}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                  {editando === p.id ? (
+                    <NovoPlantao
+                      key={`${p.id}-${p.ini}-${p.fim}-${p.alternar_ref}`}
+                      vendedores={vendedores}
+                      vendedorFixo={v.id}
+                      api={api}
+                      alvo={{ dia: p.dia ?? 0 }}
+                      sugestao={{ ini: p.ini, fim: p.fim }}
+                      editando={p}
+                      onCancelar={() => setEditando(null)}
+                      onSalvo={() => {
+                        setEditando(null);
+                        onSalvo();
+                      }}
+                    />
+                  ) : null}
                 </li>
               ))}
           </ul>
@@ -846,6 +870,7 @@ function DiaLinha({
   const [aberto, setAberto] = useState(false);
   const [tipoNovo, setTipoNovo] = useState<"expediente" | "sobreaviso">("sobreaviso");
   const [ajustando, setAjustando] = useState<number | null>(null);
+  const [editando, setEditando] = useState<number | null>(null);
   const qc = useQueryClient();
   const tirarExpediente = useMutation({
     mutationFn: (v: VendedorPlantao) => {
@@ -909,7 +934,10 @@ function DiaLinha({
                   </span>
                   <button
                     type="button"
-                    onClick={() => setAjustando(ajustando === i ? null : i)}
+                    onClick={() => {
+                      setAjustando(ajustando === i ? null : i);
+                      setEditando(null);
+                    }}
                     aria-expanded={ajustando === i}
                     className="shrink-0 rounded px-1 text-xs text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -954,22 +982,45 @@ function DiaLinha({
             {ajustando === i && it.tipo === "sobreaviso" ? (
               <ul className="ml-[7.5rem] space-y-1 rounded-lg border bg-background/60 p-2">
                 {it.fontes.map((f) => (
-                  <li key={f.id} className="flex items-center gap-2 text-sm">
-                    <span className="min-w-0 flex-1">
-                      <span className="font-medium text-foreground">
-                        {primeiroNome(nome.get(f.vendedor_id) ?? "?")}
-                      </span>{" "}
-                      <span className="text-muted-foreground">{fonteTxt(f)}</span>
-                    </span>
-                    <button
-                      type="button"
-                      disabled={removendo}
-                      onClick={() => onRemover(f.id)}
-                      aria-label={`Remover: ${primeiroNome(nome.get(f.vendedor_id) ?? "?")}, ${fonteTxt(f)}`}
-                      className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-                    >
-                      <Trash2 className="size-3.5" />
-                    </button>
+                  <li key={f.id} className="space-y-2 text-sm">
+                    <div className="flex items-center gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="font-medium text-foreground">
+                          {primeiroNome(nome.get(f.vendedor_id) ?? "?")}
+                        </span>{" "}
+                        <span className="text-muted-foreground">{fonteTxt(f)}</span>
+                      </span>
+                      <BotaoEditar
+                        ativo={editando === f.id}
+                        onClick={() => setEditando(editando === f.id ? null : f.id)}
+                        rotulo={`Ajustar: ${primeiroNome(nome.get(f.vendedor_id) ?? "?")}, ${fonteTxt(f)}`}
+                      />
+                      <button
+                        type="button"
+                        disabled={removendo}
+                        onClick={() => onRemover(f.id)}
+                        aria-label={`Remover: ${primeiroNome(nome.get(f.vendedor_id) ?? "?")}, ${fonteTxt(f)}`}
+                        className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                    {editando === f.id ? (
+                      <NovoPlantao
+                        key={`${f.id}-${f.vendedor_id}-${f.ini}-${f.fim}-${f.alternar_ref}`}
+                        vendedores={vendedores}
+                        api={api}
+                        alvo={{ dia: f.dia ?? dia }}
+                        sugestao={{ ini: f.ini, fim: f.fim }}
+                        editando={f}
+                        onCancelar={() => setEditando(null)}
+                        onSalvo={() => {
+                          setEditando(null);
+                          setAjustando(null);
+                          onSalvo();
+                        }}
+                      />
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -1211,6 +1262,8 @@ function Chip({
   apagado,
   onRemover,
   removendo,
+  onEditar,
+  editando = false,
 }: {
   texto: string;
   quem: string;
@@ -1218,6 +1271,8 @@ function Chip({
   apagado?: boolean;
   onRemover: () => void;
   removendo: boolean;
+  onEditar?: (() => void) | undefined;
+  editando?: boolean;
 }) {
   return (
     <li
@@ -1231,6 +1286,13 @@ function Chip({
       </span>
       <span className="tabular-nums text-muted-foreground">{texto}</span>
       {nota ? <span className="text-xs text-muted-foreground">· {nota}</span> : null}
+      {onEditar ? (
+        <BotaoEditar
+          ativo={editando}
+          onClick={onEditar}
+          rotulo={`Ajustar plantão de ${quem}, ${texto}`}
+        />
+      ) : null}
       <button
         type="button"
         disabled={removendo}
@@ -1251,6 +1313,8 @@ function NovoPlantao({
   sugestao: sug,
   onSalvo,
   vendedorFixo,
+  editando,
+  onCancelar,
 }: {
   vendedores: VendedorPlantao[];
   api: Api;
@@ -1258,22 +1322,39 @@ function NovoPlantao({
   sugestao: { ini: string; fim: string };
   onSalvo: () => void;
   vendedorFixo?: number | undefined;
+  /** Sobreaviso já cadastrado: o formulário vem preenchido e salva por cima (PATCH). */
+  editando?: Plantao | undefined;
+  onCancelar?: (() => void) | undefined;
 }) {
-  const [vendedor, setVendedor] = useState<number | null>(vendedorFixo ?? null);
-  const [ini, setIni] = useState(sug.ini);
-  const [fim, setFim] = useState(sug.fim);
-  const [repetir, setRepetir] = useState<"toda" | "esta" | "proxima">("toda");
+  const uid = useId();
+  const [vendedor, setVendedor] = useState<number | null>(
+    editando?.vendedor_id ?? vendedorFixo ?? null,
+  );
+  const [ini, setIni] = useState(editando?.ini ?? sug.ini);
+  const [fim, setFim] = useState(editando?.fim ?? sug.fim);
   const semanal = "dia" in alvo;
+  const [repetir, setRepetir] = useState<"toda" | "esta" | "proxima">(() =>
+    !editando?.alternar_ref || !semanal
+      ? "toda"
+      : ativa(editando, dataNaSemana(alvo.dia))
+        ? "esta"
+        : "proxima",
+  );
   const alternarRef =
     semanal && repetir !== "toda" ? dataNaSemana(alvo.dia, repetir === "esta" ? 0 : 1) : null;
   const salvar = useMutation({
     mutationFn: () =>
-      api("plantoes", {
-        method: "POST",
-        body: { vendedor_id: vendedor, ini, fim, ...alvo, alternar_ref: alternarRef },
-      }),
+      editando
+        ? api(`plantoes/${editando.id}`, {
+            method: "PATCH",
+            body: { vendedor_id: vendedor, ini, fim, alternar_ref: alternarRef },
+          })
+        : api("plantoes", {
+            method: "POST",
+            body: { vendedor_id: vendedor, ini, fim, ...alvo, alternar_ref: alternarRef },
+          }),
     onSuccess: () => {
-      toast.success("Sobreaviso salvo");
+      toast.success(editando ? "Sobreaviso ajustado" : "Sobreaviso salvo");
       onSalvo();
     },
     onError: (e: Error) => toast.error(e.message),
@@ -1305,9 +1386,9 @@ function NovoPlantao({
       </fieldset>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
-          <Label htmlFor="pl-ini">Começa</Label>
+          <Label htmlFor={`${uid}-ini`}>Começa</Label>
           <Input
-            id="pl-ini"
+            id={`${uid}-ini`}
             type="time"
             className="h-11"
             value={ini}
@@ -1315,9 +1396,9 @@ function NovoPlantao({
           />
         </div>
         <div className="space-y-1.5">
-          <Label htmlFor="pl-fim">Termina</Label>
+          <Label htmlFor={`${uid}-fim`}>Termina</Label>
           <Input
-            id="pl-fim"
+            id={`${uid}-fim`}
             type="time"
             className="h-11"
             value={fim}
@@ -1364,14 +1445,47 @@ function NovoPlantao({
             ? `Atravessa a meia-noite: termina às ${fim} do dia seguinte.`
             : "Termina no mesmo dia."}
       </p>
-      <Button
-        className="h-11 w-full"
-        disabled={invalido || salvar.isPending}
-        onClick={() => salvar.mutate()}
-      >
-        {salvar.isPending ? "Salvando…" : "Salvar sobreaviso"}
-      </Button>
+      <div className="flex gap-2">
+        {onCancelar ? (
+          <Button variant="outline" className="h-11 flex-1" onClick={onCancelar}>
+            Cancelar
+          </Button>
+        ) : null}
+        <Button
+          className="h-11 flex-1"
+          disabled={invalido || salvar.isPending}
+          onClick={() => salvar.mutate()}
+        >
+          {salvar.isPending ? "Salvando…" : editando ? "Salvar alterações" : "Salvar sobreaviso"}
+        </Button>
+      </div>
     </div>
+  );
+}
+
+/** Botão de lápis que abre o ajuste de um sobreaviso. */
+function BotaoEditar({
+  ativo,
+  onClick,
+  rotulo,
+}: {
+  ativo: boolean;
+  onClick: () => void;
+  rotulo: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={ativo}
+      aria-label={rotulo}
+      className={cn(
+        "flex size-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        ativo ? "bg-accent text-foreground" : "text-muted-foreground",
+      )}
+    >
+      <Pencil className="size-3.5" />
+    </button>
   );
 }
 
@@ -1394,6 +1508,7 @@ function Especiais({
 }) {
   const [aberto, setAberto] = useState(false);
   const [data, setData] = useState("");
+  const [editando, setEditando] = useState<number | null>(null);
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const futuras = lista.filter((p) => (p.data ?? "") >= hoje);
   const porData = new Map<string, Plantao[]>();
@@ -1466,9 +1581,28 @@ function Especiais({
                     quem={primeiroNome(nome.get(p.vendedor_id) ?? "?")}
                     onRemover={() => onRemover(p.id)}
                     removendo={removendo}
+                    editando={editando === p.id}
+                    onEditar={() => setEditando(editando === p.id ? null : p.id)}
                   />
                 ))}
               </ul>
+              {ps.map((p) =>
+                editando === p.id ? (
+                  <NovoPlantao
+                    key={`${p.id}-${p.vendedor_id}-${p.ini}-${p.fim}`}
+                    vendedores={vendedores}
+                    api={api}
+                    alvo={{ data: d }}
+                    sugestao={{ ini: p.ini, fim: p.fim }}
+                    editando={p}
+                    onCancelar={() => setEditando(null)}
+                    onSalvo={() => {
+                      setEditando(null);
+                      onSalvo();
+                    }}
+                  />
+                ) : null,
+              )}
             </li>
           ))}
         </ul>
