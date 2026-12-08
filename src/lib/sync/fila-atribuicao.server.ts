@@ -24,6 +24,9 @@ export type Ticket = {
   lastInteractionBot?: unknown;
   lastMessageAgentAt?: string | null;
   contact?: { name?: string; number?: string };
+  channel?: string | null;
+  whatsappId?: number | null;
+  whatsapp?: { type?: string | null } | null;
 };
 export type Contato = { id: number; name?: string; number?: string; wallets?: unknown[] };
 export type Vendedor = {

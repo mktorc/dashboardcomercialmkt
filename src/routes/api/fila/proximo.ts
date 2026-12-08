@@ -16,6 +16,7 @@ type Registro = {
   nome_lead?: string | null;
   telefone?: string | null;
   erro?: string | null;
+  canal?: string | null;
 };
 
 export const Route = createFileRoute("/api/fila/proximo")({
@@ -56,28 +57,42 @@ export const Route = createFileRoute("/api/fila/proximo")({
 
         if (!checkApiKey(request))
           return responder(fail("Chave inválida", 401), { resultado: "chave_invalida" });
+        // Canal: ?canal=instagram força; senão procura o atendimento no ClickMassa pelo telefone
+        // (até 3 s; na dúvida, rodízio normal).
+        const { canalPeloTelefone } = await import("@/lib/fila-canal.server");
+        const canalParam = text(url.searchParams.get("canal"))?.toLowerCase();
+        const canal =
+          canalParam === "instagram"
+            ? "instagram"
+            : canalParam
+              ? null
+              : await canalPeloTelefone(telefone);
         const signal = AbortSignal.timeout(DB_TIMEOUT_MS);
         try {
           if (teste) {
             // fila_previa aplica a mesma regra de fila_proximo (ativo + horário programado).
-            const { data, error } = await db.rpc("fila_previa").abortSignal(signal);
+            const { data, error } = await db
+              .rpc("fila_previa", { p_canal: canal })
+              .abortSignal(signal);
             if (error) throw error;
             const v = Array.isArray(data) ? data[0] : data;
             if (!v) return responder(fail("Nenhum vendedor ativo"), { resultado: "sem_vendedor" });
-            return responder(ok({ userId: v.cm_user_id, nome: v.nome, teste: true }), {
+            return responder(ok({ userId: v.cm_user_id, nome: v.nome, teste: true, canal }), {
               resultado: "teste",
+              canal,
               vendedor_nome: v.nome,
               vendedor_cm_user_id: v.cm_user_id,
             });
           }
           const { data, error } = await db
-            .rpc("fila_proximo", { p_nome: nomeLead, p_telefone: telefone })
+            .rpc("fila_proximo", { p_nome: nomeLead, p_telefone: telefone, p_canal: canal })
             .abortSignal(signal);
           if (error) throw error;
           const v = Array.isArray(data) ? data[0] : data;
           if (!v) return responder(fail("Nenhum vendedor ativo"), { resultado: "sem_vendedor" });
           return responder(ok({ userId: v.cm_user_id, nome: v.nome }), {
             resultado: "distribuido",
+            canal,
             vendedor_nome: v.nome,
             vendedor_cm_user_id: v.cm_user_id,
           });

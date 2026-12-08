@@ -44,6 +44,7 @@ type Vendedor = {
   email: string | null;
   ativo: boolean;
   ultimo_lead_at: string | null;
+  ultimo_lead_instagram_at?: string | null;
   usar_horario?: boolean;
   forcar_ativo?: boolean;
   pausado_ate?: string | null;
@@ -316,9 +317,16 @@ function ordenarFila(vs: Vendedor[], plantaoAgora: number[] = []) {
   const normal = vs.filter(disponivel);
   const plantao = vs.filter((v) => plantaoAgora.includes(v.id));
   const lista = normal.length ? normal : plantao.length ? plantao : vs.filter(cobrindo);
-  return lista.sort((a, b) => {
-    if (!a.ultimo_lead_at !== !b.ultimo_lead_at) return a.ultimo_lead_at ? 1 : -1;
-    const d = (a.ultimo_lead_at ?? "").localeCompare(b.ultimo_lead_at ?? "");
+  return porVez(lista, "ultimo_lead_at");
+}
+
+// Instagram tem rodízio próprio (mesmos vendedores e regras; só a vez é outra).
+function porVez(vs: Vendedor[], campo: "ultimo_lead_at" | "ultimo_lead_instagram_at") {
+  return [...vs].sort((a, b) => {
+    const x = a[campo] ?? null;
+    const y = b[campo] ?? null;
+    if (!x !== !y) return x ? 1 : -1;
+    const d = (x ?? "").localeCompare(y ?? "");
     return d || a.id - b.id;
   });
 }
@@ -602,6 +610,7 @@ function EquipeTab({
   });
 
   const posicao = new Map(fila.map((v, i) => [v.id, i + 1]));
+  const proximoInstagram = porVez(fila, "ultimo_lead_instagram_at")[0]?.id;
   // Recebendo primeiro (na ordem do rodízio), depois os parados por nome.
   const ordenados = [...lista].sort(
     (a, b) => (posicao.get(a.id) ?? 99) - (posicao.get(b.id) ?? 99) || a.nome.localeCompare(b.nome),
@@ -677,6 +686,15 @@ function EquipeTab({
                         Próximo
                       </Badge>
                     ) : null}
+                    {v.id === proximoInstagram ? (
+                      <Badge
+                        variant="outline"
+                        className="border-pink-500/30 bg-pink-500/15 text-pink-300"
+                        title="Próximo lead que chegar pelo Instagram vai para este vendedor"
+                      >
+                        Próximo Instagram
+                      </Badge>
+                    ) : null}
                     {v.usar_horario && v.forcar_ativo ? (
                       <Badge
                         variant="outline"
@@ -696,6 +714,11 @@ function EquipeTab({
                     <span title={v.ultimo_lead_at ? fmt(v.ultimo_lead_at) : undefined}>
                       Último lead {v.ultimo_lead_at ? haQuanto(v.ultimo_lead_at) : ": nenhum"}
                     </span>
+                    {v.ultimo_lead_instagram_at ? (
+                      <span title={fmt(v.ultimo_lead_instagram_at)}>
+                        Último do Instagram {haQuanto(v.ultimo_lead_instagram_at)}
+                      </span>
+                    ) : null}
                     <button
                       type="button"
                       className="flex min-h-6 items-center gap-1 text-left text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

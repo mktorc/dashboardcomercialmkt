@@ -9,6 +9,7 @@
 // - Qualquer evento de atendimento com dono: completa o dono real na simulação.
 import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { canalDoTicket } from "@/lib/fila-canal.server";
 import {
   registrarCarteirasRecentes,
   type Contato as ContatoCarteira,
@@ -296,7 +297,9 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
         const ultimaCliente = Number(t.lastMessageCustomerAt) || Date.parse(t.createdAt);
         if (t.queueId !== 7 && Date.now() - ultimaCliente < silencioMs) continue;
 
-        const { data: esc, error: e1 } = await db.rpc("fila_escolher");
+        // Lead do Instagram anda o rodízio do Instagram; os demais, o normal.
+        const canal = canalDoTicket(t);
+        const { data: esc, error: e1 } = await db.rpc("fila_escolher", { p_canal: canal });
         if (e1) throw new Error(e1.message);
         const v = (esc ?? [])[0] as
           { cm_user_id: number; nome: string; motivo: string } | undefined;
@@ -326,6 +329,7 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
           p_nome: l.nome,
           p_telefone: l.telefone,
           p_motivo: v.motivo,
+          p_canal: canal,
         });
         const agora = new Date();
         await db
@@ -343,7 +347,7 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
             ),
           })
           .eq("ticket_id", l.ticket_id);
-        out.transferidos.push(`${l.nome ?? l.ticket_id} → ${v.nome}`);
+        out.transferidos.push(`${l.nome ?? l.ticket_id} → ${v.nome}${canal ? ` (${canal})` : ""}`);
       } catch (e) {
         out.erros.push(`ticket ${l.ticket_id}: ${e instanceof Error ? e.message : String(e)}`);
       }

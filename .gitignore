@@ -37,3 +37,4 @@ dist-ssr
 
 # Estudo de precificação: cache local (dados comerciais internos)
 data/precificacao/
+.claude/settings.local.json
