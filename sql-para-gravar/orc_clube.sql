@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS public.clube_participants (
   codigo text NOT NULL UNIQUE,                    -- ORC-7K2F
   nome text NOT NULL,
   whatsapp text NOT NULL UNIQUE,                  -- formato internacional, só dígitos (5511987654321)
-  email text NOT NULL,
+  email text,                                     -- opcional desde 09/12/2026 (saiu do formulário)
   vinculo text NOT NULL CHECK (vinculo IN ('ja_alugou', 'reserva_futura')),
   reserva_ref text,                               -- código ou data da reserva (opcional)
   aceite_regulamento_at timestamptz NOT NULL,

@@ -104,7 +104,7 @@ function toque(v: unknown): Toque | null {
 export type Entrada = {
   nome: string;
   whatsapp: string;
-  email: string;
+  email: string | null;
   vinculo: "ja_alugou" | "reserva_futura";
   reserva_ref: string;
   novidades: boolean;
@@ -127,8 +127,8 @@ export function validar(
   if (!nome) erros.push({ campo: "nome", msg: "Escreva seu nome e sobrenome." });
   const whatsapp = normalizarTelefone(b["whatsapp"]);
   if (!whatsapp) erros.push({ campo: "whatsapp", msg: "Confira o número do seu WhatsApp." });
+  // E-mail saiu do formulário em 09/12/2026; se vier, guarda.
   const email = emailValido(b["email"]);
-  if (!email) erros.push({ campo: "email", msg: "Confira o seu e-mail." });
   const vinculo =
     b["vinculo"] === "ja_alugou" || b["vinculo"] === "reserva_futura" ? b["vinculo"] : null;
   if (!vinculo) erros.push({ campo: "vinculo", msg: "Conte qual é o seu vínculo com a ORC." });
@@ -185,7 +185,7 @@ export function validar(
     dados: {
       nome: nome!,
       whatsapp: whatsapp!,
-      email: email!,
+      email,
       vinculo: vinculo as Entrada["vinculo"],
       reserva_ref: limpar(b["reserva_ref"], 80),
       novidades: b["novidades"] === true,
@@ -378,7 +378,7 @@ export async function enviarMetaCapi(d: Entrada, ip: string, userAgent: string):
               action_source: "website",
               event_source_url: d.page_url || undefined,
               user_data: {
-                em: [sha256(d.email)],
+                em: d.email ? [sha256(d.email)] : undefined,
                 ph: [sha256(d.whatsapp)],
                 fbp: d.fbp || undefined,
                 fbc: d.fbc || undefined,

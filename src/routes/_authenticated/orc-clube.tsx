@@ -50,7 +50,7 @@ type Participante = {
   codigo: string;
   nome: string;
   whatsapp: string;
-  email: string;
+  email: string | null;
   vinculo: "ja_alugou" | "reserva_futura";
   reserva_ref: string | null;
   novidades: boolean;
@@ -108,7 +108,8 @@ const MOTIVOS = [
 const PREMIOS = [
   "Diária grátis (até US$ 40)",
   "Voucher de combustível (US$ 40)",
-  "Voucher de pedágio (US$ 25) + upgrade (até US$ 70)",
+  "Voucher de pedágio (US$ 25)",
+  "Upgrade de categoria (até US$ 70)",
 ];
 
 const TODOS = "__todos";
@@ -251,7 +252,7 @@ function OrcClubePage() {
         return (
           p.nome.toLowerCase().includes(termo) ||
           p.codigo.toLowerCase().includes(termo) ||
-          p.email.includes(termo) ||
+          !!p.email?.includes(termo) ||
           (!!termoDig && p.whatsapp.includes(termoDig))
         );
       }),
@@ -550,7 +551,7 @@ function OrcClubePage() {
                       >
                         {tel(p.whatsapp)}
                       </a>{" "}
-                      · {p.email} · inscrito em {dataHoraBR(p.created_at)} · origem{" "}
+                      {p.email ? ` · ${p.email}` : ""} · inscrito em {dataHoraBR(p.created_at)} · origem{" "}
                       {p.origem ?? "direto"}
                     </p>
                     <p className="text-sm">
@@ -558,13 +559,13 @@ function OrcClubePage() {
                       {c > 0 && (
                         <span className="text-muted-foreground">
                           {" "}
-                          · prêmios: {PREMIOS.slice(0, Math.min(c, 3)).join(" + ")}
+                          · prêmios: {PREMIOS.slice(0, Math.min(c, PREMIOS.length)).join(" + ")}
                         </span>
                       )}
-                      {c > 3 && (
+                      {c > PREMIOS.length && (
                         <span className="text-amber-700 dark:text-amber-300">
                           {" "}
-                          · passou do 3º degrau (ver regulamento)
+                          · passou do 4º degrau (ver regulamento)
                         </span>
                       )}
                     </p>
@@ -710,7 +711,7 @@ function TopIndicador({
                 <span className="font-mono text-xs text-muted-foreground">{r.p?.codigo}</span>
               </p>
               <p className="text-xs text-muted-foreground">
-                {r.p ? `+${r.p.whatsapp} · ${r.p.email}` : ""}
+                {r.p ? `+${r.p.whatsapp}${r.p.email ? ` · ${r.p.email}` : ""}` : ""}
               </p>
             </div>
             <span className="tabular-nums text-foreground">{r.n} locações</span>
