@@ -59,6 +59,22 @@ export function hojeOrlando(agora = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(agora);
 }
 
+/** Momento como relógio de parede (minutos desde 1970, sem fuso): para comparar datas e horas. */
+export const momento = (dia: string, minutos: number) => diaNum(dia) * 1440 + minutos;
+
+/** Agora em Orlando, como relógio de parede (mesma escala de momento()). */
+export function agoraOrlando(agora = new Date()): number {
+  const p = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    hour: "numeric",
+    minute: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(agora);
+  const h = Number(p.find((x) => x.type === "hour")?.value ?? 0);
+  const m = Number(p.find((x) => x.type === "minute")?.value ?? 0);
+  return momento(hojeOrlando(agora), h * 60 + m);
+}
+
 /** Valor de um campo customizado (pode vir texto, número ou lista). */
 export function textoCampo(v: unknown): string | null {
   if (Array.isArray(v)) v = v[0];
@@ -127,36 +143,84 @@ export function lerDia(raw: string | null, aPartirDe: string): string | null {
   return valido(base + 1, m, d);
 }
 
+/** Sem horário no campo: meio-dia. */
+export const HORA_PADRAO = 12 * 60;
+
+/**
+ * Horário (minutos do dia) de "data e hora de entrega/retorno"; null se não houver.
+ * ISO: o horário digitado (em Brasília, ver lerDia). Texto: "09H", "12:00", "17h", "20 hs", "18.30".
+ */
+export function lerHora(raw: string | null): number | null {
+  if (!raw) return null;
+  const t = sem(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}t\d{2}:\d{2}/.test(t)) {
+    if (!/z$/.test(t)) return +t.slice(11, 13) * 60 + +t.slice(14, 16);
+    const p = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo",
+      hour: "numeric",
+      minute: "numeric",
+      hourCycle: "h23",
+    }).formatToParts(new Date(raw));
+    return (
+      Number(p.find((x) => x.type === "hour")?.value ?? 0) * 60 +
+      Number(p.find((x) => x.type === "minute")?.value ?? 0)
+    );
+  }
+  // Tira as datas do texto antes de procurar a hora.
+  const semData = t
+    .replace(/(?<!\d)\d{1,2}\s*\/\s*\d{1,2}(?:\s*\/\s*\d{2,4})?(?!\d)/g, " ")
+    .replace(
+      /(?<!\d)\d{1,2}\s*(?:de\s+)?(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*(?:\s+(?:de\s+)?\d{4})?/g,
+      " ",
+    );
+  const x =
+    semData.match(/(?<!\d)(\d{1,2})\s*(?::|\.)\s*(\d{2})(?!\d)/) ??
+    semData.match(/(?<!\d)(\d{1,2})\s*h(?:s|rs|oras)?\s*(\d{2})?(?!\d)/);
+  if (!x) return null;
+  const h = +x[1]!;
+  const m = x[2] ? +x[2] : 0;
+  return h < 24 && m < 60 ? h * 60 + m : null;
+}
+
 export type Config = {
   previaDiasAntes: number;
-  ganhoDiasAposRetorno: number;
+  /** Ganho: dias depois de entrar em Reserva concluída. */
+  ganhoDiasAposConcluida: number;
+};
+
+/** Prazos fixos do fluxo do Sucesso do Cliente (desenho de 09/12/2026). */
+export const PRAZOS = {
+  chegadaDiasAntes: 2,
+  andamentoDiasDepois: 1,
+  saidaHorasAntes: 48,
+  concluidaHorasDepois: 3,
+  /** Pesquisa de satisfação (encerrar o atendimento): 1 dia depois de entrar em Concluída. */
+  satisfacaoHorasDepoisConcluida: 24,
 };
 
 /**
- * Etapa em que o card deveria estar hoje (só pelas datas).
- *  Prévia: a partir de N dias antes da entrega · Chegada: dia da entrega e o seguinte ·
- *  Andamento: daí até a véspera do retorno · Saída: dia do retorno e o seguinte ·
- *  Concluída: 2 dias depois do retorno · Ganho: G dias depois do retorno.
- * Locação curta: Saída vence Chegada. Sem retorno, para em Andamento.
+ * Etapa em que o card deveria estar agora (momentos em relógio de parede de Orlando).
+ *  Prévia: N dias antes da chegada · Chegada: 2 dias antes da chegada · Andamento: 1 dia depois
+ *  da chegada · Saída: 48 h antes da devolução · Concluída: 3 h depois da devolução.
+ * Locação curta: vale a etapa mais adiantada. Sem retorno, para em Andamento.
  */
 export function etapaPelasDatas(
-  hoje: string,
+  agora: number,
   entrega: string,
-  retorno: string | null,
+  retorno: { dia: string; minutos: number } | null,
   cfg: Config,
-): { etapa: number; ganho: boolean } {
-  const h = diaNum(hoje);
+): number {
+  const hoje = Math.floor(agora / 1440);
   const e = diaNum(entrega);
   if (retorno) {
-    const r = diaNum(retorno);
-    if (h >= r + cfg.ganhoDiasAposRetorno) return { etapa: ETAPAS.concluida, ganho: true };
-    if (h >= r + 2) return { etapa: ETAPAS.concluida, ganho: false };
-    if (h >= r) return { etapa: ETAPAS.saida, ganho: false };
+    const r = momento(retorno.dia, retorno.minutos);
+    if (agora >= r + PRAZOS.concluidaHorasDepois * 60) return ETAPAS.concluida;
+    if (agora >= r - PRAZOS.saidaHorasAntes * 60) return ETAPAS.saida;
   }
-  if (h >= e + 2) return { etapa: ETAPAS.andamento, ganho: false };
-  if (h >= e) return { etapa: ETAPAS.chegada, ganho: false };
-  if (h >= e - cfg.previaDiasAntes) return { etapa: ETAPAS.previa, ganho: false };
-  return { etapa: ETAPAS.boasVindas, ganho: false };
+  if (hoje >= e + PRAZOS.andamentoDiasDepois) return ETAPAS.andamento;
+  if (hoje >= e - PRAZOS.chegadaDiasAntes) return ETAPAS.chegada;
+  if (hoje >= e - cfg.previaDiasAntes) return ETAPAS.previa;
+  return ETAPAS.boasVindas;
 }
 
 export type Situacao =
@@ -186,10 +250,12 @@ export type Card = {
   retornoRaw: string | null;
   duplicado: boolean; // o contato tem outro card aberto no funil (as datas são do contato)
   teste: boolean; // card de teste: ignora o corte
+  /** Quando entrou em Reserva concluída (momento, relógio de Orlando); null se não está lá. */
+  entrouConcluidaEm: number | null;
 };
 
-/** O que fazer com um card hoje. Só avança (nunca volta) e pula direto para a etapa certa. */
-export function decidir(card: Card, hoje: string, corte: string, cfg: Config): Decisao {
+/** O que fazer com um card agora. Só avança (nunca volta) e pula direto para a etapa certa. */
+export function decidir(card: Card, agora: number, corte: string, cfg: Config): Decisao {
   const base = { entrega: null, retorno: null, etapaAlvo: null, statusAlvo: null } as const;
   if (card.status !== "open") return { ...base, situacao: "fora", motivo: `status ${card.status}` };
   if (!ETAPAS_MOVIVEIS.includes(card.etapa))
@@ -234,17 +300,22 @@ export function decidir(card: Card, hoje: string, corte: string, cfg: Config): D
       motivo: "entrega antes do dia em que a automação foi ligada",
     };
 
-  const alvo = etapaPelasDatas(hoje, entrega, retorno, cfg);
-  if (alvo.etapa > card.etapa)
-    // Ganho só a partir de Concluída, numa execução seguinte (o fluxo de Concluída dispara antes).
+  const ret = retorno ? { dia: retorno, minutos: lerHora(card.retornoRaw) ?? HORA_PADRAO } : null;
+  const alvo = etapaPelasDatas(agora, entrega, ret, cfg);
+  if (alvo > card.etapa)
     return {
       ...comDatas,
       situacao: "mover",
       motivo: retorno ? null : "sem retorno: vai até Andamento",
-      etapaAlvo: alvo.etapa,
+      etapaAlvo: alvo,
       statusAlvo: "open",
     };
-  if (alvo.ganho && card.etapa === ETAPAS.concluida)
+  // Ganho: N dias depois de entrar em Concluída (a pesquisa de satisfação sai antes, com 1 dia).
+  if (
+    card.etapa === ETAPAS.concluida &&
+    card.entrouConcluidaEm != null &&
+    agora >= card.entrouConcluidaEm + cfg.ganhoDiasAposConcluida * 1440
+  )
     return {
       ...comDatas,
       situacao: "mover",

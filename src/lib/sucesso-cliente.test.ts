@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { campo, decidir, etapaPelasDatas, hojeOrlando, lerDia, type Card } from "./sucesso-cliente";
+import {
+  agoraOrlando,
+  campo,
+  decidir,
+  etapaPelasDatas,
+  hojeOrlando,
+  lerDia,
+  lerHora,
+  momento,
+  type Card,
+} from "./sucesso-cliente";
 
-const cfg = { previaDiasAntes: 7, ganhoDiasAposRetorno: 3 };
+const cfg = { previaDiasAntes: 7, ganhoDiasAposConcluida: 3 };
 
 describe("lerDia", () => {
   it("ISO em UTC: vale o dia digitado em Brasília", () => {
@@ -45,27 +55,47 @@ describe("campo", () => {
   });
 });
 
+describe("lerHora", () => {
+  it("ISO em UTC volta para o horário digitado em Brasília; texto com vários formatos", () => {
+    expect(lerHora("2026-12-05T03:00:00.000Z")).toBe(0);
+    expect(lerHora("2026-12-05T18:31:00.000Z")).toBe(15 * 60 + 31);
+    expect(lerHora("21/12 MCO 09H")).toBe(9 * 60);
+    expect(lerHora("27/10 12:00")).toBe(12 * 60);
+    expect(lerHora("12 de dezembro às 20 hs")).toBe(20 * 60);
+    expect(lerHora("05 de Novembro as 18.30")).toBe(18 * 60 + 30);
+    expect(lerHora("25/10 - 14h")).toBe(14 * 60);
+    expect(lerHora("21/12 MCO")).toBe(null);
+  });
+});
+
+const m = (dia: string, hhmm = "12:00") => {
+  const [h, mi] = hhmm.split(":").map(Number);
+  return momento(dia, h! * 60 + mi!);
+};
+
 describe("etapaPelasDatas", () => {
   const e = "2026-12-20";
-  const r = "2026-12-30";
-  const at = (hoje: string) => etapaPelasDatas(hoje, e, r, cfg);
-  it("segue a linha do tempo", () => {
-    expect(at("2026-12-12").etapa).toBe(8);
-    expect(at("2026-12-13").etapa).toBe(9);
-    expect(at("2026-12-20").etapa).toBe(10);
-    expect(at("2026-12-21").etapa).toBe(10);
-    expect(at("2026-12-22").etapa).toBe(11);
-    expect(at("2026-12-29").etapa).toBe(11);
-    expect(at("2026-12-30").etapa).toBe(12);
-    expect(at("2026-12-31").etapa).toBe(12);
-    expect(at("2027-01-01")).toEqual({ etapa: 13, ganho: false });
-    expect(at("2027-01-02")).toEqual({ etapa: 13, ganho: true });
+  const r = { dia: "2026-12-30", minutos: 10 * 60 }; // devolução 30/12 10:00
+  const at = (dia: string, hhmm?: string) => etapaPelasDatas(m(dia, hhmm), e, r, cfg);
+  it("segue o fluxo do Sucesso do Cliente", () => {
+    expect(at("2026-12-12")).toBe(8);
+    expect(at("2026-12-13", "00:00")).toBe(9); // 7 dias antes
+    expect(at("2026-12-17", "23:59")).toBe(9);
+    expect(at("2026-12-18", "00:00")).toBe(10); // 2 dias antes
+    expect(at("2026-12-20")).toBe(10);
+    expect(at("2026-12-21", "00:00")).toBe(11); // 1 dia depois
+    expect(at("2026-12-28", "09:59")).toBe(11);
+    expect(at("2026-12-28", "10:00")).toBe(12); // 48 h antes da devolução
+    expect(at("2026-12-30", "12:59")).toBe(12);
+    expect(at("2026-12-30", "13:00")).toBe(13); // 3 h depois da devolução
   });
-  it("locação curta: Saída vence Chegada", () => {
-    expect(etapaPelasDatas("2026-12-21", "2026-12-20", "2026-12-21", cfg).etapa).toBe(12);
+  it("locação curta: vale a etapa mais adiantada", () => {
+    expect(
+      etapaPelasDatas(m("2026-12-19"), "2026-12-20", { dia: "2026-12-21", minutos: 600 }, cfg),
+    ).toBe(12);
   });
   it("sem retorno para em Andamento", () => {
-    expect(etapaPelasDatas("2027-03-01", e, null, cfg).etapa).toBe(11);
+    expect(etapaPelasDatas(m("2027-03-01"), e, null, cfg)).toBe(11);
   });
 });
 
@@ -74,65 +104,68 @@ describe("decidir", () => {
     etapa: 8,
     status: "open",
     criadoEm: "2026-11-15T12:00:00Z",
-    entregaRaw: "2026-12-20T10:00:00.000Z",
-    retornoRaw: "2026-12-30T10:00:00.000Z",
+    entregaRaw: "2026-12-20T13:00:00.000Z",
+    retornoRaw: "2026-12-30T13:00:00.000Z", // 30/12 10:00 em Brasília
     duplicado: false,
     teste: false,
+    entrouConcluidaEm: null,
     ...c,
   });
   const corte = "2026-12-09";
   it("pula direto para a etapa certa e nunca volta", () => {
-    expect(decidir(card({}), "2026-12-23", corte, cfg)).toMatchObject({
+    expect(decidir(card({}), m("2026-12-23"), corte, cfg)).toMatchObject({
       situacao: "mover",
       etapaAlvo: 11,
       statusAlvo: "open",
     });
-    expect(decidir(card({ etapa: 12 }), "2026-12-23", corte, cfg).situacao).toBe("em_dia");
+    expect(decidir(card({ etapa: 12 }), m("2026-12-23"), corte, cfg).situacao).toBe("em_dia");
   });
-  it("Ganho só a partir de Concluída", () => {
-    expect(decidir(card({ etapa: 11 }), "2027-01-05", corte, cfg)).toMatchObject({
+  it("Ganho: 3 dias depois de entrar em Concluída", () => {
+    const entrou = m("2026-12-30", "13:00");
+    expect(decidir(card({ etapa: 11 }), m("2027-01-05"), corte, cfg)).toMatchObject({
       etapaAlvo: 13,
       statusAlvo: "open",
     });
-    expect(decidir(card({ etapa: 13 }), "2027-01-05", corte, cfg)).toMatchObject({
-      etapaAlvo: 13,
-      statusAlvo: "won",
-    });
-    expect(decidir(card({ etapa: 13 }), "2027-01-01", corte, cfg).situacao).toBe("em_dia");
+    expect(
+      decidir(card({ etapa: 13, entrouConcluidaEm: entrou }), m("2027-01-02", "12:59"), corte, cfg)
+        .situacao,
+    ).toBe("em_dia");
+    expect(
+      decidir(card({ etapa: 13, entrouConcluidaEm: entrou }), m("2027-01-02", "13:00"), corte, cfg),
+    ).toMatchObject({ etapaAlvo: 13, statusAlvo: "won" });
+    expect(decidir(card({ etapa: 13 }), m("2027-02-01"), corte, cfg).situacao).toBe("em_dia");
   });
   it("não mexe em Novas reservas, Cancelada, fechados e duplicados", () => {
-    expect(decidir(card({ etapa: 7 }), "2026-12-23", corte, cfg).situacao).toBe("fora");
-    expect(decidir(card({ etapa: 14 }), "2026-12-23", corte, cfg).situacao).toBe("fora");
-    expect(decidir(card({ status: "won" }), "2026-12-23", corte, cfg).situacao).toBe("fora");
-    expect(decidir(card({ duplicado: true }), "2026-12-23", corte, cfg).situacao).toBe("duplicado");
+    expect(decidir(card({ etapa: 7 }), m("2026-12-23"), corte, cfg).situacao).toBe("fora");
+    expect(decidir(card({ etapa: 14 }), m("2026-12-23"), corte, cfg).situacao).toBe("fora");
+    expect(decidir(card({ status: "won" }), m("2026-12-23"), corte, cfg).situacao).toBe("fora");
+    expect(decidir(card({ duplicado: true }), m("2026-12-23"), corte, cfg).situacao).toBe(
+      "duplicado",
+    );
   });
   it("corte, datas faltando e suspeitas", () => {
-    expect(
-      decidir(card({ entregaRaw: "2026-12-05T10:00:00Z" }), "2026-12-23", corte, cfg).situacao,
-    ).toBe("antes_do_corte");
-    expect(
-      decidir(card({ entregaRaw: "2026-12-05T10:00:00Z", teste: true }), "2026-12-23", corte, cfg)
-        .situacao,
-    ).toBe("mover");
-    expect(decidir(card({ entregaRaw: null }), "2026-12-23", corte, cfg).situacao).toBe("sem_data");
-    expect(decidir(card({ entregaRaw: "a confirmar" }), "2026-12-23", corte, cfg).situacao).toBe(
-      "ilegivel",
-    );
-    expect(
-      decidir(card({ entregaRaw: "2026-01-18T01:00:00.000Z" }), "2026-12-23", corte, cfg).situacao,
-    ).toBe("suspeita");
-    expect(
-      decidir(card({ retornoRaw: "2026-12-10T10:00:00Z" }), "2026-12-23", corte, cfg).situacao,
-    ).toBe("suspeita");
+    const at = (c: Partial<Card>) => decidir(card(c), m("2026-12-23"), corte, cfg).situacao;
+    expect(at({ entregaRaw: "2026-12-05T10:00:00Z" })).toBe("antes_do_corte");
+    expect(at({ entregaRaw: "2026-12-05T10:00:00Z", teste: true })).toBe("mover");
+    expect(at({ entregaRaw: null })).toBe("sem_data");
+    expect(at({ entregaRaw: "a confirmar" })).toBe("ilegivel");
+    expect(at({ entregaRaw: "2026-01-18T01:00:00.000Z" })).toBe("suspeita");
+    expect(at({ retornoRaw: "2026-12-10T10:00:00Z" })).toBe("suspeita");
   });
   it("texto sem ano usa a criação do card", () => {
     const d = decidir(
       card({ entregaRaw: "21/12 MCO 09H", retornoRaw: "05/01 MCO 07H" }),
-      "2026-12-23",
+      m("2026-12-23"),
       corte,
       cfg,
     );
     expect(d).toMatchObject({ entrega: "2026-12-21", retorno: "2027-01-05", etapaAlvo: 11 });
+  });
+});
+
+describe("agoraOrlando", () => {
+  it("relógio de Orlando", () => {
+    expect(agoraOrlando(new Date("2026-12-10T03:30:00Z"))).toBe(m("2026-12-09", "22:30"));
   });
 });
 

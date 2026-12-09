@@ -1,6 +1,14 @@
 import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { campo, decidir, hojeOrlando, type Decisao } from "@/lib/sucesso-cliente";
+import {
+  agoraOrlando,
+  campo,
+  decidir,
+  hojeOrlando,
+  momento,
+  PRAZOS,
+  type Decisao,
+} from "@/lib/sucesso-cliente";
 
 // Automação do funil Sucesso do Cliente. Roda no GitHub Actions depois da sincronização de
 // oportunidades (scripts/sync/sucesso-cliente.ts), sem gastar o CPU da Vercel.
@@ -95,10 +103,12 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
   const cfg = cfgRow as Cfg;
   const testes = new Set((cfg.teste_opportunity_ids ?? []).map(String));
   const hoje = hojeOrlando();
+  const agora = agoraOrlando();
   const corte = cfg.ligado_em ?? hoje; // desligada: simula como se ligasse hoje
+  // A coluna ganho_dias_apos_retorno guarda, desde 09/12, os dias depois de entrar em Concluída.
   const regras = {
     previaDiasAntes: cfg.previa_dias_antes,
-    ganhoDiasAposRetorno: cfg.ganho_dias_apos_retorno,
+    ganhoDiasAposConcluida: cfg.ganho_dias_apos_retorno,
   };
 
   // Candidatos: abertos do funil no banco (sync de hora em hora) + cards de teste.
@@ -161,6 +171,33 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
         (abertosPorContato.get(String(o["contactId"])) ?? 0) + 1,
       );
 
+  // Movimentos já feitos (nunca repete o mesmo destino, mesmo que a equipe puxe o card de volta),
+  // com o momento (relógio de Orlando) em que a automação levou cada card para Concluída.
+  const feitos = new Set<string>();
+  const entrouConcluidaPorNos = new Map<string, number>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db
+      .from("cs_automacao_log")
+      .select("opportunity_id, para_etapa, para_status, criado_em")
+      .eq("resultado", "ok")
+      .range(from, from + 999);
+    if (error) return { ok: false, resumo: { erro: `cs_automacao_log: ${error.message}` } };
+    (data ?? []).forEach((r) => {
+      feitos.add(`${r.opportunity_id}|${r.para_etapa}|${r.para_status}`);
+      if (r.para_etapa === 13 && r.para_status === "open")
+        entrouConcluidaPorNos.set(String(r.opportunity_id), agoraOrlando(new Date(r.criado_em)));
+    });
+    if ((data ?? []).length < 1000) break;
+  }
+  /** Entrada em Concluída: a hora do nosso movimento; se foi a equipe, o dia do ClickMassa (meio-dia). */
+  const entrouConcluida = (o: Obj): number | null => {
+    if (Number(o["pipelineStepId"]) !== 13) return null;
+    const nosso = entrouConcluidaPorNos.get(String(o["id"]));
+    if (nosso != null) return nosso;
+    const dia = String(o["pipelineUpdatedAt"] ?? "").slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(dia) ? momento(dia, 12 * 60) : null;
+  };
+
   type Linha = { o: Obj; d: Decisao; entregaRaw: string | null; retornoRaw: string | null };
   const linhas: Linha[] = lidos.map((o) => {
     const cf = ((o["contact"] as Obj | undefined)?.["customFields"] ?? {}) as Obj;
@@ -175,26 +212,14 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
         retornoRaw,
         duplicado: (abertosPorContato.get(String(o["contactId"])) ?? 0) > 1,
         teste: testes.has(String(o["id"])),
+        entrouConcluidaEm: entrouConcluida(o),
       },
-      hoje,
+      agora,
       corte,
       regras,
     );
     return { o, d, entregaRaw, retornoRaw };
   });
-
-  // Movimentos já feitos (nunca repete o mesmo destino, mesmo que a equipe puxe o card de volta).
-  const feitos = new Set<string>();
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await db
-      .from("cs_automacao_log")
-      .select("opportunity_id, para_etapa, para_status")
-      .eq("resultado", "ok")
-      .range(from, from + 999);
-    if (error) return { ok: false, resumo: { erro: `cs_automacao_log: ${error.message}` } };
-    (data ?? []).forEach((r) => feitos.add(`${r.opportunity_id}|${r.para_etapa}|${r.para_status}`));
-    if ((data ?? []).length < 1000) break;
-  }
 
   // Mover dispara o fluxo do ClickMassa na hora (e a Espera em dias conta dali): só de dia em Orlando.
   // A simulação roda toda hora.
@@ -278,7 +303,7 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
     }
   }
 
-  // Concluída → encerra o atendimento com "Encerramento (Pesquisa) CS", como a equipe faz na
+  // 1 dia depois de Concluída → encerra o atendimento com "Encerramento (Pesquisa) CS", como a equipe faz na
   // oportunidade: é o encerramento que dispara a pesquisa de satisfação (fluxo 72/79).
   // Só nos cards que a própria automação levou para Concluída, uma vez por card. Atendimento já
   // fechado: não faz nada (a pesquisa já saiu quando a equipe encerrou).
@@ -288,9 +313,12 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
   for (const l of linhas) {
     const id = String(l.o["id"]);
     if (!feitos.has(`${id}|13|open`) || feitos.has(`${id}|13|encerrado`)) continue;
-    // Movido agora, ou ainda aberto em Concluída (retentativa); se a equipe tirou de lá, não encerra.
+    // Ainda aberto em Concluída (se a equipe tirou de lá, não encerra) e 1 dia depois de a
+    // automação levá-lo para lá (a pesquisa de satisfação sai no dia seguinte, como no fluxo).
     const emConcluida = l.o["status"] === "open" && Number(l.o["pipelineStepId"]) === 13;
-    if (!emConcluida && !l.d.motivo?.startsWith("movido agora")) continue;
+    const entrou = entrouConcluidaPorNos.get(id);
+    if (!emConcluida || entrou == null) continue;
+    if (agora < entrou + PRAZOS.satisfacaoHorasDepoisConcluida * 60) continue;
     if (!(cfg.ativo && (!cfg.modo_teste || testes.has(id)) && horarioComercial)) continue;
     const r = await encerrarAtendimento(base, headers, token, Number(l.o["contactId"]));
     if (r.resultado === "sem_aberto") {
@@ -318,7 +346,7 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
   }
 
   // Foto de agora para a tela (substitui a anterior).
-  const agora = new Date().toISOString();
+  const agoraIso = new Date().toISOString();
   const previa = linhas
     .filter((l) => l.d.situacao !== "fora")
     .map((l) => ({
@@ -334,7 +362,7 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
       retorno_raw: l.retornoRaw,
       situacao: l.d.situacao,
       motivo: l.d.motivo,
-      atualizado_em: agora,
+      atualizado_em: agoraIso,
     }));
   for (let i = 0; i < previa.length; i += 500) {
     const { error } = await db
@@ -342,7 +370,7 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
       .upsert(previa.slice(i, i + 500), { onConflict: "opportunity_id" });
     if (error) return { ok: false, resumo: { erro: `cs_automacao_previa: ${error.message}` } };
   }
-  await db.from("cs_automacao_previa").delete().lt("atualizado_em", agora);
+  await db.from("cs_automacao_previa").delete().lt("atualizado_em", agoraIso);
 
   const contagem: Record<string, number> = {};
   linhas.forEach((l) => (contagem[l.d.situacao] = (contagem[l.d.situacao] ?? 0) + 1));
@@ -363,7 +391,7 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
   };
   await db
     .from("cs_automacao_config")
-    .update({ ultima_execucao: agora, ultimo_resumo: resumo })
+    .update({ ultima_execucao: agoraIso, ultimo_resumo: resumo })
     .eq("id", 1);
   return { ok: errosMover === 0 && errosEncerrar === 0, resumo };
 }

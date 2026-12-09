@@ -218,7 +218,7 @@ function SucessoClientePage() {
                 onSalvar={(n) => salvar.mutate({ previa_dias_antes: n })}
               />
               <Numero
-                rotulo="Ganho: dias depois do retorno"
+                rotulo="Ganho: dias depois de entrar em Concluída"
                 valor={cfg.ganho_dias_apos_retorno}
                 min={2}
                 desabilitado={!d?.admin || salvar.isPending}
@@ -234,14 +234,14 @@ function SucessoClientePage() {
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Regra: Prévia a partir de {cfg.previa_dias_antes} dias antes da entrega · Chegada no
-              dia da entrega e no seguinte · Andamento até a véspera do retorno · Saída no dia do
-              retorno e no seguinte · Concluída 2 dias depois do retorno · Ganho{" "}
-              {cfg.ganho_dias_apos_retorno} dias depois do retorno. Ao chegar em Concluída, encerra
-              o atendimento com "Encerramento (Pesquisa) CS", o que dispara a pesquisa de
-              satisfação. Move só das 9h às 19h de Orlando. Só avança, nunca volta, e pula direto
-              para a etapa certa. Não mexe em Novas reservas nem em Cancelada.{" "}
-              {!d?.admin && "Só Admin muda a configuração."}
+              Regra (chegada = data de entrega): Prévia {cfg.previa_dias_antes} dias antes da
+              chegada · Chegada 2 dias antes da chegada · Andamento 1 dia depois da chegada · Saída
+              48 h antes da data e hora de devolução · Concluída 3 h depois da devolução · 1 dia
+              depois, encerra o atendimento com "Encerramento (Pesquisa) CS" (dispara a pesquisa de
+              satisfação) · Ganho {cfg.ganho_dias_apos_retorno} dias depois de entrar em Concluída.
+              Sem horário no campo, conta meio-dia. Move só das 9h às 19h de Orlando. Só avança,
+              nunca volta, e pula direto para a etapa certa. Não mexe em Novas reservas nem em
+              Cancelada. {!d?.admin && "Só Admin muda a configuração."}
             </p>
           </Card>
         )}
