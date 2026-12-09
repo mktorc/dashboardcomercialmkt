@@ -45,6 +45,12 @@ jobs:
           FROM: ${{ inputs.from }}
           TO: ${{ inputs.to }}
         run: bun scripts/sync/clickmassa.ts oportunidades "$FROM" "$TO"
+      # Funil Sucesso do Cliente: move os cards pelas datas de entrega/retorno (desligada = só simula).
+      # Falha aqui não derruba a sincronização acima, que já gravou.
+      - name: Automação Sucesso do Cliente
+        if: env.CLICKMASSA_EMAIL != '' && !cancelled()
+        continue-on-error: true
+        run: bun scripts/sync/sucesso-cliente.ts
       - name: Chamar a sincronização de oportunidades (fallback na Vercel)
         if: env.CLICKMASSA_EMAIL == ''
         env:

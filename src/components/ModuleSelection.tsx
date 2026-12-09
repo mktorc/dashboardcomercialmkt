@@ -20,6 +20,7 @@ import {
   BookOpen,
   LayoutDashboard,
   Gift,
+  HeartHandshake,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -100,6 +101,15 @@ const MODULES = [
     description:
       "Inscrições e indicações do programa de indicação: status, prêmios e Top Indicador.",
     cta: "Acessar ORC Clube",
+  },
+  {
+    page: "sucesso-cliente" as PageKey,
+    to: "/sucesso-cliente",
+    icon: HeartHandshake,
+    title: "Sucesso do Cliente",
+    description:
+      "Automação do funil: move os cards pelas datas de entrega e retorno e lista as reservas sem data.",
+    cta: "Acessar Sucesso do Cliente",
   },
 ] as const;
 
