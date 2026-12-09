@@ -13,6 +13,61 @@ type Obj = Record<string, unknown>;
 const ETAPAS_LIDAS = [7, 8, 9, 10, 11, 12, 13];
 const HORA_INICIO = 9; // Orlando
 const HORA_FIM = 19;
+/** Motivo de encerramento "Encerramento (Pesquisa) CS" (GET /closing-reason). */
+const MOTIVO_ENCERRAMENTO_PESQUISA_CS = 313;
+
+/**
+ * Encerra o último atendimento do contato, com a mesma chamada do botão "Fechar atendimento" do
+ * ClickMassa (GET /tickets/{contato}/lastTicket e PUT /tickets/{id}).
+ */
+async function encerrarAtendimento(
+  base: string,
+  headers: Record<string, string>,
+  token: string,
+  contactId: number,
+): Promise<{ resultado: "encerrado" | "sem_aberto" | "erro"; erro: string | null }> {
+  try {
+    const r = await fetch(`${base}/tickets/${contactId}/lastTicket`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (r.status === 404) return { resultado: "sem_aberto", erro: "contato sem atendimento" };
+    if (!r.ok) return { resultado: "erro", erro: `lastTicket HTTP ${r.status}` };
+    const t = (await r.json()) as Obj;
+    if (t["id"] == null) return { resultado: "sem_aberto", erro: "contato sem atendimento" };
+    if (t["status"] !== "open" && t["status"] !== "pending")
+      return { resultado: "sem_aberto", erro: `atendimento ${t["id"]} já ${t["status"]}` };
+    // userId: o usuário da integração (o mesmo do login), como a tela manda o usuário logado.
+    const userId = Number(
+      (JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString() || "{}") as Obj)[
+        "id"
+      ],
+    );
+    const put = await fetch(`${base}/tickets/${t["id"]}`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        status: "closed",
+        userId: Number.isFinite(userId) ? userId : null,
+        reason: MOTIVO_ENCERRAMENTO_PESQUISA_CS,
+        startTicket: false,
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (put.ok) return { resultado: "encerrado", erro: null };
+    // Confere antes de chamar de erro (tempo esgotado pode ter encerrado mesmo assim).
+    const again = await fetch(`${base}/tickets/${contactId}/lastTicket`, { headers });
+    const t2 = again.ok ? ((await again.json()) as Obj) : null;
+    if (t2 && t2["id"] === t["id"] && t2["status"] === "closed")
+      return { resultado: "encerrado", erro: null };
+    return {
+      resultado: "erro",
+      erro: `encerrar HTTP ${put.status}: ${(await put.text().catch(() => "")).slice(0, 200)}`,
+    };
+  } catch (e) {
+    return { resultado: "erro", erro: e instanceof Error ? e.message : String(e) };
+  }
+}
 
 type Cfg = {
   ativo: boolean;
@@ -217,8 +272,49 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
           movidos,
         },
       };
-    if (!erro)
+    if (!erro) {
+      if (l.d.etapaAlvo === 13 && l.d.statusAlvo === "open") feitos.add(chave);
       l.d = { ...l.d, situacao: "em_dia", motivo: `movido agora (de ${l.o["pipelineStepId"]})` };
+    }
+  }
+
+  // Concluída → encerra o atendimento com "Encerramento (Pesquisa) CS", como a equipe faz na
+  // oportunidade: é o encerramento que dispara a pesquisa de satisfação (fluxo 72/79).
+  // Só nos cards que a própria automação levou para Concluída, uma vez por card. Atendimento já
+  // fechado: não faz nada (a pesquisa já saiu quando a equipe encerrou).
+  let encerrados = 0;
+  let semAtendimentoAberto = 0;
+  let errosEncerrar = 0;
+  for (const l of linhas) {
+    const id = String(l.o["id"]);
+    if (!feitos.has(`${id}|13|open`) || feitos.has(`${id}|13|encerrado`)) continue;
+    // Movido agora, ou ainda aberto em Concluída (retentativa); se a equipe tirou de lá, não encerra.
+    const emConcluida = l.o["status"] === "open" && Number(l.o["pipelineStepId"]) === 13;
+    if (!emConcluida && !l.d.motivo?.startsWith("movido agora")) continue;
+    if (!(cfg.ativo && (!cfg.modo_teste || testes.has(id)) && horarioComercial)) continue;
+    const r = await encerrarAtendimento(base, headers, token, Number(l.o["contactId"]));
+    if (r.resultado === "sem_aberto") {
+      semAtendimentoAberto++;
+    } else if (r.resultado === "erro") errosEncerrar++;
+    else encerrados++;
+    const { error: logErr } = await db.from("cs_automacao_log").insert({
+      opportunity_id: id,
+      nome: String(l.o["name"] ?? ""),
+      de_etapa: 13,
+      para_etapa: 13,
+      para_status: "encerrado",
+      entrega: l.d.entrega,
+      retorno: l.d.retorno,
+      modo: cfg.modo_teste ? "teste" : "real",
+      // Sem atendimento aberto também conta como feito (não tenta de novo toda hora).
+      resultado: r.resultado === "erro" ? "erro" : "ok",
+      erro: r.resultado === "erro" ? r.erro : r.resultado === "sem_aberto" ? r.erro : null,
+    });
+    if (logErr)
+      return {
+        ok: false,
+        resumo: { erro: `cs_automacao_log (encerramento do card ${id}): ${logErr.message}` },
+      };
   }
 
   // Foto de agora para a tela (substitui a anterior).
@@ -260,11 +356,14 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
     falhasLeitura,
     movidos,
     errosMover,
+    encerrados,
+    semAtendimentoAberto,
+    errosEncerrar,
     ...contagem,
   };
   await db
     .from("cs_automacao_config")
     .update({ ultima_execucao: agora, ultimo_resumo: resumo })
     .eq("id", 1);
-  return { ok: errosMover === 0, resumo };
+  return { ok: errosMover === 0 && errosEncerrar === 0, resumo };
 }

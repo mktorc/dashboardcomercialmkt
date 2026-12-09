@@ -102,7 +102,13 @@ const fmtDia = (d: string | null) => (d ? d.split("-").reverse().join("/") : "�
 const fmtHora = (d: string | null) =>
   d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
 const etapa = (n: number | null, status?: string | null) =>
-  status === "won" ? "Ganho" : n == null ? "—" : (NOME_ETAPA[n] ?? `Etapa ${n}`);
+  status === "won"
+    ? "Ganho"
+    : status === "encerrado"
+      ? "Atendimento encerrado (pesquisa)"
+      : n == null
+        ? "—"
+        : (NOME_ETAPA[n] ?? `Etapa ${n}`);
 
 const PENDENCIAS: Record<string, string> = {
   sem_data: "Sem data de entrega",
@@ -231,9 +237,11 @@ function SucessoClientePage() {
               Regra: Prévia a partir de {cfg.previa_dias_antes} dias antes da entrega · Chegada no
               dia da entrega e no seguinte · Andamento até a véspera do retorno · Saída no dia do
               retorno e no seguinte · Concluída 2 dias depois do retorno · Ganho{" "}
-              {cfg.ganho_dias_apos_retorno} dias depois do retorno. Move só das 9h às 19h de
-              Orlando. Só avança, nunca volta, e pula direto para a etapa certa. Não mexe em Novas
-              reservas nem em Cancelada. {!d?.admin && "Só Admin muda a configuração."}
+              {cfg.ganho_dias_apos_retorno} dias depois do retorno. Ao chegar em Concluída, encerra
+              o atendimento com "Encerramento (Pesquisa) CS", o que dispara a pesquisa de
+              satisfação. Move só das 9h às 19h de Orlando. Só avança, nunca volta, e pula direto
+              para a etapa certa. Não mexe em Novas reservas nem em Cancelada.{" "}
+              {!d?.admin && "Só Admin muda a configuração."}
             </p>
           </Card>
         )}
