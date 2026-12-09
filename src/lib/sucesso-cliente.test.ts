@@ -4,9 +4,12 @@ import { campo, decidir, etapaPelasDatas, hojeOrlando, lerDia, type Card } from 
 const cfg = { previaDiasAntes: 7, ganhoDiasAposRetorno: 3 };
 
 describe("lerDia", () => {
-  it("ISO: vale o dia escrito (hora de Orlando gravada com Z)", () => {
+  it("ISO em UTC: vale o dia digitado em Brasília", () => {
     expect(lerDia("2026-12-05T18:31:00.000Z", "2026-11-01")).toBe("2026-12-05");
-    expect(lerDia("2027-01-10T00:30:00.000Z", "2026-11-01")).toBe("2027-01-10");
+    // digitado 09/01 21:30 em Brasília
+    expect(lerDia("2027-01-10T00:30:00.000Z", "2026-11-01")).toBe("2027-01-09");
+    expect(lerDia("2026-12-01T03:00:00.000Z", "2026-11-01")).toBe("2026-12-01");
+    expect(lerDia("2026-12-05", "2026-11-01")).toBe("2026-12-05");
   });
   it("texto com dd/mm e sem ano: primeira ocorrência a partir da base", () => {
     expect(lerDia("21/12 MCO 09H", "2026-11-20")).toBe("2026-12-21");

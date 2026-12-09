@@ -78,7 +78,7 @@ export function campo(cf: Record<string, unknown> | null | undefined, nome: stri
 
 /**
  * Lê o dia de "data e hora de entrega/retorno".
- * - ISO ("2026-12-05T18:31:00.000Z"): o horário é de Orlando gravado com Z; vale o dia escrito.
+ * - ISO ("2026-12-05T18:31:00.000Z"): UTC do que foi digitado em Brasília; vale o dia em Brasília.
  * - Texto ("21/12 MCO 09H", "27/10 12:00", "12 de dezembro às 20 hs"): sem ano, usa a primeira
  *   ocorrência a partir de `aPartirDe` (AAAA-MM-DD).
  * Devolve null quando não dá para ler.
@@ -87,7 +87,16 @@ export function lerDia(raw: string | null, aPartirDe: string): string | null {
   if (!raw) return null;
   const t = sem(raw).trim();
   const iso = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (iso) return valido(+iso[1]!, +iso[2]!, +iso[3]!);
+  if (iso) {
+    // Com horário em UTC ("...T03:00:00.000Z"): o campo de data do ClickMassa converte o que a
+    // equipe digitou no horário de Brasília (01/12 00:00 vira T03:00Z). Volta para Brasília
+    // para ter o dia digitado (21h ou mais cairia no dia seguinte).
+    if (/t\d{2}:\d{2}.*z$/.test(t) && !isNaN(Date.parse(raw)))
+      return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(
+        new Date(raw),
+      );
+    return valido(+iso[1]!, +iso[2]!, +iso[3]!);
+  }
 
   // Candidatos (dd/mm[/aa] e "dd de mês"); vale o primeiro no texto com dia e mês válidos.
   // O ano só conta se não for hora ("25/10 - 14h": 14 é a hora); "18.30" (hora) cai por mês inválido.
