@@ -8,7 +8,9 @@ import {
   diffPct,
   extrasCost,
   latestExtrasByCompetitor,
+  latestOffers,
   marketOf,
+  preferDirect,
   priceLevel,
   withKnownExtras,
   type OurRate,
@@ -61,12 +63,16 @@ export function mapaNossas(rates: OurRate[], comExtras: boolean): Map<string, nu
   );
 }
 
-/** Coletas de concorrência por data × categoria (com extras, coleta sem leitura usa o último valor do mesmo concorrente). */
+/**
+ * Coletas de concorrência por data de retirada × categoria (com extras, coleta sem leitura usa o último valor do mesmo concorrente).
+ * Mesma limpeza da Competitividade: só a coleta mais recente de cada oferta e o site direto antes do comparador (preferDirect).
+ */
 export function agruparColetas(
   snaps: SnapshotRow[],
   comExtras: boolean,
 ): Map<string, SnapshotRow[]> {
-  const efetivas = comExtras ? withKnownExtras(snaps, latestExtrasByCompetitor(snaps)) : snaps;
+  const limpas = preferDirect(latestOffers(snaps));
+  const efetivas = comExtras ? withKnownExtras(limpas, latestExtrasByCompetitor(limpas)) : limpas;
   const g = new Map<string, SnapshotRow[]>();
   for (const r of efetivas) {
     if (!r.category) continue;

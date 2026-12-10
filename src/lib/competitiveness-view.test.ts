@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { rateKey } from "./categoria";
 import type { Snapshot } from "./competitiveness";
 import {
   ageDays,
@@ -332,5 +333,55 @@ describe("Allycar: pareamento", () => {
     const { marketOf } = await import("./competitiveness");
     const rows = [snap("B", 100, { sourceCategory: "X" }), snap("B", 140, { sourceCategory: "Y" })];
     expect(marketOf(rows, NOW, "USD").median).toBe(100);
+  });
+});
+
+describe("comparacoesPorRetirada: mesma régua da fila", () => {
+  // 20/12: A e B começam no dia; C começou em 17/12 e cobre a noite de 20/12 (não pode entrar: preço de outra data).
+  const rows = [
+    snap("A", 100, { pickupAt: "2026-12-20T10:00:00Z", returnAt: "2026-12-27T10:00:00Z" }),
+    snap("B", 120, { pickupAt: "2026-12-20T10:00:00Z", returnAt: "2026-12-27T10:00:00Z" }),
+    snap("C", 40, { pickupAt: "2026-12-17T10:00:00Z", returnAt: "2026-12-24T10:00:00Z" }),
+  ].map((r, i) => ({
+    ...r,
+    id: String(i),
+    source: "x",
+    sourceUrl: null,
+    protections: null,
+    mileage: null,
+    cancellation: null,
+    taxesIncluded: false,
+  }));
+  const ours = new Map([
+    [rateKey("2026-12-20", "SUV"), 132],
+    [rateKey("2026-12-17", "SUV"), 50],
+  ]);
+  const rateOf = (d: string, c: string) => ours.get(rateKey(d, c));
+  it("só usa cotações que começam na data e dá o mesmo % de criarPrecoDe", async () => {
+    const { comparacoesPorRetirada } = await import("./competitiveness-view");
+    const { agruparColetas, criarPrecoDe } = await import("./decisao-pipeline");
+    const comps = comparacoesPorRetirada({
+      rows,
+      categories: ["SUV"],
+      from: "2026-12-17",
+      to: "2026-12-20",
+      rateOf,
+      now: NOW,
+      currency: "USD",
+    });
+    const d20 = comps.find((c) => c.date === "2026-12-20")!;
+    expect(d20.market.n).toBe(2);
+    expect(d20.market.median).toBe(110);
+    expect(d20.pct).toBeCloseTo(20);
+    expect(d20.oursTotal).toBe(132 * 7);
+    expect(comps.find((c) => c.date === "2026-12-18")!.market.n).toBe(0);
+    const priceOf = criarPrecoDe({
+      ours: new Map(ours),
+      groups: agruparColetas(rows, false),
+      now: NOW,
+      moeda: "USD",
+      comExtras: false,
+    });
+    for (const c of comps) expect(c.pct).toEqual(priceOf(c.date, c.category).pct);
   });
 });

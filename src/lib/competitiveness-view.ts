@@ -238,6 +238,63 @@ export function buildComparisons<T extends Snapshot>(opts: {
   return out;
 }
 
+/**
+ * Comparações por data de retirada com a MESMA régua da fila (criarPrecoDe): para cada data × categoria, as cotações que começam
+ * nessa data (a coleta cota locações de 7 diárias, a mesma base da nossa tarifa do dia), a mediana de marketOf e a nossa diária
+ * da data. Não compõe noite a noite: emprestar locações que começaram dias antes punha preço de outra época na data.
+ */
+export function comparacoesPorRetirada<T extends Snapshot>(opts: {
+  rows: T[];
+  categories: string[];
+  from: string;
+  to: string;
+  rateOf: (date: string, category: string) => number | null | undefined;
+  now: string;
+  currency: string;
+}): Comparison<T>[] {
+  const { rows, categories, from, to, rateOf, now, currency } = opts;
+  const cats = new Set(categories);
+  const by = new Map<string, T[]>();
+  for (const r of rows) {
+    if (!r.category || !cats.has(r.category)) continue;
+    const d = r.pickupAt.slice(0, 10);
+    if (d < from || d > to) continue;
+    const k = `${d}|${r.category}`;
+    const l = by.get(k);
+    if (l) l.push(r);
+    else by.set(k, [r]);
+  }
+  const out: Comparison<T>[] = [];
+  for (const date of pickupDates(from, to)) {
+    for (const category of categories) {
+      const g = by.get(`${date}|${category}`) ?? [];
+      const market = marketOf(g, now, currency);
+      const ours = rateOf(date, category) ?? null;
+      const dias = g.length
+        ? Math.max(
+            1,
+            Math.round((Date.parse(g[0]!.returnAt) - Date.parse(g[0]!.pickupAt)) / 86400000),
+          )
+        : 7;
+      out.push({
+        date,
+        category,
+        returnDate: addDays(date, dias),
+        quotes: classifyQuotes(g, now, currency).map(({ row, reason }) => ({
+          row,
+          reason,
+          vsUs: vsOurs(dailyOf(row), ours),
+        })),
+        market,
+        ours,
+        oursTotal: ours != null ? ours * dias : null,
+        pct: ours != null ? diffPct(ours, market.median) : null,
+      });
+    }
+  }
+  return out;
+}
+
 export type CalendarCell = {
   date: string;
   category: string;

@@ -32,8 +32,8 @@ import {
   ageLabel,
   axisPos,
   buildCalendar,
-  buildComparisons,
   cellKey,
+  comparacoesPorRetirada,
   collectionAges,
   confidenceOf,
   datesWithoutQuotes,
@@ -53,7 +53,7 @@ import {
   type ViewBands,
 } from "@/lib/competitiveness-view";
 import { usePace } from "@/lib/occupancy-pace";
-import { ACAO_TXT, GRUPO_TXT, type Decisao } from "@/lib/decisao";
+import { ACAO_TXT, DECISAO_PADRAO, GRUPO_TXT, type Decisao } from "@/lib/decisao";
 import { matrizDaFila, mercadoNaFila } from "@/lib/decisao-apoio";
 import { DEFAULT_CRIT, priorityRows } from "@/lib/prioridades";
 import { MatrizOcupacaoPreco } from "@/components/precificacao/MatrizOcupacaoPreco";
@@ -169,7 +169,12 @@ export function Competitividade({
   const [cat, setCat] = useState(ALL);
   const [comp, setComp] = useState(ALL);
   const [sort, setSort] = useState<SortKey>("diferenca");
-  const [bands, setBands] = useState<ViewBands>(VIEW_BANDS);
+  const [bandsTela, setBands] = useState<ViewBands>(VIEW_BANDS);
+  // "Alinhado" é a mesma faixa da fila (±5%): a cor do calendário nunca contradiz o sinal de mercado da decisão.
+  const bands = useMemo<ViewBands>(
+    () => ({ close: DECISAO_PADRAO.mercadoPct, significant: bandsTela.significant }),
+    [bandsTela.significant],
+  );
   const [staleAfter, setStaleAfter] = useState(STALE_AFTER_DAYS);
   const [selRaw, setSel] = useState<Sel>(null);
   const coletar = useServerFn(coletarPeriodo);
@@ -215,15 +220,15 @@ export function Competitividade({
     Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86400000),
   );
   const lastNight = addDays(range.from, duration - 1);
-  // Calendário: cada noite da locação, com a diária daquela noite (cotação de 1 diária ou composta noite a noite).
+  // Cada data de retirada do período com a MESMA régua da fila (criarPrecoDe): cotações que começam na data contra a nossa
+  // diária da data. Calendário, banner, régua e tabela leem daqui; com "Todos" os concorrentes, o % é o da decisão.
   const comps: Comp[] = useMemo(
     () =>
-      buildComparisons({
+      comparacoesPorRetirada({
         rows: rows.filter((r) => r.category && (comp === ALL || r.competitor === comp)),
         categories: shownCats,
         from: range.from,
         to: lastNight,
-        duration: 1,
         rateOf: (d, c) => ours.get(rateKey(d, c)),
         now,
         currency: moeda,
@@ -262,40 +267,25 @@ export function Competitividade({
     [decisoes, fila.carregando],
   );
   const mercadoFila = useMemo(() => mercadoNaFila(decisoes), [decisoes]);
-  // Banner, régua e tabela: a locação inteira (total do período cheio).
-  const fullNights = duration;
-  const fullComps: Comp[] = useMemo(
-    () =>
-      buildComparisons({
-        rows: rows.filter((r) => r.category && (comp === ALL || r.competitor === comp)),
-        categories: shownCats,
-        from: range.from,
-        to: range.from,
-        duration: fullNights,
-        rateOf: (d, c) => ours.get(rateKey(d, c)),
-        now,
-        currency: moeda,
-      }),
-    [rows, comp, shownCats, range.from, fullNights, ours, now, moeda],
-  );
+  // Banner, régua e tabela: todas as datas de retirada do período (as mesmas do calendário).
+  const fullComps = comps;
   const reguaComps: Comp[] = useMemo(
     () =>
       ocultos.size
-        ? buildComparisons({
+        ? comparacoesPorRetirada({
             rows: rows.filter(
               (r) =>
                 r.category && (comp === ALL || r.competitor === comp) && !ocultos.has(r.competitor),
             ),
             categories: shownCats,
             from: range.from,
-            to: range.from,
-            duration: fullNights,
+            to: lastNight,
             rateOf: (d, c) => ours.get(rateKey(d, c)),
             now,
             currency: moeda,
           })
         : fullComps,
-    [ocultos, fullComps, rows, comp, shownCats, range.from, fullNights, ours, now, moeda],
+    [ocultos, fullComps, rows, comp, shownCats, range.from, lastNight, ours, now, moeda],
   );
 
   if (snaps.isLoading || rates.isLoading)
@@ -466,13 +456,12 @@ export function Competitividade({
         <Card className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
           <span className="flex flex-wrap items-center gap-2">
             <span>
-              Retirada <b>{br(range.from)}</b> → devolução{" "}
-              <b>{br(addDays(range.from, duration))}</b> ·{" "}
-              <b>{plural(duration, "diária", "diárias")}</b>
+              Retiradas de <b>{br(range.from)}</b> a <b>{br(lastNight)}</b> · cada data contra a
+              cotação de 7 diárias que começa nela
             </span>
             {sel ? (
               <span className="flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-xs">
-                noite de {br(sel.date)} · {sel.category}
+                retirada em {br(sel.date)} · {sel.category}
                 <button type="button" aria-label="Limpar seleção" onClick={() => setSel(null)}>
                   <X className="size-3" />
                 </button>
@@ -545,8 +534,8 @@ export function Competitividade({
                   {s1.category}: nossa diária {money(s1.ours, moeda)} contra mediana de{" "}
                   {money(s1.median, moeda)} (mediana do menor preço de cada concorrente
                   {sel
-                    ? `; noite de ${br(sel.date)}`
-                    : `; locação de ${plural(duration, "diária", "diárias")}`}
+                    ? `; retirada em ${br(sel.date)}`
+                    : `; média de ${plural(s1.dates, "data de retirada", "datas de retirada")}`}
                   )
                 </div>
               </div>
@@ -597,8 +586,9 @@ export function Competitividade({
                     {money(usedPrices.length ? Math.max(...usedPrices) : null, moeda)}
                   </div>
                   <div>
-                    Alinhado = dentro de ±{bands.close}%. Sem seleção, cada categoria usa a média
-                    das datas de retirada com cotação.
+                    Alinhado = dentro de ±{bands.close}%, a mesma faixa da fila. Sem seleção, cada
+                    categoria usa a média das datas de retirada com cotação: o mesmo % que a fila
+                    usa na decisão.
                   </div>
                 </div>
               </InfoTip>
@@ -613,11 +603,10 @@ export function Competitividade({
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-semibold">Na fila das Prioridades</h2>
               <InfoTip>
-                A decisão compara a nossa tarifa de cada data de retirada com a mediana de todas as
-                cotações com retirada nesse dia (qualquer duração, coletas de até 9 dias, todos os
-                concorrentes). O banner acima compara uma locação inteira; o calendário, só as
-                cotações que cobrem cada noite. Por isso os % podem diferir: o da fila é o que pesa
-                na ação.
+                A decisão compara a nossa tarifa de cada data de retirada com a mediana das cotações
+                que começam nesse dia (coletas de até 9 dias, uma por concorrente, site direto antes
+                do comparador). O resumo acima, o calendário e a régua usam esse mesmo cálculo
+                {comp === ALL ? "" : " (aqui filtrado por um concorrente; a fila usa todos)"}.
               </InfoTip>
               {onAbrirPrioridades ? (
                 <button
@@ -637,17 +626,12 @@ export function Competitividade({
             {sel ? (
               (() => {
                 const d = filaPorCelula.get(cellKey(sel.date, sel.category));
-                const cel = cells.get(cellKey(sel.date, sel.category));
                 if (!d)
                   return (
                     <p className="text-xs text-muted-foreground">
                       Sem decisão para {sel.category} em {br(sel.date)} (sem esperada de ocupação).
                     </p>
                   );
-                const dif =
-                  d.mercado.pct != null && cel?.pct != null
-                    ? Math.abs(d.mercado.pct - cel.pct) >= 1
-                    : false;
                 return (
                   <>
                     <p>
@@ -661,13 +645,6 @@ export function Competitividade({
                       ) : (
                         "Na decisão: sem mercado para esta data."
                       )}
-                      {dif ? (
-                        <span className="text-xs text-muted-foreground">
-                          {" "}
-                          (o calendário mostra {pctSigned(cel!.pct!)} só com as cotações desta
-                          noite)
-                        </span>
-                      ) : null}
                     </p>
                     <NaFila ds={[d]} moeda={moeda} />
                   </>
@@ -683,27 +660,31 @@ export function Competitividade({
                   </tr>
                 </thead>
                 <tbody>
-                  {mercadoFila.map((x) => (
-                    <tr key={x.category} className="border-t">
-                      <td className="py-1 pr-2">{x.category}</td>
-                      <td className="px-2">
-                        {x.pctMedio == null ? (
-                          <span className="text-muted-foreground">sem mercado</span>
-                        ) : (
-                          <>
-                            {pctSigned(x.pctMedio)}{" "}
-                            <span className="text-xs text-muted-foreground">
-                              média de {x.datasComMercado} de {x.datas}{" "}
-                              {x.datas === 1 ? "data" : "datas"}
-                            </span>
-                          </>
-                        )}
-                      </td>
-                      <td className="px-2 text-xs">
-                        {x.acoes.map((a) => `${a.n} ${GRUPO_TXT[a.g]}`).join(" · ")}
-                      </td>
-                    </tr>
-                  ))}
+                  {mercadoFila.map((x) => {
+                    // O mesmo resumo do topo (mesmas datas, mesmo cálculo): os dois números nunca divergem.
+                    const sm = intervalSummary.get(x.category);
+                    return (
+                      <tr key={x.category} className="border-t">
+                        <td className="py-1 pr-2">{x.category}</td>
+                        <td className="px-2">
+                          {!sm ? (
+                            <span className="text-muted-foreground">sem mercado</span>
+                          ) : (
+                            <>
+                              {pctSigned(sm.pct)}{" "}
+                              <span className="text-xs text-muted-foreground">
+                                média de {sm.dates} de {dates.length}{" "}
+                                {dates.length === 1 ? "data" : "datas"}
+                              </span>
+                            </>
+                          )}
+                        </td>
+                        <td className="px-2 text-xs">
+                          {x.acoes.map((a) => `${a.n} ${GRUPO_TXT[a.g]}`).join(" · ")}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             )}
@@ -734,17 +715,17 @@ export function Competitividade({
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-semibold">Régua de preços</h2>
               <span className="text-xs text-muted-foreground">
-                período cheio {brShort(range.from)} → {brShort(addDays(range.from, fullNights))} (
-                {plural(fullNights, "diária", "diárias")})
+                {sel
+                  ? `retirada em ${brShort(sel.date)}`
+                  : `retiradas de ${brShort(range.from)} a ${brShort(lastNight)}`}
               </span>
               <InfoTip>
-                O período do filtro como uma locação só: retirada no primeiro dia e devolução no
-                último. Cada ponto é o preço total de um concorrente para esse período, contra o
-                nosso (0% = nosso total, no centro). À direita, mais caro; à esquerda, mais barato.
-                O traço cinza é a mediana do mercado. Pontos apagados não entram na mediana. Sem
-                cotação exata do período, o total é composto noite a noite. Clique numa locadora da
-                legenda para ocultá-la: a mediana da régua é refeita só com as visíveis. Passe o
-                mouse para os detalhes.
+                Cada ponto é a diária de um concorrente (mediana das cotações de 7 diárias que
+                começam em cada data do período) contra a nossa diária da data (0%, no centro). À
+                direita, mais caro; à esquerda, mais barato. O traço cinza é a mediana do mercado e
+                o % ao lado da categoria é o mesmo da fila. Pontos apagados não entram na mediana.
+                Clique numa locadora da legenda para ocultá-la: a mediana da régua é refeita só com
+                as visíveis. Passe o mouse para os detalhes.
               </InfoTip>
               <div className="ml-auto flex flex-wrap gap-3 text-xs text-muted-foreground">
                 {concorrentes
@@ -829,7 +810,6 @@ export function Competitividade({
               moeda={moeda}
               colorOf={colorOf}
               now={now}
-              duration={fullNights}
             />
           </Card>
         ) : null}
@@ -840,17 +820,18 @@ export function Competitividade({
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-semibold">Calendário de posição</h2>
               <InfoTip>
-                Cada coluna é uma noite da locação, com a diária daquela noite. Verde abaixo, cinza
-                alinhado (±{bands.close}%), vermelho acima; cor forte a partir de ±
-                {bands.significant}%. Pontos: número de concorrentes (1, 2, 3 ou mais). Tracejado:
-                sem cotação válida ou sem nossa tarifa. Clique para selecionar; clique de novo para
-                voltar à locação inteira.
+                Cada coluna é uma data de retirada: a nossa diária da data contra a mediana das
+                cotações de 7 diárias que começam nela, o mesmo % que a fila usa. Verde abaixo,
+                cinza alinhado (±{bands.close}%, a faixa da fila), vermelho acima; cor forte a
+                partir de ±{bands.significant}%. Pontos: número de concorrentes (1, 2, 3 ou mais).
+                Tracejado: nenhuma cotação começa nesta data ou falta a nossa tarifa (a fila também
+                fica sem mercado). Clique para selecionar; clique de novo para voltar ao período.
               </InfoTip>
               {noQuote.length ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="text-xs text-muted-foreground underline decoration-dotted">
-                      {plural(noQuote.length, "noite sem cotação", "noites sem cotação")}
+                      {plural(noQuote.length, "data sem cotação", "datas sem cotação")}
                     </span>
                   </TooltipTrigger>
                   <TooltipContent className="max-w-sm">
@@ -1093,14 +1074,12 @@ function Regua({
   moeda,
   colorOf,
   now,
-  duration,
 }: {
   summaries: CategorySummary[];
   scope: Comp[];
   moeda: string;
   colorOf: (c: string) => string;
   now: string;
-  duration: number;
 }) {
   // Um ponto por concorrente em cada categoria: mediana das cotações dele no escopo, com traço do menor ao maior.
   const points = new Map<string, CompPoint[]>();
@@ -1176,7 +1155,7 @@ function Regua({
               {s.alert ? <AlertTip /> : null}
             </div>
             <div className="text-muted-foreground">
-              nós {money0(s.ours * duration, moeda)} · mediana {money0(s.median * duration, moeda)}{" "}
+              nós {money0(s.ours, moeda)}/dia · mediana {money0(s.median, moeda)}/dia{" "}
               <span className={POS_TEXT[positionOf(s.pct) ?? "alinhado"]}>
                 ({pctSigned(s.pct)})
               </span>
@@ -1193,8 +1172,8 @@ function Regua({
                 />
               </TooltipTrigger>
               <TooltipContent>
-                Mediana do total {money(s.median * duration, moeda)} ({pctSigned(s.medianVsUs)}{" "}
-                contra o nosso total de {money(s.ours * duration, moeda)})
+                Mediana da diária {money(s.median, moeda)} ({pctSigned(s.medianVsUs)} contra a nossa
+                diária de {money(s.ours, moeda)})
               </TooltipContent>
             </Tooltip>
             {(points.get(s.category) ?? []).map((p) => (
@@ -1222,8 +1201,7 @@ function Regua({
                   {p.only ? (
                     <>
                       <div className="mb-0.5">
-                        {pctSigned(p.vsUs)} contra o nosso total (
-                        {plural(duration, "diária", "diárias")})
+                        {pctSigned(p.vsUs)} contra a nossa diária da data
                       </div>
                       <QuoteDetails q={p.only.q} c={p.only.c} moeda={moeda} now={now} />
                     </>
@@ -1278,7 +1256,7 @@ function Calendario({
   moeda,
   filaDe,
 }: {
-  /** A decisão da fila para a noite × categoria (o % e a ação que a fila usou). */
+  /** A decisão da fila para a data × categoria (a ação; o % da célula já é o da fila). */
   filaDe: (date: string, category: string) => Decisao | undefined;
   dates: string[];
   categorias: string[];
@@ -1358,21 +1336,18 @@ function Calendario({
                                 {confidenceOf(cell.n)}
                                 {cell.ageDays != null ? ` · coleta ${ageLabel(cell.ageDays)}` : ""}
                               </div>
-                              {cell.ours == null ? (
-                                <div>Sem nossa tarifa em alguma noite.</div>
-                              ) : null}
+                              {cell.ours == null ? <div>Sem nossa tarifa nesta data.</div> : null}
                             </>
                           ) : (
-                            <div>Sem cotação válida.</div>
+                            <div>
+                              Nenhuma cotação começa nesta data: a fila também fica sem mercado.
+                            </div>
                           )}
                           {(() => {
                             const f = filaDe(d, c);
                             return f ? (
                               <div className="border-t border-border pt-0.5">
                                 Na fila: {ACAO_TXT[f.acao]}
-                                {f.mercado.pct != null
-                                  ? ` · mercado na decisão ${pctSigned(f.mercado.pct)}`
-                                  : " · sem mercado na decisão"}
                               </div>
                             ) : null;
                           })()}
@@ -1420,9 +1395,10 @@ function Ajustes(p: {
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-72 space-y-2">
-        {field("Alinhado até ±%", p.bands.close, (v) =>
-          p.setBands({ ...p.bands, close: num(v, 0, 50, p.bands.close) }),
-        )}
+        <p className="text-xs text-muted-foreground">
+          Alinhado: ±{p.bands.close}%, a mesma faixa da fila (fixa, para a cor nunca contradizer a
+          decisão).
+        </p>
         {field("Significativo a partir de ±%", p.bands.significant, (v) =>
           p.setBands({ ...p.bands, significant: num(v, 0, 100, p.bands.significant) }),
         )}
