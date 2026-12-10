@@ -1448,9 +1448,11 @@ export function etiquetaAcao(b: Bloco, cur = "USD"): EtiquetaAcao {
   return e(
     dm?.manterMotivo === TEXTO_PADRAO_NAO_BAIXAR
       ? "Manter · mês que já esgotou cedo: não baixar"
-      : dm
-        ? "Manter · mudança sugerida pequena demais"
-        : "Manter",
+      : dm?.epocaMotivo
+        ? "Manter · época que lota: não baixar"
+        : dm
+          ? "Manter · mudança sugerida pequena demais"
+          : "Manter",
     "manter",
   );
 }
@@ -1482,10 +1484,21 @@ export function contexto(b: Bloco, cur = "USD"): string {
 export function explicarConfianca(
   d: Pick<Decisao, "acao" | "occ" | "sinalHist" | "sinalMerc" | "verificarMotivo" | "confianca"> &
     Partial<
-      Pick<Decisao, "padraoMotivo" | "manterMotivo" | "sinalPickup" | "evPickup" | "pickupCat">
+      Pick<
+        Decisao,
+        "padraoMotivo" | "manterMotivo" | "epocaMotivo" | "sinalPickup" | "evPickup" | "pickupCat"
+      >
     >,
 ): { resumo: string; linhas: string[] } {
   const nivel = NIVEL_TXT[d.confianca.nivel].toLowerCase();
+  if (d.epocaMotivo)
+    return {
+      resumo: `Confiança ${nivel}: a ação vem da época do ano (a frota inteira costuma lotar nesta quinzena), não só dos três sinais de hoje.`,
+      linhas: [
+        `${d.epocaMotivo.charAt(0).toUpperCase()}${d.epocaMotivo.slice(1)}.`,
+        "Veja o gráfico de ocupação por quinzena na aba Demanda & Preço.",
+      ],
+    };
   if (d.padraoMotivo || d.manterMotivo === TEXTO_PADRAO_NAO_BAIXAR)
     return {
       resumo: `Confiança ${nivel}: a ação vem da lição do passado (aba Dinheiro na mesa), não só dos três sinais de hoje.`,

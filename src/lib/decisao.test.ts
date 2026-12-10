@@ -1273,3 +1273,46 @@ describe("4º pilar em decidir()", () => {
   });
 });
 const NIVEIS_ORDEM = ["baixa", "media", "alta"];
+
+describe("época que lota entra na decisão", () => {
+  const epoca = { rotulo: "2ª dez", ocupacao: 0.92, diasLotados: 15, dias: 32 };
+  it("bloqueia Baixar", () => {
+    expect(decidir(ent({}))!.acao).toBe("baixar");
+    const d = decidir(ent({ epoca }))!;
+    expect(d.acao).toBe("manter");
+    expect(d.epocaMotivo).toContain("2ª dez costuma lotar");
+    expect(d.manterMotivo).toBe(d.epocaMotivo);
+  });
+  it("no esperado, sem preço acima do mercado nem do histórico, vira Subir pouco", () => {
+    const base = {
+      occ: "dentro" as const,
+      gapCarros: 1,
+      gapPp: 2,
+      hist: { faixa: { de: 95, ate: 120, datas: 6, revVeic: 50 }, fonte: "mes" as const },
+      mercado: { n: 4, idadeDias: 1, pct: 0, mediana: 100 },
+    };
+    expect(decidir(ent(base))!.acao).toBe("manter");
+    const d = decidir(ent({ ...base, epoca }))!;
+    expect(d.acao).toBe("subir-pouco");
+    expect(d.sugerido!.min).toBeGreaterThan(100);
+    expect(d.confianca.nivel).toBe("media");
+    // pendendo para baixo ou acima do mercado: continua Manter
+    expect(decidir(ent({ ...base, gapCarros: -1, epoca }))!.acao).toBe("manter");
+    expect(
+      decidir(ent({ ...base, mercado: { n: 4, idadeDias: 1, pct: 12, mediana: 89 }, epoca }))!.acao,
+    ).toBe("manter");
+  });
+  it("época abaixo do mínimo não muda nada", () => {
+    expect(decidir(ent({ epoca: { ...epoca, ocupacao: 0.8 } }))!.acao).toBe("baixar");
+  });
+});
+
+describe("época que lota na tela", () => {
+  it("etiqueta e explicação", () => {
+    const d = decidir(
+      ent({ epoca: { rotulo: "2ª dez", ocupacao: 0.92, diasLotados: 15, dias: 32 } }),
+    )!;
+    expect(etiquetaAcao(agruparBlocos([d])[0]!).texto).toBe("Manter · época que lota: não baixar");
+    expect(explicarConfianca(d).resumo).toContain("época do ano");
+  });
+});

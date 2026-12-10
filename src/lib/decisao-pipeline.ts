@@ -126,7 +126,8 @@ export function criarDecisor(ctx: {
   // Quinzenas em que a frota inteira costuma lotar (anos anteriores, até hoje).
   const quinzenas = ocupacaoQuinzenal(payload.linhas, now.slice(0, 10));
   const epocaDe = (date: string): EpocaLota | null => {
-    const x = quinzenas[(Number(date.slice(5, 7)) - 1) * 2 + (Number(date.slice(8, 10)) > 15 ? 1 : 0)];
+    const x =
+      quinzenas[(Number(date.slice(5, 7)) - 1) * 2 + (Number(date.slice(8, 10)) > 15 ? 1 : 0)];
     return x && x.ocupacao != null && x.ocupacao >= EPOCA_LOTA_MIN
       ? { rotulo: x.rotulo, ocupacao: x.ocupacao, diasLotados: x.diasLotados, dias: x.dias }
       : null;
