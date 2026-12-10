@@ -1,7 +1,9 @@
 import { recordSyncRun } from "@/lib/sync-runs";
 import { fetchAll } from "@/lib/fetch-all";
 import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { campo, lerDia } from "@/lib/sucesso-cliente";
 import {
   removeMissingTasks,
   toTaskRow,
@@ -51,6 +53,36 @@ function toRow(p: Obj) {
       num(tc["countComplete"]),
     created_at: s(p["createdAt"]) ?? new Date().toISOString(),
     updated_at: s(p["updatedAt"]) ?? new Date().toISOString(),
+  };
+}
+
+/** Datas da viagem do contato (campos do vendedor), só para o funil Comercial e só quando há data de entrega. */
+export function propostaDatas(p: Obj, hoje = new Date().toISOString().slice(0, 10)) {
+  const stepId = Number(p["pipelineStepId"]);
+  if (!Number.isFinite(stepId) || stepId > 6) return null;
+  const cf = obj(obj(p["contact"])["customFields"]);
+  const entregaRaw = campo(cf, "data e hora de entrega");
+  if (!entregaRaw) return null;
+  const retornoRaw = campo(cf, "data e hora de retorno");
+  // Texto sem ano ("21/12"): a primeira ocorrência a partir do dia em que a oportunidade foi criada.
+  const base = (s(p["createdAt"]) ?? hoje).slice(0, 10);
+  const entrega = lerDia(entregaRaw, base);
+  return {
+    opportunity_id: String(p["id"]),
+    lead_id: p["contactId"] ? `cm-${p["contactId"]}` : null,
+    status: s(p["status"]),
+    stage_name: s(obj(p["pipelineStep"])["name"]),
+    pipeline_step_id: stepId,
+    categoria: campo(cf, "categoria") ?? campo(cf, "categoria do veículo"),
+    local_entrega: campo(cf, "local de entrega"),
+    local_retorno: campo(cf, "local de retorno"),
+    entrega,
+    retorno: lerDia(retornoRaw, entrega ?? base),
+    entrega_raw: entregaRaw,
+    retorno_raw: retornoRaw,
+    opp_created_at: s(p["createdAt"]),
+    opp_updated_at: s(p["updatedAt"]),
+    last_seen_at: new Date().toISOString(),
   };
 }
 
@@ -120,6 +152,7 @@ export async function syncClickMassaOpportunities(opts: {
   const errorReasons: Record<string, number> = {}; // motivo → contagem, para diagnóstico
   const noteError = (k: string) => (errorReasons[k] = (errorReasons[k] ?? 0) + 1);
   const notFound: string[] = []; // excluídas no ClickMassa
+  const propostas: NonNullable<ReturnType<typeof propostaDatas>>[] = [];
   // Do mais novo ao mais antigo: se o tempo acabar, o que fica sem varrer é o mais antigo
   const ids = Array.from({ length: to - from + 1 }, (_, i) => to - i);
   // Oportunidades abertas fora da faixa: criar/concluir tarefa não muda o updatedAt nem o id,
@@ -211,6 +244,8 @@ export async function syncClickMassaOpportunities(opts: {
           const p = (await r.json()) as Obj;
           if (p["id"] != null) {
             rows.push(toRow(p));
+            const pd = propostaDatas(p);
+            if (pd) propostas.push(pd);
             if (opts.withTasks && s(p["status"]) === "open") await readTasks(String(p["id"]));
             const oid = Number(obj(p["contact"])["leadOriginId"]);
             const name = originNames.get(oid);
@@ -255,6 +290,17 @@ export async function syncClickMassaOpportunities(opts: {
       .from("crm_opportunities")
       .upsert(rows.slice(i, i + 500), { onConflict: "opportunity_id" });
     if (error) return res({ error: error.message }, { status: 500 });
+  }
+  // Datas da viagem das propostas (procura futura por data). Tabela à parte e erro não derruba o sync:
+  // sem sql-para-gravar/crm_proposta_datas.sql rodado, só registra o motivo no resultado.
+  let propostasGravadas = 0;
+  let propostasErro: string | null = null;
+  for (let i = 0; i < propostas.length && !propostasErro; i += 500) {
+    const { error } = await (supabaseAdmin as unknown as SupabaseClient)
+      .from("crm_proposta_datas")
+      .upsert(propostas.slice(i, i + 500), { onConflict: "opportunity_id" });
+    if (error) propostasErro = error.message;
+    else propostasGravadas += Math.min(500, propostas.length - i);
   }
   // Grava a Origem do Lead nos leads do ClickMassa
   const byOrigin = new Map<string, string[]>();
@@ -301,6 +347,7 @@ export async function syncClickMassaOpportunities(opts: {
     found: rows.length,
     originsUpdated,
     removed: notFound.length,
+    propostasDatas: propostasErro ? { erro: propostasErro } : propostasGravadas,
     ...(opts.withTasks
       ? { tasksSynced, tasksRemoved, tasksReadFor: tasksReadFor.length, taskErrors }
       : {}),
