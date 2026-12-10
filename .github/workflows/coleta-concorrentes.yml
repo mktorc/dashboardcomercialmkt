@@ -44,7 +44,9 @@ jobs:
       # Avis e Budget (avislac/budgetlac) ficam de fora: bloqueiam os IPs do GitHub e voltam 0 categorias.
       fail-fast: false
       matrix:
-       fonte: [nosso, up, ally, florida, national, alamo, thrifty, dollar, discovercars]
+       # Thrifty e Dollar ficam fora: lac.thrifty.com e lac.dollar.com bloqueiam os servidores do GitHub (devolvem página HTML em vez
+       # dos preços; testado em 10/12/2026). No computador comum a coleta funciona: rode à mão com coletor.py thrifty|dollar --gravar.
+       fonte: [nosso, up, ally, florida, national, alamo, discovercars]
     steps:
       # DiscoverCars é pago por busca (Apify): para caber nos US$ 5 grátis por mês, roda só de 3 em 3 dias no agendamento
       # (~10 x 26 datas x US$ 0,015 ≈ US$ 3,90/mês), nunca no push, e sempre que pedido à mão (workflow_dispatch),
