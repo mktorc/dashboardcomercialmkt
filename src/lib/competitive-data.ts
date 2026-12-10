@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase as typedClient } from "@/integrations/supabase/client";
 import { fetchAll } from "./fetch-all";
 import {
+  MAX_AGE_DAYS,
   overrideCategory,
   parseExtras,
   type Equivalence,
@@ -50,12 +51,16 @@ type RawSnapshot = {
 };
 
 // O banco devolve no máximo 1.000 linhas por consulta: tudo é lido paginado (fetchAll), em ordem estável.
-// Coletas: só as dos últimos 30 dias (a referência de mercado usa coletas de até 9 dias, MAX_AGE_DAYS).
-const JANELA_COLETAS_DIAS = 30;
+// Coletas: só as dos últimos MAX_AGE_DAYS + 1 dias. Coleta mais velha que MAX_AGE_DAYS já sai da comparação (comparable),
+// então trazê-la só pesava: com 30 dias eram ~34 páginas de ~1 MB e a aba Competitividade levava dezenas de segundos para abrir.
+const JANELA_COLETAS_DIAS = MAX_AGE_DAYS + 1;
+// Coleta roda 2x/dia: não precisa baixar tudo de novo a cada troca de aba.
+const CACHE_MS = 5 * 60_000;
 
 export function useCompetitorSnapshots() {
   return useQuery({
     queryKey: ["competitor-snapshots"],
+    staleTime: CACHE_MS,
     queryFn: async (): Promise<SnapshotRow[]> => {
       const desde = new Date(Date.now() - JANELA_COLETAS_DIAS * 86400000).toISOString();
       const { data, error } = await fetchAll((from, to) =>
@@ -112,6 +117,7 @@ export function useCompetitorSnapshots() {
 export function useOurRates() {
   return useQuery({
     queryKey: ["our-rate-snapshots"],
+    staleTime: CACHE_MS,
     queryFn: async (): Promise<OurRate[]> => {
       const { data, error } = await fetchAll((from, to) =>
         supabase
