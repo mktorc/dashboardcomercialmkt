@@ -361,6 +361,28 @@ describe("decidir e blocos", () => {
     expect(d.urgencia).toBe("alta");
     expect(evidencias(d)).toEqual({ ocupacao: "favor", historico: "favor", mercado: "favor" });
   });
+  it("dentro da esperada, pendendo para baixo e muito acima do mercado: Baixar pouco ou Manter com alerta", () => {
+    const m = { n: 4, idadeDias: 1, pct: 66, mediana: 60 };
+    const base = { occ: "dentro" as const, gapCarros: -2, gapPp: -3, mercado: m };
+    // histórico também acima (faixa 80–85, tarifa 100): Baixar pouco, confiança no máximo média
+    const b = decidir(ent(base))!;
+    expect(b.acao).toBe("baixar-pouco");
+    expect(b.alertaDentro).toContain("66% acima do mercado");
+    expect(b.confianca.nivel).not.toBe("alta");
+    // histórico sustenta o preço: Manter, com alerta e confiança média
+    const h = decidir(
+      ent({ ...base, hist: { faixa: { de: 95, ate: 100, datas: 6, revVeic: 50 }, fonte: "mes" } }),
+    )!;
+    expect(h.acao).toBe("manter");
+    expect(h.alertaDentro).toBeTruthy();
+    expect(h.confianca.nivel).toBe("media");
+    // no alvo (sem carros a menos) ou pouco acima do mercado: Manter como antes, sem alerta
+    expect(decidir(ent({ ...base, gapCarros: 0 }))!).toMatchObject({
+      acao: "manter",
+      alertaDentro: null,
+    });
+    expect(decidir(ent({ ...base, mercado: { ...m, pct: 20 } }))!.alertaDentro).toBeNull();
+  });
   it("sem ocupação fica fora; sem tarifa = sem mercado", () => {
     expect(decidir(ent({ occ: null }))).toBeNull();
     expect(decidir(ent({ tarifa: null }))!.acao).toBe("verificar");
@@ -381,6 +403,16 @@ describe("decidir e blocos", () => {
       ["SUV", "2026-12-12", "2026-12-12", "manter"],
     ]);
     expect(bs[0]!.carros).toBe(-12);
+    // quebra extra (nível das Prioridades): mesma ação, mas o trecho em Atenção vira bloco próprio
+    const seq = ["10", "11", "12", "13"].map((dd, i) =>
+      decidir(ent({ date: `2026-12-${dd}`, lead: 23 + i }))!,
+    );
+    const nivel: Record<string, string> = { "2026-12-12": "acao", "2026-12-13": "acao" };
+    expect(agruparBlocos(seq, (d) => nivel[d.date] ?? "outro").map((b) => [b.de, b.ate])).toEqual([
+      ["2026-12-10", "2026-12-11"],
+      ["2026-12-12", "2026-12-13"],
+    ]);
+    expect(agruparBlocos(seq)).toHaveLength(1);
     const r = resumoDia(bs);
     expect(r.porGrupo.baixar).toEqual({ blocos: 3, datas: 4 });
     expect(r.porGrupo.manter).toEqual({ blocos: 1, datas: 1 });

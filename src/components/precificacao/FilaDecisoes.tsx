@@ -164,6 +164,97 @@ const OCC_TXT = {
   acima: "acima da esperada",
 };
 
+/** Leitura das Prioridades para uma data (nível, ocupação e vizinhança), para o "ver dia a dia" do bloco. */
+export type InfoDia = {
+  nivel: string;
+  pontual: boolean;
+  atual: number | null;
+  esperada: number | null;
+  gap: number | null;
+  pctl: number | null;
+  vizAbaixo: number | null;
+  vizN: number | null;
+};
+
+const NIVEL_TXT: Record<string, { t: string; c: string }> = {
+  critica: { t: "Crítica", c: "text-red-600 dark:text-red-400" },
+  atencao: { t: "Atenção", c: "text-orange-600 dark:text-orange-400" },
+  monitorar: { t: "Monitorar", c: "text-amber-600 dark:text-amber-400" },
+  oportunidade: { t: "Oportunidade", c: "text-emerald-600 dark:text-emerald-400" },
+  ok: { t: "Dentro do esperado", c: "text-muted-foreground" },
+  "sem-dados": { t: "Sem dados", c: "text-muted-foreground" },
+};
+const pctTxt = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+
+/** Lista as datas do bloco, uma por linha; clicar abre o detalhe da data. */
+function DiaADia({
+  b,
+  infoDia,
+  onOpen,
+}: {
+  b: Bloco;
+  infoDia?: ((category: string, date: string) => InfoDia | undefined) | undefined;
+  onOpen: (d: Decisao) => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  if (b.itens.length < 2) return null;
+  return (
+    <div className="mt-2" onClick={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        className="text-xs font-medium text-primary hover:underline"
+        onClick={() => setAberto((a) => !a)}
+      >
+        {aberto ? "Esconder dia a dia" : `Ver dia a dia (${b.itens.length} datas)`}
+      </button>
+      {aberto ? (
+        <table className="mt-2 w-full text-xs tabular-nums">
+          <thead className="text-muted-foreground">
+            <tr className="text-left">
+              <th className="py-1 font-normal">Data</th>
+              <th className="font-normal">Atual</th>
+              <th className="font-normal">Esperada</th>
+              <th className="font-normal">Gap</th>
+              <th className="font-normal">Histórico</th>
+              <th className="font-normal">Vizinhas abaixo</th>
+              <th className="font-normal">Nível</th>
+            </tr>
+          </thead>
+          <tbody>
+            {b.itens.map((x) => {
+              const i = infoDia?.(x.category, x.date);
+              const nv = i ? (NIVEL_TXT[i.nivel] ?? NIVEL_TXT["ok"]!) : null;
+              return (
+                <tr
+                  key={x.date}
+                  className="cursor-pointer border-t border-border hover:bg-muted/50"
+                  onClick={() => onOpen(x)}
+                >
+                  <td className="py-1">
+                    {x.date.slice(8, 10)}/{x.date.slice(5, 7)}{" "}
+                    <span className="text-muted-foreground">D-{x.lead}</span>
+                  </td>
+                  <td>{pctTxt(i?.atual ?? null)}</td>
+                  <td>{pctTxt(i?.esperada ?? null)}</td>
+                  <td className={(i?.gap ?? 0) < -5 ? "text-red-600 dark:text-red-400" : ""}>
+                    {i?.gap == null ? "—" : `${i.gap > 0 ? "+" : ""}${i.gap.toFixed(0)} p.p.`}
+                  </td>
+                  <td>{i?.pctl == null ? "—" : `percentil ${Math.round(i.pctl * 100)}`}</td>
+                  <td>{i?.vizN == null ? "—" : `${i.vizAbaixo} de ${i.vizN}`}</td>
+                  <td className={nv?.c}>
+                    {nv ? nv.t : "—"}
+                    {i?.pontual ? " · pontual" : ""}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : null}
+    </div>
+  );
+}
+
 function detalheOcupacao(d: Decisao) {
   return `Ocupação ${d.occ ? OCC_TXT[d.occ] : "—"}${d.gapPp != null ? ` (${d.gapPp > 0 ? "+" : ""}${d.gapPp.toFixed(0)} p.p.)` : ""}. Tolerância: ±5 p.p. ou ±1 carro. Frota ${d.frota}, ${d.vagos} livres. Ritmo 14 dias: ${d.ritmoAtual ?? "—"} contra ${d.ritmoRef?.toFixed(1) ?? "—"} na referência.`;
 }
@@ -525,7 +616,9 @@ function Cartao({
   ajuste,
   leitura,
   promo,
+  infoDia,
 }: {
+  infoDia?: ((category: string, date: string) => InfoDia | undefined) | undefined;
   /** Datas do bloco com passagem aérea em promoção (data de ida). */
   promo: string[];
   b: Bloco;
@@ -550,7 +643,12 @@ function Cartao({
     (r) =>
       r.category === d.category && r.mes === Number(d.date.slice(5, 7)) && r.datas.includes(d.date),
   );
-  const extras = [...(rep ? [rep.texto] : []), ...(minimo ? [minimo.texto] : [])];
+  const alerta = b.itens.find((x) => x.alertaDentro)?.alertaDentro;
+  const extras = [
+    ...(alerta ? [alerta] : []),
+    ...(rep ? [rep.texto] : []),
+    ...(minimo ? [minimo.texto] : []),
+  ];
   const av = extras.length ? { ...av0, principais: [...av0.principais, ...extras] } : av0;
   const cab = cabecalho(b);
   const acao = etiquetaAcao(b, moeda);
@@ -674,6 +772,7 @@ function Cartao({
       ) : (
         <p className="mt-2 text-xs text-muted-foreground">{contexto(b, moeda)}</p>
       )}
+      <DiaADia b={b} infoDia={infoDia} onOpen={onOpen} />
       <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <Tooltip>
@@ -754,7 +853,10 @@ export function FilaDecisoes({
   minimos = [],
   repetindo = [],
   promoDatas = new Set<string>(),
+  infoDia,
 }: {
+  /** Nível e ocupação de cada data (Prioridades), para o "ver dia a dia". */
+  infoDia?: ((category: string, date: string) => InfoDia | undefined) | undefined;
   /** Datas de ida com passagem aérea em promoção (Promoções aéreas). */
   promoDatas?: Set<string>;
   blocos: Bloco[];
@@ -808,6 +910,7 @@ export function FilaDecisoes({
       minimos={minimos}
       repetindo={repetindo}
       promo={b.itens.map((x) => x.date).filter((x) => promoDatas.has(x))}
+      infoDia={infoDia}
     />
   );
   const compacta = (b: Bloco) => <LinhaCompacta key={b.key} b={b} onOpen={onOpen} />;

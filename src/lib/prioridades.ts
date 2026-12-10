@@ -49,6 +49,10 @@ export type CritConfig = {
   /** Nota (intensidade × urgência × relevância × veículos livres) a partir da qual a data é crítica / de atenção. */
   scoreCritica: number;
   scoreAtencao: number;
+  /** Vizinhança: datas para trás e para frente comparadas (±N); fração dos vizinhos abaixo do esperado que torna a janela ruim; gap (p.p. negativos) contra o melhor registro que, com a janela ruim, já pede ação mesmo sendo típico no histórico. */
+  vizRaio: number;
+  vizFrac: number;
+  gapAlerta: number;
 };
 export const DEFAULT_CRIT: CritConfig = {
   pRel: 0.25,
@@ -75,6 +79,9 @@ export const DEFAULT_CRIT: CritConfig = {
   // (mediana de 28 p.p. entre as datas abaixo do esperado): ~6% críticas e ~12% de atenção.
   scoreCritica: 1.2,
   scoreAtencao: 0.6,
+  vizRaio: 2,
+  vizFrac: 0.75,
+  gapAlerta: 20,
 };
 
 export type Criticidade = "critica" | "atencao" | "monitorar" | "ok" | "sem-dados";
@@ -716,7 +723,47 @@ export type EnrichedRow = PriorityRow & {
   /** Evidências consistentes encontradas (texto) e se o desvio é relevante frente ao histórico. */
   evidencias: string[];
   desvioRelevante: boolean;
+  /** Vizinhança (±vizRaio dias, mesma categoria) e se a data está ruim sozinha (pontual) ou junto com os vizinhos. */
+  viz: Vizinhanca | null;
+  pontual: boolean;
 };
+
+export type Vizinhanca = {
+  /** Vizinhos com gap (sem contar a própria data) e quantos estão abaixo do esperado (gap < -gapMild). */
+  n: number;
+  abaixo: number;
+  /** Gap médio da janela inteira (própria data + vizinhos com gap). */
+  gapMedio: number | null;
+  datas: { date: string; gap: number | null }[];
+  ruim: boolean;
+};
+
+/** Vizinhança de uma data: as ±vizRaio datas da mesma categoria. `gaps` = categoria|data → gap (inclui datas fora do filtro). */
+export function vizinhanca(
+  date: string,
+  category: string,
+  gap: number | null,
+  gaps: Map<string, number | null>,
+  c: CritConfig,
+): Vizinhanca | null {
+  const datas: { date: string; gap: number | null }[] = [];
+  for (let k = -c.vizRaio; k <= c.vizRaio; k++) {
+    if (k === 0) continue;
+    const d = addDays(date, k);
+    datas.push({ date: d, gap: gaps.get(`${category}|${d}`) ?? null });
+  }
+  const com = datas.filter((x) => x.gap != null);
+  if (com.length < 2) return null;
+  const abaixo = com.filter((x) => x.gap! < -c.gapMild).length;
+  const todos = gap == null ? com.map((x) => x.gap!) : [gap, ...com.map((x) => x.gap!)];
+  return {
+    n: com.length,
+    abaixo,
+    gapMedio: todos.reduce((a, b) => a + b, 0) / todos.length,
+    datas,
+    ruim: abaixo / com.length >= c.vizFrac,
+  };
+}
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const CONF_MULT: Record<Confianca, number> = { alta: 1, media: 0.9, baixa: 0.75 };
@@ -828,10 +875,17 @@ export function enrich(
   r: Rhythm | null = null,
   cap: CaptureInfo | null = null,
   hist: HistCtx | null = null,
+  viz: Vizinhanca | null = null,
 ): EnrichedRow {
   const abaixo = row.gap != null && row.gap < -c.gapMild;
+  // Data ruim sozinha (vizinhos dentro do esperado) não pede ação; ruim junto com os vizinhos pede,
+  // e aí um gap grande contra o melhor registro basta, mesmo com ocupação típica no histórico.
+  const pontual = abaixo && viz != null && !viz.ruim;
+  const desvioMelhor = abaixo && viz?.ruim === true && row.gap! <= -c.gapAlerta;
   const desvioRelevante =
-    abaixo && (hist ? hist.pctl <= c.pRel : row.gap! <= -(c.gapMild + c.gapStrong) / 2);
+    !pontual &&
+    ((abaixo && (hist ? hist.pctl <= c.pRel : row.gap! <= -(c.gapMild + c.gapStrong) / 2)) ||
+      desvioMelhor);
   const ritmoFirme =
     r?.tendencia === "desacelerando" && (r.confianca === "media" || r.confianca === "alta");
   const evid: string[] = [];
@@ -842,6 +896,10 @@ export function enrich(
     evid.push(`${Math.round(cap.faltam)} diárias abaixo do padrão histórico`);
   if (marketBucket(p.level) === "acima" && priceConfidence(p) !== "baixa")
     evid.push("tarifa acima do mercado");
+  if (abaixo && viz?.ruim)
+    evid.push(
+      `${viz.abaixo} de ${viz.n} datas vizinhas (±${c.vizRaio} dias) também abaixo do esperado`,
+    );
   let nivel: Nivel;
   if (row.gap == null || row.booked == null) nivel = "sem-dados";
   else if (desvioRelevante) {
@@ -852,7 +910,7 @@ export function enrich(
       row.lead >= c.leadRecup
         ? "critica"
         : "atencao";
-  } else if ((abaixo && (hist ? hist.pctl <= 0.5 : true)) || eCap || ritmoFirme)
+  } else if (pontual || (abaixo && (hist ? hist.pctl <= 0.5 : true)) || eCap || ritmoFirme)
     nivel = "monitorar";
   else nivel = isOportunidade(row, p, c) ? "oportunidade" : "ok";
 
@@ -878,6 +936,8 @@ export function enrich(
     fatores,
     evidencias: evid,
     desvioRelevante,
+    viz,
+    pontual,
   };
 }
 

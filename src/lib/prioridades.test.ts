@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildModel, referenceDates, type PacePayload, type PaceRow } from "./occupancy-pace";
+import {
+  addDays,
+  buildModel,
+  referenceDates,
+  type PacePayload,
+  type PaceRow,
+} from "./occupancy-pace";
 import {
   DEFAULT_CRIT,
   NO_PRICE,
@@ -297,6 +303,7 @@ import {
   scoreOf,
   ritmoConfianca,
   rhythmPooled,
+  vizinhanca,
   type HistCtx,
 } from "./prioridades";
 import type { CaptureInfo } from "./capture";
@@ -361,6 +368,28 @@ describe("central de prioridades", () => {
   it("gap negativo contra o melhor registro, mas típico no histórico, fica dentro do esperado", () => {
     expect(enrich(dev(), NO_PRICE, crit, null, null, hist(0.7)).nivel).toBe("ok");
     expect(enrich(dev(), NO_PRICE, crit, null, null, hist(0.4)).nivel).toBe("monitorar");
+  });
+  it("vizinhança: data ruim junto com as vizinhas pede ação; ruim sozinha é pontual", () => {
+    const d = "2027-01-18";
+    const gaps = (vs: number[]) =>
+      new Map([-2, -1, 1, 2].map((k, i) => [`MCAR|${addDays(d, k)}`, vs[i]] as [string, number]));
+    const ruim = vizinhanca(d, "MCAR", -31, gaps([-25, -30, -28, -35]), crit)!;
+    expect(ruim).toMatchObject({ n: 4, abaixo: 4, ruim: true });
+    // típica no histórico (pctl 0,7), mas a janela toda abaixo e gap ≥ 20 p.p.: atenção
+    const e = enrich(dev({ date: d, gap: -31 }), NO_PRICE, crit, null, null, hist(0.7), ruim);
+    expect(e.nivel).toBe("atencao");
+    expect(e.evidencias.some((x) => x.includes("vizinhas"))).toBe(true);
+    // gap pequeno (< 20) com histórico típico continua sem ação
+    expect(
+      enrich(dev({ date: d, gap: -12 }), NO_PRICE, crit, null, null, hist(0.7), ruim).nivel,
+    ).toBe("ok");
+    // só a data ruim: pontual, monitorar, mesmo no quartil inferior do histórico
+    const iso = vizinhanca(d, "MCAR", -40, gaps([2, -3, 4, 1]), crit)!;
+    expect(iso.ruim).toBe(false);
+    const p = enrich(dev({ date: d }), NO_PRICE, crit, null, null, hist(0.1), iso);
+    expect(p).toMatchObject({ nivel: "monitorar", pontual: true, desvioRelevante: false });
+    // vizinhança sem dados suficientes não muda nada
+    expect(vizinhanca(d, "MCAR", -40, new Map(), crit)).toBeNull();
   });
   it("sem benchmark é sem-dados; sem histórico suficiente usa só o gap e não vira crítica sem evidência", () => {
     expect(enrich(mk({ gap: null, booked: null }), NO_PRICE, crit).nivel).toBe("sem-dados");

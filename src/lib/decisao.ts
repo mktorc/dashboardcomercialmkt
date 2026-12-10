@@ -13,6 +13,8 @@ export const RULE_VERSION = "2026-11-23.1";
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
   mercadoPct: number;
+  /** Ocupação dentro da esperada mas pendendo para baixo: a partir deste % acima da mediana do mercado, o preço não passa em branco. */
+  mercadoMuitoPct: number;
   /** Histórico "dentro": faixa ótima ampliada em ± % nas bordas. */
   histMargemPct: number;
   /** Faixa de diária (US$) e mínimo de datas para a faixa ótima (iguais aos padrões da aba Faixa de preço). */
@@ -45,6 +47,7 @@ export type DecisaoConfig = {
 
 export const DECISAO_PADRAO: DecisaoConfig = {
   mercadoPct: 5,
+  mercadoMuitoPct: 30,
   histMargemPct: 5,
   histLargura: 5,
   histMinDatas: 5,
@@ -510,6 +513,8 @@ export type Decisao = DecisaoEntrada & {
   manterMotivo: string | null;
   /** Texto quando a ação veio da lição do passado (mês repetindo o padrão de esgotar cedo). */
   padraoMotivo: string | null;
+  /** Ocupação dentro da esperada mas pendendo para baixo e muito acima do mercado (vira Baixar pouco ou Manter com alerta). */
+  alertaDentro?: string | null;
   /** Pickup da categoria no mês (4º pilar): sinal e se sustenta ou contradiz a ação. */
   sinalPickup: SinalPickup | null;
   evPickup: Evidencia;
@@ -552,6 +557,20 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   const sinalHist = sinalHistorico(e.tarifa, e.hist.faixa, cfg);
   const sinalMerc = e.tarifa == null ? "sem-mercado" : sinalMercado(e.mercado.pct, cfg);
   let regra = regraAcao(e.occ, sinalMerc, sinalHist);
+  // Dentro da esperada, mas pendendo para baixo (carros a menos) e muito acima do mercado: com o histórico também acima,
+  // Baixar pouco (rumo ao topo da faixa histórica); com o histórico sustentando o preço, Manter com alerta.
+  let alertaDentro: string | null = null;
+  if (
+    e.occ === "dentro" &&
+    (e.gapCarros ?? 0) < 0 &&
+    sinalMerc === "acima" &&
+    e.mercado.pct != null &&
+    e.mercado.pct >= cfg.mercadoMuitoPct &&
+    !problemasMercado(e.mercado, cfg).length
+  ) {
+    alertaDentro = `${Math.round(e.mercado.pct)}% acima do mercado com ocupação pendendo para baixo (${e.gapCarros} carro-dias)`;
+    if (sinalHist === "acima") regra = { acao: "baixar-pouco", forca: "media", umPilar: false };
+  }
   // Exceção: Baixar/Subir sustentado só pelo mercado (o histórico não sustenta) com alerta de equivalência → Verificar dados.
   let verificarMotivo: string | null = null;
   const gr = grupoDe(regra.acao);
@@ -646,6 +665,16 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       : padraoMotivo
         ? { nivel: "media", motivos: [padraoMotivo] }
         : confianca({ acao: regra.acao, occ: e.occ, sinalHist, sinalMerc });
+  if (alertaDentro)
+    conf = {
+      nivel: menorNivel(conf.nivel, "media"),
+      motivos: [
+        ...conf.motivos,
+        grupoDe(regra.acao) === "baixar"
+          ? `${alertaDentro}; o histórico também está acima`
+          : `atenção: ${alertaDentro}`,
+      ],
+    };
   // 4º pilar: o pickup da categoria no mês não muda a ação, só a confiança (e a urgência de Baixar quando contradiz).
   const sp = sinalPickup(e.pickupCat, cfg);
   const evPickup = verificarMotivo ? "neutro" : evidenciaPickup(regra.acao, sp);
@@ -669,6 +698,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     verificarMotivo,
     manterMotivo,
     padraoMotivo,
+    alertaDentro,
     sinalPickup: sp,
     evPickup,
     sugerido,
@@ -722,7 +752,8 @@ const proximoDia = (iso: string) => {
 };
 
 /** Agrupa datas consecutivas da mesma categoria com a mesma ação num bloco; ordena pela urgência. */
-export function agruparBlocos(ds: Decisao[]): Bloco[] {
+/** `quebra`: chave extra que separa datas seguidas com a mesma ação (ex.: nível das Prioridades, para um trecho em Atenção não sumir dentro de um bloco maior). */
+export function agruparBlocos(ds: Decisao[], quebra?: (d: Decisao) => string): Bloco[] {
   const ord = [...ds].sort((a, b) =>
     a.category < b.category
       ? -1
@@ -744,6 +775,7 @@ export function agruparBlocos(ds: Decisao[]): Bloco[] {
       ult.category === d.category &&
       ult.acao === d.acao &&
       (ult.captura?.janela ?? null) === (d.captura?.janela ?? null) &&
+      (quebra ? quebra(ult) === quebra(d) : true) &&
       proximoDia(ult.date) === d.date
     )
       g.push(d);

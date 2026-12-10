@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ChevronLeft,
@@ -49,7 +49,7 @@ import {
   precoMinimo,
   previsoes,
 } from "@/lib/dinheiro-mesa";
-import { FilaDecisoes, ResumoDecisoes } from "@/components/precificacao/FilaDecisoes";
+import { FilaDecisoes, ResumoDecisoes, type InfoDia } from "@/components/precificacao/FilaDecisoes";
 import { agruparColetas, criarDecisor, criarPrecoDe, mapaNossas } from "@/lib/decisao-pipeline";
 import { useRegistrarSugestoes } from "@/components/precificacao/registro-sugestoes";
 import {
@@ -114,6 +114,7 @@ import {
   matrix,
   occBucket,
   priorityRows,
+  vizinhanca,
   priceConfidence,
   recommend,
   rhythmPooled,
@@ -204,6 +205,15 @@ const pctTxt = (v: number | null) => (v == null ? "—" : `${v > 0 ? "+" : ""}${
 const weekday = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
 const rowKey = (r: { date: string; category: string }) => `${r.date}|${r.category}`;
+/** Faixa do nível para separar blocos: pede ação (Crítica/Atenção), dia pontual, ou o resto. */
+const faixaNivel = (r: EnrichedRow | undefined) =>
+  !r
+    ? ""
+    : r.nivel === "critica" || r.nivel === "atencao"
+      ? "acao"
+      : r.pontual
+        ? "pontual"
+        : "outro";
 
 function NivelBadge({ n }: { n: Nivel }) {
   return (
@@ -379,6 +389,24 @@ function Painel({
   );
 
   // Uma única lista filtrada alimenta resumo, ranking, matriz e calendário (mesmos critérios de agregação).
+  // Gaps da vizinhança: o período com folga de ±vizRaio dias e sem filtro de antecedência, para a data da borda ver as vizinhas.
+  const gapsViz = useMemo(() => {
+    const m = new Map<string, number | null>();
+    for (const r of priorityRows(
+      model,
+      base,
+      {
+        from: addDays(range.from, -crit.vizRaio),
+        to: addDays(range.to, crit.vizRaio),
+        category: cat === ALL ? null : cat,
+        minLead: 0,
+        maxLead: 9999,
+      },
+      crit,
+    ))
+      m.set(`${r.category}|${r.date}`, r.gap);
+    return m;
+  }, [model, base, range, cat, crit]);
   const base_rows = useMemo(
     () =>
       priorityRows(
@@ -397,9 +425,10 @@ function Painel({
         const rh = pr ? rhythmPooled(modelRitmo, r.date, r.category, base, crit) : null;
         const hs = pr ? histContext(modelRitmo, pr, r.date, base) : null;
         const cp = pr ? captureInfo(modelRitmo, pr, r.date, base) : null;
-        return enrich(r, priceOf(r.date, r.category), crit, rh, cp, hs);
+        const vz = vizinhanca(r.date, r.category, r.gap, gapsViz, crit);
+        return enrich(r, priceOf(r.date, r.category), crit, rh, cp, hs, vz);
       }),
-    [model, modelRitmo, base, range, cat, lead, crit, priceOf],
+    [model, modelRitmo, base, range, cat, lead, crit, priceOf, gapsViz],
   );
   const mesa = useMemo(() => analisarMesa(payload), [payload]);
   const minimos = useMemo(() => precoMinimo(mesa, payload), [mesa, payload]);
@@ -481,9 +510,36 @@ function Painel({
       }),
     [rows, filtroDia],
   );
+  // Nível de cada data (Prioridades): separa os blocos quando muda e alimenta o "ver dia a dia".
+  const infoPorDia = useMemo(
+    () => new Map(base_rows.map((r) => [`${r.category}|${r.date}`, r])),
+    [base_rows],
+  );
+  const infoDia = useCallback(
+    (category: string, date: string): InfoDia | undefined => {
+      const r = infoPorDia.get(`${category}|${date}`);
+      return r
+        ? {
+            nivel: r.nivel,
+            pontual: r.pontual,
+            atual: r.atual,
+            esperada: r.esperada,
+            gap: r.gap,
+            pctl: r.hist?.pctl ?? null,
+            vizAbaixo: r.viz?.abaixo ?? null,
+            vizN: r.viz?.n ?? null,
+          }
+        : undefined;
+    },
+    [infoPorDia],
+  );
   const blocos = useMemo(
-    () => agruparBlocos(filaRows.map(decisaoDe).filter((d): d is Decisao => d != null)),
-    [filaRows, decisaoDe],
+    () =>
+      agruparBlocos(
+        filaRows.map(decisaoDe).filter((d): d is Decisao => d != null),
+        (d) => faixaNivel(infoPorDia.get(`${d.category}|${d.date}`)),
+      ),
+    [filaRows, decisaoDe, infoPorDia],
   );
   const resumoDecisoes = useMemo(() => resumoDia(blocos), [blocos]);
 
@@ -635,6 +691,7 @@ function Painel({
             promoDatas={promoDatas}
             filtroAtivo={filtroTxt || null}
             onLimparFiltro={() => setFiltroDia(null)}
+            infoDia={infoDia}
           />
 
           <div>
@@ -1387,6 +1444,25 @@ function CritConfigPopover({
         "Gap em que a gravidade do desvio chega ao máximo na pontuação do ranking (e que separa abaixo de muito abaixo). Maior = o ranking diferencia melhor os desvios grandes.",
     },
     {
+      k: "gapAlerta",
+      label: "Gap que pede ação com a vizinhança ruim (p.p.)",
+      ajuda:
+        "Com a data e as vizinhas abaixo do esperado, um gap a partir deste valor contra o melhor registro já coloca a data em Atenção, mesmo que a ocupação seja típica no histórico.",
+    },
+    {
+      k: "vizRaio",
+      label: "Vizinhança: dias para cada lado",
+      ajuda:
+        "Quantas datas para trás e para frente são comparadas (2 = de 2 dias antes a 2 dias depois). Data ruim com vizinhas boas é pontual e não pede ação.",
+    },
+    {
+      k: "vizFrac",
+      label: "Vizinhança ruim: fração das vizinhas abaixo",
+      ajuda:
+        "Parcela das vizinhas abaixo do esperado para a janela contar como ruim (0,75 = 3 de 4).",
+      step: 0.05,
+    },
+    {
       k: "leadPlan",
       label: "Planejamento: a partir de D-",
       ajuda:
@@ -1575,7 +1651,7 @@ function Detalhe({
   );
   const p = row?.price ?? NO_PRICE;
   const r = row?.ritmo ?? null;
-  const recs = row ? recommend(row, p, r, crit) : [];
+  const recs = row && !row.pontual ? recommend(row, p, r, crit) : [];
   const dPace = useMemo(
     () => (row && paceRow ? dayPace(model, [paceRow], row.date, base) : null),
     [row, paceRow, model, base],
@@ -1856,6 +1932,39 @@ function Detalhe({
                       Oportunidade: pontuação pela intensidade do gap positivo e pela janela.
                     </p>
                   )}
+                  {row.viz && (
+                    <div className="text-xs">
+                      <span className="text-muted-foreground">
+                        Vizinhança (±{crit.vizRaio} dias):{" "}
+                      </span>
+                      {row.viz.datas.map((v, i) => (
+                        <span
+                          key={v.date}
+                          className={
+                            v.gap != null && v.gap < -crit.gapMild
+                              ? "text-red-600 tabular-nums"
+                              : "tabular-nums"
+                          }
+                        >
+                          {i === crit.vizRaio && (
+                            <b className="tabular-nums">
+                              {dataBR(row.date).slice(0, 5)}{" "}
+                              {row.gap == null ? "—" : row.gap.toFixed(0)} ·{" "}
+                            </b>
+                          )}
+                          {dataBR(v.date).slice(0, 5)} {v.gap == null ? "—" : v.gap.toFixed(0)}
+                          {i < row.viz!.datas.length - 1 ? " · " : ""}
+                        </span>
+                      ))}
+                      <span className="text-muted-foreground">
+                        {" "}
+                        p.p. —{" "}
+                        {row.viz.ruim
+                          ? "janela toda abaixo: pede ação"
+                          : "data isolada: não pede ação"}
+                      </span>
+                    </div>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     Fatores indisponíveis saem e os pesos são renormalizados; referência frágil
                     reduz a pontuação.
@@ -1868,7 +1977,11 @@ function Detalhe({
                   <p className="text-muted-foreground">
                     {row.nivel === "sem-dados"
                       ? "Sem benchmark histórico para esta data: nenhuma recomendação é feita."
-                      : "Sem ação sugerida: ocupação dentro do esperado."}
+                      : row.pontual
+                        ? `Sem ação sugerida: a data está abaixo do esperado sozinha (só ${row.viz!.abaixo} de ${row.viz!.n} vizinhas abaixo). Dia pontual: acompanhar, não agir.`
+                        : row.gap != null && row.gap < -crit.gapMild && row.hist
+                          ? `Sem ação sugerida: ${row.gap.toFixed(0)} p.p. contra o melhor registro, mas a ocupação está no percentil ${(row.hist.pctl * 100).toFixed(0)} do histórico nesta antecedência (n=${row.hist.n}), ou seja, típica para D-${row.lead}${row.viz ? `, e as vizinhas não estão todas abaixo (${row.viz.abaixo} de ${row.viz.n})` : ""}.`
+                          : "Sem ação sugerida: ocupação dentro do esperado."}
                   </p>
                 ) : (
                   recs.map((rc, i) => (
