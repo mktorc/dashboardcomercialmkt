@@ -326,7 +326,9 @@ def coleta_florida(pickups, dias):
                 if pg.query_selector("text=Valor da diária"):
                     lista = True
                     break
-                dialogo = pg.query_selector("dialog[open] input[autocomplete=given-name]")
+                # Desde 10/12/2026 o campo de nome é autocomplete="name" (antes "given-name"): aceita os dois.
+                campo_nome = "dialog[open] input[autocomplete=name], dialog[open] input[autocomplete=given-name]"
+                dialogo = pg.query_selector(campo_nome)
                 consultar = pg.query_selector("button:has-text('Consultar carros'):not([disabled])")
                 inicio = pg.query_selector(".intro-launcher button")
                 # Desde 29/11/2026: aviso opcional do TikTok (Recusar/Permitir); recusa quando não há formulário por cima.
@@ -334,7 +336,7 @@ def coleta_florida(pickups, dias):
                 if recusar and recusar.is_visible() and not pg.query_selector("dialog[open]"):
                     recusar.click()
                 if dialogo and not contato_enviado:
-                    pg.fill("dialog[open] input[autocomplete=given-name]", nome)
+                    pg.fill(campo_nome, nome)
                     pg.fill("dialog[open] input[type=tel]", fone)
                     # Desde 21/11/2026: checkbox obrigatório de consentimento; sem ele o botão fica desabilitado.
                     for cb in pg.query_selector_all("dialog[open] input[type=checkbox][required]"):
@@ -344,7 +346,7 @@ def coleta_florida(pickups, dias):
                     contato_enviado = True
                 elif consultar and consultar.is_visible():
                     consultar.click()
-                elif inicio and inicio.is_visible() and not dialogo:
+                elif inicio and inicio.is_visible() and not pg.query_selector("dialog[open]"):
                     inicio.click()
                 pg.wait_for_timeout(2000)
             if not lista:
