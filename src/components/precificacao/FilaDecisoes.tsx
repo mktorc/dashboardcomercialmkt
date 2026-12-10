@@ -65,6 +65,11 @@ import {
   type Decisao,
   type GrupoAcao,
   type ResumoDia,
+  NIVEL_DECISAO_DICA,
+  NIVEL_DECISAO_TXT,
+  agruparBlocos,
+  nivelDe,
+  pilarDemanda,
 } from "@/lib/decisao";
 
 const GRUPO_TOM: Record<GrupoAcao, string> = {
@@ -164,24 +169,19 @@ const OCC_TXT = {
   acima: "acima da esperada",
 };
 
-/** Leitura das Prioridades para uma data (nível, ocupação e vizinhança), para o "ver dia a dia" do bloco. */
+/** Leitura de uma data para o "ver dia a dia" do bloco: nível e vizinhança vêm da própria decisão; ocupação e percentil, da Gestão. */
 export type InfoDia = {
-  nivel: string;
-  pontual: boolean;
   atual: number | null;
   esperada: number | null;
   gap: number | null;
   pctl: number | null;
-  vizAbaixo: number | null;
-  vizN: number | null;
 };
 
 const NIVEL_TXT: Record<string, { t: string; c: string }> = {
   critica: { t: "Crítica", c: "text-red-600 dark:text-red-400" },
   atencao: { t: "Atenção", c: "text-orange-600 dark:text-orange-400" },
   monitorar: { t: "Monitorar", c: "text-amber-600 dark:text-amber-400" },
-  oportunidade: { t: "Oportunidade", c: "text-emerald-600 dark:text-emerald-400" },
-  ok: { t: "Dentro do esperado", c: "text-muted-foreground" },
+  ok: { t: "Nada a fazer", c: "text-muted-foreground" },
   "sem-dados": { t: "Sem dados", c: "text-muted-foreground" },
 };
 const pctTxt = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
@@ -223,7 +223,7 @@ function DiaADia({
           <tbody>
             {b.itens.map((x) => {
               const i = infoDia?.(x.category, x.date);
-              const nv = i ? (NIVEL_TXT[i.nivel] ?? NIVEL_TXT["ok"]!) : null;
+              const nv = NIVEL_TXT[nivelDe(x)]!;
               return (
                 <tr
                   key={x.date}
@@ -236,14 +236,14 @@ function DiaADia({
                   </td>
                   <td>{pctTxt(i?.atual ?? null)}</td>
                   <td>{pctTxt(i?.esperada ?? null)}</td>
-                  <td className={(i?.gap ?? 0) < -5 ? "text-red-600 dark:text-red-400" : ""}>
+                  <td className={x.occ === "abaixo" ? "text-red-600 dark:text-red-400" : ""}>
                     {i?.gap == null ? "—" : `${i.gap > 0 ? "+" : ""}${i.gap.toFixed(0)} p.p.`}
                   </td>
                   <td>{i?.pctl == null ? "—" : `percentil ${Math.round(i.pctl * 100)}`}</td>
-                  <td>{i?.vizN == null ? "—" : `${i.vizAbaixo} de ${i.vizN}`}</td>
-                  <td className={nv?.c}>
-                    {nv ? nv.t : "—"}
-                    {i?.pontual ? " · pontual" : ""}
+                  <td>{x.viz == null ? "—" : `${x.viz.abaixo} de ${x.viz.n}`}</td>
+                  <td className={nv.c}>
+                    {nv.t}
+                    {x.isolado ? " · dia isolado" : ""}
                   </td>
                 </tr>
               );
@@ -823,6 +823,115 @@ function Cartao({
         </div>
       </div>
     </div>
+  );
+}
+
+const DICA_DEMANDA =
+  "Reservas da categoria no mês contra as do mesmo mês do ano anterior até a mesma data (aba Demanda & Preço). Não muda a ação, só a confiança.";
+const OCC_VIZ: Record<string, string> = {
+  abaixo: "text-red-600 dark:text-red-400",
+  dentro: "",
+  acima: "text-emerald-600 dark:text-emerald-400",
+};
+
+/**
+ * A decisão de uma data no detalhe: ação, nível, os 4 pilares, a confiança e a vizinhança.
+ * Mesma conta e mesmos textos do cartão da fila (é a mesma Decisao, num bloco de um dia).
+ */
+export function DecisaoDaData({ d, moeda }: { d: Decisao; moeda: string }) {
+  const b = agruparBlocos([d])[0]!;
+  const acao = etiquetaAcao(b, moeda);
+  const Icone = ICONE[acao.icone];
+  const [po, pm, ph] = blocosPilares(b, moeda);
+  const pd = pilarDemanda(d);
+  const nv = nivelDe(d);
+  const exp = explicarConfianca(d);
+  // Sem alerta de equivalência: o pareamento pelo nome já garante a comparação.
+  const av = avisos(d).principais.filter((x) => !x.includes("equivalência"));
+  return (
+    <TooltipProvider>
+      <div className="space-y-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm font-medium ${acao.cor}`}
+          >
+            <Icone className="size-4" />
+            {acao.texto}
+          </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className={`cursor-help text-xs font-medium ${NIVEL_TXT[nv]?.c ?? ""}`}>
+                {NIVEL_DECISAO_TXT[nv]}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs text-xs">{NIVEL_DECISAO_DICA[nv]}</TooltipContent>
+          </Tooltip>
+          {b.janela ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className={`cursor-help rounded border px-1.5 py-0.5 text-[11px] font-medium ${JANELA_BORDA[b.janela]}`}
+                >
+                  {JANELA_TXT[b.janela]}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs text-xs">{JANELA_DICA[b.janela]}</TooltipContent>
+            </Tooltip>
+          ) : null}
+        </div>
+        <p className="text-xs text-muted-foreground">{contexto(b, moeda)}</p>
+        {d.acao === "acao-comercial" ? (
+          <p className="text-xs text-muted-foreground">{DICA_REVISAR}</p>
+        ) : d.acao === "verificar" ? (
+          <p className="text-xs text-muted-foreground">{motivoVerificar(b).oQueFazer}</p>
+        ) : null}
+        <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/30 p-3">
+          <BlocoSinal p={po} detalheTooltip={detalheOcupacao(d)} />
+          <BlocoSinal p={pm} detalheTooltip={detalheMercado(d, moeda)} />
+          <BlocoSinal p={ph} detalheTooltip={detalheHistorico(d, moeda)} />
+          <BlocoSinal p={pd} detalheTooltip={DICA_DEMANDA} />
+        </div>
+        <div className="space-y-0.5 text-xs">
+          <p className="font-medium">{exp.resumo}</p>
+          {exp.linhas.map((l) => (
+            <p key={l}>{l}</p>
+          ))}
+        </div>
+        {av.length ? (
+          <p className="text-xs text-amber-600 dark:text-amber-400">⚠ {av.join(" · ")}</p>
+        ) : null}
+        {d.viz ? (
+          <div className="text-xs">
+            <span className="text-muted-foreground">Vizinhança (±{d.viz.raio} dias): </span>
+            {[...d.viz.datas, { date: d.date, occ: d.occ, gapPp: d.gapPp }]
+              .sort((x, y) => (x.date < y.date ? -1 : 1))
+              .map((v, i, arr) => (
+                <span
+                  key={v.date}
+                  className={`tabular-nums ${v.occ ? OCC_VIZ[v.occ] : "text-muted-foreground"} ${v.date === d.date ? "font-semibold" : ""}`}
+                >
+                  {dataCurta(v.date)}{" "}
+                  {v.gapPp == null ? "—" : `${v.gapPp > 0 ? "+" : ""}${Math.round(v.gapPp)}`}
+                  {i < arr.length - 1 ? " · " : ""}
+                </span>
+              ))}
+            <span className="text-muted-foreground">
+              {" "}
+              p.p. ({d.viz.abaixo} de {d.viz.n} vizinhas abaixo
+              {d.occ === "abaixo"
+                ? d.viz.ruim
+                  ? ": janela toda abaixo, pede ação"
+                  : ": dia isolado, não pede ação"
+                : ""}
+              ). Mesma régua da ação: ±5 p.p. ou ±1 carro.
+            </span>
+          </div>
+        ) : null}
+        <p className="text-xs text-muted-foreground">
+          Sugestão para avaliação: nenhuma tarifa é alterada automaticamente.
+        </p>
+      </div>
+    </TooltipProvider>
   );
 }
 

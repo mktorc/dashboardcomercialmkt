@@ -27,11 +27,19 @@ import {
   type EpocaLota,
   type HistEscolha,
   type PickupCategoria,
+  type SinalOcc,
+  type VizDecisao,
 } from "./decisao";
 import { ocupacaoQuinzenal } from "./demanda-preco";
 import { padraoParaData, type Previsao } from "./dinheiro-mesa";
 import { addDays, dayPace, windowAnalysis, type PaceModel } from "./occupancy-pace";
-import { TOL_PADRAO, pontosEpoca, quadranteDia, type PontoEpoca } from "./preco-analise";
+import {
+  TOL_PADRAO,
+  pontosEpoca,
+  quadranteDia,
+  sinalOcupacao,
+  type PontoEpoca,
+} from "./preco-analise";
 import {
   DEFAULT_CRIT,
   NO_PRICE,
@@ -120,9 +128,49 @@ export function criarDecisor(ctx: {
   prevPorMes: Map<string, Previsao>;
   /** Pickup da categoria no mês por `categoria normalizada|AAAA-MM`. */
   pickupPorCatMes: Map<string, PickupCategoria>;
+  /** Vizinhança: dias para cada lado e fração das vizinhas abaixo que torna a janela ruim (padrão: DEFAULT_CRIT). */
+  viz?: { raio: number; frac: number };
 }): (r: LinhaDecisao) => Decisao | null {
   const { model, base, priceOf, now, prevPorMes, pickupPorCatMes } = ctx;
+  const vizCfg = ctx.viz ?? { raio: DEFAULT_CRIT.vizRaio, frac: DEFAULT_CRIT.vizFrac };
   const payload = model.payload;
+  // Sinal de ocupação de qualquer data × categoria futura, com a mesma régua da ação (±5 p.p. ou ±1 carro), sem filtro de tela.
+  const occCache = new Map<string, { occ: SinalOcc; gapPp: number } | null>();
+  const occDe = (date: string, category: string) => {
+    const k = `${date}|${category}`;
+    if (occCache.has(k)) return occCache.get(k)!;
+    let v: { occ: SinalOcc; gapPp: number } | null = null;
+    const pr = date >= base ? model.byKey.get(k) : undefined;
+    if (pr) {
+      const d = dayPace(model, [pr], date, base);
+      if (d.gap != null && d.esperada != null)
+        v = {
+          occ: sinalOcc(sinalOcupacao(d.gap, (d.cobertura ?? 0) * d.capacity, TOL_PADRAO)),
+          gapPp: d.gap,
+        };
+    }
+    occCache.set(k, v);
+    return v;
+  };
+  const vizDe = (date: string, category: string): VizDecisao | null => {
+    const datas: VizDecisao["datas"] = [];
+    for (let i = -vizCfg.raio; i <= vizCfg.raio; i++) {
+      if (i === 0) continue;
+      const dt = addDays(date, i);
+      const o = occDe(dt, category);
+      datas.push({ date: dt, occ: o?.occ ?? null, gapPp: o?.gapPp ?? null });
+    }
+    const com = datas.filter((x) => x.occ != null);
+    if (com.length < 2) return null;
+    const abaixo = com.filter((x) => x.occ === "abaixo").length;
+    return {
+      raio: vizCfg.raio,
+      n: com.length,
+      abaixo,
+      ruim: abaixo / com.length >= vizCfg.frac,
+      datas,
+    };
+  };
   // Quinzenas em que a frota inteira costuma lotar (anos anteriores, até hoje).
   const quinzenas = ocupacaoQuinzenal(payload.linhas, now.slice(0, 10));
   const epocaDe = (date: string): EpocaLota | null => {
@@ -208,6 +256,7 @@ export function criarDecisor(ctx: {
             pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
           hist: h,
           epoca: epocaDe(r.date),
+          viz: vizDe(r.date, r.category),
           evento: !!payload.cal[r.date]?.[1],
           mercado: {
             n: p.n,

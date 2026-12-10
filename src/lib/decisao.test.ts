@@ -47,7 +47,10 @@ import {
   sinalMercado,
   sinalOcc,
   urgencia,
+  nivelDe,
+  pilarDemanda,
   type DecisaoEntrada,
+  type VizDecisao,
   type Regra,
 } from "./decisao";
 import type { PontoEpoca } from "./preco-analise";
@@ -1314,5 +1317,77 @@ describe("época que lota na tela", () => {
     )!;
     expect(etiquetaAcao(agruparBlocos([d])[0]!).texto).toBe("Manter · época que lota: não baixar");
     expect(explicarConfianca(d).resumo).toContain("época do ano");
+  });
+});
+
+describe("vizinhança decide a ação (um cérebro só)", () => {
+  const viz = (abaixo: number, n = 4): VizDecisao => ({
+    raio: 2,
+    n,
+    abaixo,
+    ruim: abaixo / n >= 0.75,
+    datas: [],
+  });
+  it("dia ruim isolado não gera Baixar: Manter com motivo próprio", () => {
+    const d = decidir(ent({ viz: viz(1) }))!;
+    expect(d.acao).toBe("manter");
+    expect(d.isolado).toBe(true);
+    expect(d.manterMotivo).toContain("1 de 4 datas vizinhas (±2 dias)");
+    expect(d.sugerido).toBeNull();
+    expect(d.urgencia).toBe("baixa");
+    expect(etiquetaAcao(agruparBlocos([d])[0]!).texto).toBe("Manter · dia isolado: acompanhar");
+  });
+  it("janela ruim (ou sem vizinhança) mantém Baixar", () => {
+    expect(decidir(ent({ viz: viz(3) }))!.acao).toBe("baixar");
+    expect(decidir(ent({ viz: null }))!.acao).toBe("baixar");
+  });
+  it("Revisar canais isolado também vira Manter", () => {
+    const m = { n: 4, idadeDias: 1, pct: -10, mediana: 111 };
+    expect(decidir(ent({ mercado: m }))!.acao).toBe("acao-comercial");
+    expect(decidir(ent({ mercado: m, viz: viz(0) }))!.acao).toBe("manter");
+  });
+  it("não mexe em Subir nem em Verificar dados", () => {
+    const up = {
+      occ: "acima" as const,
+      gapPp: 15,
+      gapCarros: 6,
+      mercado: { n: 4, idadeDias: 1, pct: -15, mediana: 118 },
+    };
+    expect(grupoDe(decidir(ent({ ...up, viz: viz(0) }))!.acao)).toBe("subir");
+    const sem = {
+      hist: { faixa: null, fonte: null },
+      mercado: { n: 0, idadeDias: null, pct: null, mediana: null },
+    };
+    expect(decidir(ent({ ...sem, viz: viz(0) }))!.acao).toBe("verificar");
+  });
+});
+
+describe("nível sai da decisão", () => {
+  it("ação com urgência alta = Crítica; outra ação = Atenção; ainda cedo = Monitorar", () => {
+    const d = decidir(ent({}))!;
+    expect(d.urgencia).toBe("alta");
+    expect(nivelDe(d)).toBe("critica");
+    expect(nivelDe(decidir(ent({ lead: 45 }))!)).toBe("atencao");
+    expect(nivelDe(decidir(ent({ captura: { ...cap(), janela: "cedo" } }))!)).toBe("monitorar");
+  });
+  it("Manter nunca é Crítica/Atenção: isolado ou abaixo = Monitorar; no esperado = Nada a fazer", () => {
+    expect(
+      nivelDe(decidir(ent({ viz: { raio: 2, n: 4, abaixo: 0, ruim: false, datas: [] } }))!),
+    ).toBe("monitorar");
+    const ok = decidir(ent({ occ: "dentro", gapPp: 0, gapCarros: 0 }))!;
+    expect(ok.acao).toBe("manter");
+    expect(nivelDe(ok)).toBe("ok");
+    expect(nivelDe(null)).toBe("sem-dados");
+  });
+});
+
+describe("pilar Demanda", () => {
+  it("mostra o pickup e o efeito na confiança", () => {
+    const d = decidir(ent({ pickupCat: { razao: 1.3, otb: 13, otbAnoAnterior: 10 } }))!;
+    const p = pilarDemanda(d);
+    expect(p.valor).toBe("+30%");
+    expect(p.tom).toBe("contra");
+    expect(p.detalhe).toContain("menos confiante");
+    expect(pilarDemanda(decidir(ent({}))!).tom).toBe("sem-dado");
   });
 });

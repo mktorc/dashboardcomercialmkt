@@ -12,10 +12,8 @@ import {
   byPriority,
   classify,
   confidenceOf,
-  fatos,
   fleetWeight,
   priorityRows,
-  recommend,
   resumir,
   urgency,
   type PriceCtx,
@@ -42,18 +40,6 @@ const mk = (o: Partial<PriorityRow>): PriorityRow => ({
   score: 0,
   criticidade: "ok",
   confianca: "alta",
-  ...o,
-});
-const price = (o: Partial<PriceCtx>): PriceCtx => ({
-  ...NO_PRICE,
-  level: "acima",
-  pct: 15,
-  n: 3,
-  median: 100,
-  min: 90,
-  max: 120,
-  reliable: true,
-  ourRate: 115,
   ...o,
 });
 
@@ -114,65 +100,6 @@ describe("criticidade", () => {
     const a = mk({ criticidade: "atencao", score: 0.9 });
     const b = mk({ criticidade: "critica", score: 0.8 });
     expect([a, b].sort(byPriority)[0]).toBe(b);
-  });
-});
-
-describe("recomendações", () => {
-  const c = DEFAULT_CRIT;
-  const critica = (o: Partial<PriorityRow> = {}) => mk({ criticidade: "critica", score: 1, ...o });
-  it("abaixo + preço acima: avaliar redução; os fatos (mediana etc.) ficam no diagnóstico", () => {
-    const r = recommend(critica(), price({}), null, c)[0]!;
-    expect(r.acao).toMatch(/redução de tarifa/);
-    expect(fatos(critica(), price({}), null).join(" ")).toMatch(/mediana/);
-    expect(r.prioridade).toBe("alta");
-  });
-  it("abaixo + preço abaixo: investigar demanda antes de reduzir", () => {
-    const r = recommend(critica(), price({ level: "abaixo", pct: -15 }), null, c)[0]!;
-    expect(r.acao).toMatch(/Investigar demanda/);
-  });
-  it("acima + preço abaixo: aumento gradual; acima + acima: monitorar", () => {
-    const up = mk({ gap: 20, atual: 0.7, esperada: 0.5, criticidade: "ok" });
-    expect(recommend(up, price({ level: "abaixo", pct: -12 }), null, c)[0]!.acao).toMatch(
-      /aumento gradual/,
-    );
-    expect(recommend(up, price({}), null, c)[0]!.acao).toMatch(/Monitorar/);
-  });
-  it("sem concorrência não recomenda mexer na tarifa nem assume posicionamento", () => {
-    const r = recommend(critica(), NO_PRICE, null, c)[0]!;
-    expect(r.acao).toMatch(/Não alterar tarifa/);
-    expect(r.confianca).toBe("baixa");
-    expect(r.impacto).toBeNull();
-  });
-  it("a ação acompanha a janela de antecedência", () => {
-    const acoes = (lead: number) =>
-      recommend(critica({ lead }), price({}), null, c)
-        .map((r) => r.acao)
-        .join(" | ");
-    expect(acoes(130)).toMatch(/preventivas/);
-    expect(acoes(40)).toMatch(/recuperação/);
-    expect(acoes(5)).toMatch(/riscos operacionais/);
-  });
-  it("D-60+ com gap negativo e preço acima do mercado prioriza competitividade", () => {
-    const rs = recommend(critica({ lead: 70 }), price({ level: "acima", pct: 15 }), null, c);
-    expect(rs.some((r) => /competitividade/.test(r.acao))).toBe(true);
-  });
-  it("nunca sugere reduzir preço com a tarifa já abaixo do mercado", () => {
-    const rs = recommend(
-      critica({ lead: 100 }),
-      price({ level: "abaixo", pct: -15 }),
-      { novas: 0, esperadas: 5, abaixo: true },
-      c,
-    );
-    expect(rs.some((r) => /ajuste tarifário|reduç/.test(r.acao))).toBe(false);
-  });
-  it("impacto só com tarifa e confiança suficiente, e como teto", () => {
-    const r = recommend(critica(), price({}), null, c)[0]!;
-    expect(r.impacto).toMatch(/teto de referência/);
-    expect(recommend(critica({ confianca: "baixa" }), price({}), null, c)[0]!.impacto).toBeNull();
-    expect(recommend(critica(), price({ ourRate: null }), null, c)[0]!.impacto).toBeNull();
-  });
-  it("sem benchmark não recomenda", () => {
-    expect(recommend(mk({ gap: null, criticidade: "sem-dados" }), price({}), null, c)).toEqual([]);
   });
 });
 

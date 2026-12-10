@@ -8,7 +8,7 @@ import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captur
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-10.1";
+export const RULE_VERSION = "2026-12-10.2";
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -508,7 +508,23 @@ export type DecisaoEntrada = {
   pickupCat?: PickupCategoria | null;
   /** Quinzena da data, quando a frota costuma lotar nela (ocupação média ≥ EPOCA_LOTA_MIN); null fora disso. */
   epoca?: EpocaLota | null;
+  /** Datas vizinhas (±N dias, mesma categoria) com o MESMO sinal de ocupação da decisão; null com menos de 2 vizinhas com sinal. */
+  viz?: VizDecisao | null;
 };
+
+/** Vizinhança de uma data: o sinal de ocupação (mesma régua da ação) das datas ao redor e se a janela toda está abaixo. */
+export type VizDecisao = {
+  raio: number;
+  /** Vizinhas com sinal e quantas estão abaixo do esperado. */
+  n: number;
+  abaixo: number;
+  /** Janela ruim: fração das vizinhas abaixo ≥ a configurada. */
+  ruim: boolean;
+  datas: { date: string; occ: SinalOcc | null; gapPp: number | null }[];
+};
+
+export const textoIsolado = (v: Pick<VizDecisao, "abaixo" | "n" | "raio">) =>
+  `dia isolado: só ${v.abaixo} de ${v.n} datas vizinhas (±${v.raio} dias) abaixo do esperado; acompanhar, sem mexer no preço por um dia só`;
 
 export type Decisao = DecisaoEntrada & {
   sinalHist: SinalHist;
@@ -526,6 +542,8 @@ export type Decisao = DecisaoEntrada & {
   epocaMotivo?: string | null;
   /** Ocupação dentro da esperada mas pendendo para baixo e muito acima do mercado (vira Baixar pouco ou Manter com alerta). */
   alertaDentro?: string | null;
+  /** Abaixo do esperado sozinha (as vizinhas não): Baixar/Revisar canais virou Manter. */
+  isolado: boolean;
   /** Pickup da categoria no mês (4º pilar): sinal e se sustenta ou contradiz a ação. */
   sinalPickup: SinalPickup | null;
   evPickup: Evidencia;
@@ -545,6 +563,35 @@ export const COM_ACAO = (a: Acao) => {
   const g = grupoDe(a);
   return g === "baixar" || g === "subir" || g === "acao-comercial";
 };
+
+/** Nível de uma data = o quão urgente é a ação dela (o mesmo número na fila, no dia a dia e no detalhe). */
+export type NivelDecisao = "critica" | "atencao" | "monitorar" | "ok" | "sem-dados";
+export const NIVEL_DECISAO_TXT: Record<NivelDecisao, string> = {
+  critica: "Crítica",
+  atencao: "Atenção",
+  monitorar: "Monitorar",
+  ok: "Nada a fazer",
+  "sem-dados": "Sem dados",
+};
+export const NIVEL_DECISAO_DICA: Record<NivelDecisao, string> = {
+  critica:
+    "Ação de preço ou de canais com urgência alta: pouca antecedência e vários carros em jogo.",
+  atencao: "Ação de preço ou de canais para decidir na janela de captura.",
+  monitorar:
+    "Sem ação agora: ainda cedo para agir, dados para conferir, ou ocupação abaixo que não pede mexer no preço (dia isolado, mês que esgota cedo, época que lota).",
+  ok: "Ocupação no esperado e preço coerente: nada a fazer.",
+  "sem-dados": "Sem benchmark de ocupação para esta data: nenhuma decisão.",
+};
+/** Ação com urgência alta = Crítica; outra ação = Atenção (ainda cedo = Monitorar); Verificar e Manter com sinal fraco = Monitorar. */
+export function nivelDe(d: Decisao | null | undefined): NivelDecisao {
+  if (!d) return "sem-dados";
+  if (COM_ACAO(d.acao)) {
+    if (d.captura?.janela === "cedo") return "monitorar";
+    return d.urgencia === "alta" ? "critica" : "atencao";
+  }
+  if (d.acao === "verificar") return "monitorar";
+  return d.isolado || d.occ === "abaixo" || d.alertaDentro ? "monitorar" : "ok";
+}
 
 /** Receita em risco e potencial de uma data (ver Decisao). */
 export function receitas(
@@ -694,6 +741,17 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       }
     }
   }
+  // Vizinhança: data abaixo do esperado sozinha (as vizinhas no esperado ou acima) não pede Baixar nem Revisar canais.
+  let isolado = false;
+  const gi = grupoDe(regra.acao);
+  if (e.occ === "abaixo" && e.viz && !e.viz.ruim && (gi === "baixar" || gi === "acao-comercial")) {
+    regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
+    sugerido = null;
+    manterMotivo = textoIsolado(e.viz);
+    padraoMotivo = null;
+    epocaMotivo = null;
+    isolado = true;
+  }
   // Subir/Baixar sempre com preço: sem preço, ou mudança menor que minMudanca, vira Manter.
   const g2 = grupoDe(regra.acao);
   if (
@@ -750,6 +808,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     padraoMotivo,
     epocaMotivo,
     alertaDentro,
+    isolado,
     sinalPickup: sp,
     evPickup,
     sugerido,
@@ -1306,7 +1365,7 @@ export const COR_CONCLUSAO: Record<TomBloco, string> = {
 };
 
 export type BlocoPilar = {
-  nome: "Ocupação" | "Mercado" | "Nosso histórico";
+  nome: "Ocupação" | "Mercado" | "Nosso histórico" | "Demanda";
   valor: string;
   conclusao: string;
   detalhe: string;
@@ -1398,6 +1457,38 @@ export function blocosPilares(b: Bloco, cur = "USD"): [BlocoPilar, BlocoPilar, B
   return [ocupacao, mercado, historico];
 }
 
+/** 4º pilar (aba Demanda & Preço): reservas da categoria no mês contra o ano anterior. Não muda a ação, só a confiança. */
+export function pilarDemanda(d: Decisao): BlocoPilar {
+  const p = d.pickupCat;
+  if (!p || d.sinalPickup == null)
+    return {
+      nome: "Demanda",
+      valor: "—",
+      conclusao: "sem base do ano anterior",
+      detalhe: "",
+      tom: "sem-dado",
+    };
+  const pct = Math.round((p.razao - 1) * 100);
+  const efeito =
+    d.evPickup === "favor"
+      ? "deixou a decisão mais confiante"
+      : d.evPickup === "contra"
+        ? "deixou a decisão menos confiante"
+        : "não mudou a confiança";
+  return {
+    nome: "Demanda",
+    valor: `${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%`,
+    conclusao:
+      d.sinalPickup === "acima"
+        ? "vendendo mais que no ano anterior"
+        : d.sinalPickup === "abaixo"
+          ? "vendendo menos que no ano anterior"
+          : "igual ao ano anterior",
+    detalhe: `${pickupTxt(p)}; ${efeito}`,
+    tom: tomDe(d.evPickup),
+  };
+}
+
 export type IconeAcao = "baixar" | "subir" | "canais" | "verificar" | "manter";
 export type EtiquetaAcao = { texto: string; icone: IconeAcao; cor: string };
 export const COR_ACAO_ETIQUETA: Record<IconeAcao, string> = {
@@ -1450,9 +1541,11 @@ export function etiquetaAcao(b: Bloco, cur = "USD"): EtiquetaAcao {
       ? "Manter · mês que já esgotou cedo: não baixar"
       : dm?.epocaMotivo
         ? "Manter · época que lota: não baixar"
-        : dm
-          ? "Manter · mudança sugerida pequena demais"
-          : "Manter",
+        : b.itens.some((x) => x.isolado)
+          ? "Manter · dia isolado: acompanhar"
+          : dm
+            ? "Manter · mudança sugerida pequena demais"
+            : "Manter",
     "manter",
   );
 }
@@ -1486,11 +1579,26 @@ export function explicarConfianca(
     Partial<
       Pick<
         Decisao,
-        "padraoMotivo" | "manterMotivo" | "epocaMotivo" | "sinalPickup" | "evPickup" | "pickupCat"
+        | "padraoMotivo"
+        | "manterMotivo"
+        | "epocaMotivo"
+        | "sinalPickup"
+        | "evPickup"
+        | "pickupCat"
+        | "isolado"
+        | "viz"
       >
     >,
 ): { resumo: string; linhas: string[] } {
   const nivel = NIVEL_TXT[d.confianca.nivel].toLowerCase();
+  if (d.isolado && d.manterMotivo)
+    return {
+      resumo: `Confiança ${nivel}: a ocupação desta data está abaixo do esperado, mas as datas vizinhas não estão. Um dia ruim sozinho não pede mexer no preço.`,
+      linhas: [
+        `${d.manterMotivo.charAt(0).toUpperCase()}${d.manterMotivo.slice(1)}.`,
+        "Se as vizinhas também caírem, a decisão muda sozinha para Baixar ou Revisar canais.",
+      ],
+    };
   if (d.epocaMotivo)
     return {
       resumo: `Confiança ${nivel}: a ação vem da época do ano (a frota inteira costuma lotar nesta quinzena), não só dos três sinais de hoje.`,

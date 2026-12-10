@@ -17,7 +17,7 @@ import {
   type PaceRow,
 } from "./occupancy-pace";
 import type { CaptureInfo } from "./capture";
-import { diagnose, type Diagnosis, type PriceLevel } from "./competitiveness";
+import { diagnose, type PriceLevel } from "./competitiveness";
 
 export type CritConfig = {
   /** Nível: percentil histórico (mesma categoria, época e antecedência) abaixo do qual o desvio é relevante; déficit de captura (p.p.) e diárias faltantes que contam como evidência; evidências exigidas para "Crítica". */
@@ -417,18 +417,6 @@ export function rhythmPooled(
   };
 }
 
-export type Prioridade = "alta" | "media" | "baixa";
-export type Recomendacao = {
-  problema: string;
-  acao: string;
-  prioridade: Prioridade;
-  confianca: Confianca;
-  /** Só quando há dados para estimar; é um teto de referência, não previsão. */
-  impacto: string | null;
-};
-
-const ORD: Confianca[] = ["baixa", "media", "alta"];
-const menor = (a: Confianca, b: Confianca) => (ORD.indexOf(a) <= ORD.indexOf(b) ? a : b);
 const fmtMoney = (v: number, cur: string) =>
   v.toLocaleString("pt-BR", { style: "currency", currency: cur });
 const pctTxt = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(1)}%`;
@@ -471,153 +459,6 @@ export function fatos(
     out.push(
       "Sem dados de concorrência comparáveis para esta data e categoria: nenhum posicionamento é assumido.",
     );
-  return out;
-}
-
-/** Hipóteses que o quadro permite levantar; são hipóteses, não causas. */
-export function hipoteses(
-  row: PriorityRow,
-  p: PriceCtx,
-  r: Rhythm | null,
-  crit: CritConfig,
-): string[] {
-  const out: string[] = [];
-  const baixa = row.gap != null && row.gap < -crit.gapMild;
-  if (!baixa) return out;
-  if (p.level === "acima" || p.level === "muito-acima")
-    out.push("A tarifa acima da mediana pode estar reduzindo a conversão.");
-  if (p.level === "abaixo" || p.level === "muito-abaixo" || p.level === "alinhado")
-    out.push(
-      "O preço não parece ser o principal fator: vale checar canais de venda, disponibilidade nos canais e comportamento de reservas.",
-    );
-  if (r?.abaixo) out.push("O ritmo recente de novas reservas está abaixo do histórico.");
-  if (row.vacant >= 5 && row.lead < crit.leadRecup)
-    out.push("Há muita disponibilidade para pouca antecedência.");
-  if (row.season === "Baixa" || row.season === "Baixíssima")
-    out.push("Período de demanda historicamente mais fraca.");
-  return out;
-}
-
-export function recommend(
-  row: PriorityRow,
-  p: PriceCtx,
-  r: Rhythm | null,
-  crit: CritConfig,
-): Recomendacao[] {
-  if (row.gap == null || row.criticidade === "sem-dados") return [];
-  const occ: GapLevel = gapLevel(row.gap, { strong: crit.gapStrong, mild: crit.gapMild });
-  const dg: Diagnosis = diagnose(occ, p.level);
-  const conf = menor(row.confianca, priceConfidence(p));
-  const pr: Prioridade =
-    row.criticidade === "critica" ? "alta" : row.criticidade === "atencao" ? "media" : "baixa";
-  // Impacto: diárias abaixo do esperado × nossa tarifa, só com tarifa e benchmark; é o teto se a lacuna fechasse.
-  const lacuna =
-    row.esperada != null && row.atual != null
-      ? Math.round((row.esperada - row.atual) * row.capacity)
-      : 0;
-  const impacto =
-    lacuna > 0 && p.ourRate != null && row.confianca !== "baixa"
-      ? `${lacuna} diárias abaixo do esperado (teto de referência: ${fmtMoney(lacuna * p.ourRate, p.currency)} na tarifa de tabela; não é previsão).`
-      : null;
-  const out: Recomendacao[] = [];
-  const base = { confianca: conf, impacto };
-  const abaixo = occ === "abaixo" || occ === "muito-abaixo";
-  if (dg === "perda-competitividade")
-    out.push({
-      ...base,
-      prioridade: pr,
-      problema: "Ocupação abaixo do esperado e tarifa acima do mercado.",
-      acao: "Avaliar redução de tarifa como hipótese para recuperar competitividade (sem garantia de que eleve a ocupação).",
-    });
-  else if (dg === "investigar-demanda")
-    out.push({
-      ...base,
-      prioridade: pr,
-      problema: "Ocupação abaixo do esperado com tarifa abaixo do mercado.",
-      acao: "Investigar demanda, canais de venda e comportamento de reservas antes de reduzir ainda mais o preço.",
-    });
-  else if (dg === "oportunidade-aumento")
-    out.push({
-      ...base,
-      prioridade: "media",
-      problema: "Ocupação acima do esperado com tarifa abaixo do mercado.",
-      acao: "Avaliar aumento gradual de tarifa para capturar maior receita.",
-      impacto: null,
-    });
-  else if (dg === "monitorar-sustentabilidade")
-    out.push({
-      ...base,
-      prioridade: "baixa",
-      problema: "Ocupação e tarifa acima do esperado e do mercado.",
-      acao: "Monitorar o comportamento da demanda e preservar o posicionamento, evitando aumentos desnecessários.",
-      impacto: null,
-    });
-  else if (abaixo && p.level === "sem-dados")
-    out.push({
-      ...base,
-      prioridade: pr,
-      problema: "Ocupação abaixo do esperado, sem posicionamento de preço disponível.",
-      acao: "Não alterar tarifa sem comparar com o mercado: levantar preços dos concorrentes para esta data e investigar o ritmo de reservas e os canais.",
-    });
-  else if (abaixo)
-    out.push({
-      ...base,
-      prioridade: pr,
-      problema: "Ocupação abaixo do esperado com tarifa alinhada ao mercado.",
-      acao: "Investigar demanda, canais e ritmo de reservas; o preço, por si só, não explica a diferença.",
-    });
-  // Ação conforme a janela de antecedência: a empresa precisa agir cedo; perto da retirada a conversão é menor.
-  const j = janelaOf(row.lead, crit);
-  const mk = marketBucket(p.level);
-  const desacelerando = r?.abaixo === true || r?.tendencia === "desacelerando";
-  const precoOk = mk === "abaixo"; // tarifa já abaixo do mercado: nunca sugerir reduzir
-  let win: { problema: string; acao: string; prioridade: Prioridade } | null = null;
-  if (abaixo) {
-    if (j === "plan")
-      win = {
-        problema: `D-${row.lead} (planejamento antecipado) com ocupação abaixo do esperado.`,
-        acao: "Analisar antecipadamente preço, sazonalidade, concorrência e o comportamento histórico de captura; iniciar ações preventivas.",
-        prioridade: "media",
-      };
-    else if (j === "estrat")
-      win = {
-        problema: `D-${row.lead} com captura abaixo do histórico${desacelerando ? " e ritmo desacelerando" : ""}.`,
-        acao: precoOk
-          ? "Tarifa já abaixo do mercado: investigar demanda e canais antes de qualquer ajuste de preço."
-          : "Identificar o desvio de captura e avaliar o posicionamento de preço frente ao mercado.",
-        prioridade: desacelerando ? "alta" : "media",
-      };
-    else if (j === "atenc")
-      win = {
-        problema: `D-${row.lead} com gap negativo${desacelerando ? " e ritmo de reservas abaixo do histórico" : ""}.`,
-        acao: desacelerando
-          ? "Priorizar esta data: gap negativo com ritmo abaixo do histórico, ainda dentro da janela de atuação."
-          : "Acompanhar de perto o ritmo de reservas e o posicionamento de mercado; ainda há janela para agir.",
-        prioridade: desacelerando ? "alta" : "media",
-      };
-    else if (j === "interv")
-      win = {
-        problema: `D-${row.lead} (janela de intervenção) com ocupação abaixo do esperado.`,
-        acao:
-          mk === "acima"
-            ? "Maior potencial de intervenção: priorizar a análise de competitividade, pois a tarifa está acima do mercado."
-            : "Maior potencial de intervenção: concentrar a atenção aqui; checar canais, disponibilidade e posicionamento de mercado.",
-        prioridade: "alta",
-      };
-    else if (j === "recup")
-      win = {
-        problema: `D-${row.lead} com gap negativo.`,
-        acao: "Avaliar medidas de recuperação, considerando a menor janela de conversão restante.",
-        prioridade: "media",
-      };
-    else
-      win = {
-        problema: `D-${row.lead} com gap negativo.`,
-        acao: "Acompanhar ocupação, disponibilidade e riscos operacionais; poucas diárias entram nesta janela.",
-        prioridade: "baixa",
-      };
-  }
-  if (win) out.push({ ...base, ...win });
   return out;
 }
 
@@ -862,6 +703,9 @@ export function scoreOf(
 }
 
 /**
+ * Fora da tela desde 10/12/2026: na aba Prioridades o nível e a ação saem só da decisão (decidir/nivelDe em decisao.ts),
+ * para não haver duas réguas. Mantido para os testes de sensibilidade; não use para decidir nada novo.
+ *
  * Nível a partir de evidências, sem quantidade predeterminada por classe:
  *  - desvio relevante = gap negativo E ocupação no quartil inferior (pRel) das datas comparáveis na mesma antecedência;
  *  - evidências: déficit de captura, ritmo desacelerando (confiança média+), diárias faltantes, preço acima do mercado;
