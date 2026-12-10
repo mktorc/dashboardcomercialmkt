@@ -1,0 +1,34 @@
+# Lembrete semanal: toda terça abre uma issue pedindo a rodada da Rentcars. Desde 10/12/2026 ela é a única fonte de Alamo, Avis, Budget,
+# Dollar, Enterprise, Europcar, Green Motion, Hertz, National, Sixt e Thrifty, e a busca é feita no Chrome do usuário (sem robô): se passar
+# de 9 dias sem rodada, essas locadoras somem da comparação no Mercado. Fecha a issue da semana anterior, se ainda estiver aberta.
+name: Lembrete semanal da Rentcars
+
+on:
+  schedule:
+    - cron: '0 12 * * 2' # terça, 09:00 de Brasília (o agendador do GitHub pode atrasar um pouco)
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  lembrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Abrir o lembrete da semana
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TITULO="Rodar a Rentcars ($(TZ=America/Sao_Paulo date +%d/%m/%Y))"
+          for n in $(gh issue list --state open --search "Rodar a Rentcars in:title" --json number -q '.[].number'); do
+            gh issue close "$n" --comment "Substituída pelo lembrete desta semana."
+          done
+          gh issue create --title "$TITULO" --body "Hora da rodada semanal da Rentcars: peça ao Claude Code **\"roda a Rentcars\"**.
+
+          - 26 retiradas semanais a partir de hoje + 3 dias, 7 dias de aluguel, MCO às 10:00 (mesmo critério do coletor).
+          - Busca feita no seu Chrome; se aparecer a caixinha \"não sou robô\", você clica.
+          - Sem a rodada, as cotações passam de 9 dias e Alamo, Avis, Budget, Dollar, Enterprise, Europcar, Green Motion, Hertz, National, Sixt e Thrifty somem da comparação no Mercado.
+
+          Feche esta issue quando a rodada estiver gravada."
