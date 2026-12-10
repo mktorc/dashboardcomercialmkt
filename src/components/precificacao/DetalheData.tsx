@@ -1,20 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
-import {
-  BadgeDollarSign,
-  CheckCircle2,
-  Clock,
-  Flame,
-  Info,
-  Search,
-  Tag,
-  TrendingDown,
-  type LucideIcon,
-} from "lucide-react";
+import { Info } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { PickupChart } from "@/components/precificacao/PickupChart";
 import { ReferenciasAnteriores } from "@/components/precificacao/ReferenciasAnteriores";
-import { DIAG_STYLE } from "@/components/precificacao/DiagnosticoPreco";
 import {
   BENCH_LEVEL_LABEL,
   EVENT_LABEL,
@@ -39,11 +28,9 @@ import {
   type PrecoVenda,
 } from "@/lib/occupancy-detail";
 import {
-  DIAGNOSTICO_LABEL,
   FAIXAS_ANTECEDENCIA,
   quadranteDia,
   quebraAntecedencia,
-  type Diagnostico,
   type Tolerancias,
 } from "@/lib/preco-analise";
 import { LEVEL, gapTxt, pct, usd } from "@/lib/pricing-format";
@@ -51,24 +38,6 @@ import { LEVEL, gapTxt, pct, usd } from "@/lib/pricing-format";
 /* Apresentação do detalhe de uma data (Gestão de Ocupação e Prioridades). Nenhum cálculo novo: tudo vem de occupancy-pace,
    occupancy-detail e preco-analise. */
 
-const ICONE: Record<Diagnostico, LucideIcon> = {
-  "preco-alto": BadgeDollarSign,
-  "avaliar-preco": Search,
-  aguardar: Clock,
-  "demanda-fraca": TrendingDown,
-  "no-ritmo": CheckCircle2,
-  "vendendo-barato": Tag,
-  forte: Flame,
-};
-const BORDA: Record<Diagnostico, string> = {
-  "preco-alto": "border-red-500/40",
-  "avaliar-preco": "border-amber-500/40",
-  aguardar: "border-sky-500/40",
-  "demanda-fraca": "border-rose-500/40",
-  "no-ritmo": "border-border",
-  "vendendo-barato": "border-violet-500/40",
-  forte: "border-green-500/40",
-};
 /** Faixas de antecedência, do mais cedo (escuro) ao mais perto da data (claro): uma cor só em degradê. */
 const OUTROS_ANOS = ["#a78bfa", "#38bdf8", "#f472b6"];
 const SEG_CORES = ["#1e3a8a", "#1d4ed8", "#3b82f6", "#60a5fa", "#93c5fd", "#dbeafe"];
@@ -152,6 +121,8 @@ export type DetalheDataProps = {
   todas: boolean;
   /** Linhas (data × categoria) de uma data histórica: as categorias da análise atual. */
   rowsFor: (date: string) => PaceRow[];
+  /** A decisão da fila das Prioridades para a data (no lugar do antigo diagnóstico da Gestão). */
+  naFila?: ReactNode;
 };
 
 export function DetalheData({
@@ -166,6 +137,7 @@ export function DetalheData({
   precoVenda,
   todas,
   rowsFor,
+  naFila,
 }: DetalheDataProps) {
   const de = model.payload.de;
   const wa = useMemo(
@@ -303,30 +275,8 @@ export function DetalheData({
 
   return (
     <div className="@container space-y-4">
-      {/* 2. Banner do diagnóstico */}
-      {q?.diagnostico ? (
-        (() => {
-          const Icone = ICONE[q.diagnostico];
-          return (
-            <div
-              className={`flex items-center gap-3 rounded-lg border p-3 ${DIAG_STYLE[q.diagnostico]} ${BORDA[q.diagnostico]}`}
-            >
-              <Icone className="size-6 shrink-0" />
-              <div className="min-w-0">
-                <div className="text-lg font-semibold leading-tight">
-                  {DIAGNOSTICO_LABEL[q.diagnostico]}
-                </div>
-                <div className="text-sm opacity-90">{q.frase}.</div>
-              </div>
-            </div>
-          );
-        })()
-      ) : (
-        <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">Sem diagnóstico.</span>{" "}
-          {q ? `${q.frase}. Sem preço para comparar.` : "A data não tem esperada para comparar."}
-        </div>
-      )}
+      {/* 2. A ação da fila das Prioridades (a Gestão não tem veredito próprio) */}
+      {naFila ?? null}
 
       {/* 3. Indicadores */}
       <div className="grid gap-3 @2xl:grid-cols-3">
@@ -441,8 +391,8 @@ export function DetalheData({
                 (média da janela, ponderada pelas diárias).
               </p>
               <p>
-                O diagnóstico usa só a tarifa atual do site; sem tarifa para a data e categoria, usa
-                só ocupação e ritmo. A diária já vendida e a referência aparecem como informação.
+                Só informação: a decisão da fila não usa esta referência. Ela compara a tarifa com a
+                faixa que mais rendeu (aba Faixa de preço) e com a mediana do mercado.
               </p>
               {todas ? (
                 <p>

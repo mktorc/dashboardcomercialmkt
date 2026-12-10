@@ -36,7 +36,7 @@ export function SeloDiagnostico({ d, grande }: { d: Diagnostico; grande?: boolea
   );
 }
 
-/** Limites configuráveis do diagnóstico. */
+/** Limites das leituras do detalhe da data na Gestão (preço contra a referência, ritmo). A ação vem da fila, com a régua padrão. */
 export function ToleranciasConfig({
   tol,
   onChange,
@@ -58,15 +58,14 @@ export function ToleranciasConfig({
     <Popover>
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm">
-          <Settings2 className="mr-1 size-4" /> Diagnóstico
+          <Settings2 className="mr-1 size-4" /> Tolerâncias
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-80 space-y-3 text-sm">
         <p className="text-muted-foreground">
-          Limites dos sinais do diagnóstico de preço (inclusivos).
+          Limites das leituras do detalhe da data (inclusivos). A ação da fila das Prioridades usa
+          sempre a régua padrão: ocupação ±5 p.p. ou ±1 carro.
         </p>
-        {campo("ocupPp", "Ocupação no ritmo: ± p.p.")}
-        {campo("ocupCarros", "…ou ± carros (vale o maior)")}
         {campo("precoPct", "Preço alinhado: ± %")}
         {campo("ritmoCarros", "Ritmo igual: ± carros")}
         {campo("ritmoPct", "…ou ± % do ritmo da referência (vale o maior)")}

@@ -1369,6 +1369,7 @@ describe("nível sai da decisão", () => {
     expect(nivelDe(d)).toBe("critica");
     expect(nivelDe(decidir(ent({ lead: 45 }))!)).toBe("atencao");
     expect(nivelDe(decidir(ent({ captura: { ...cap(), janela: "cedo" } }))!)).toBe("monitorar");
+    expect(nivelDe(decidir(ent({ captura: { ...cap(), janela: "tarde" } }))!)).toBe("monitorar");
   });
   it("Manter nunca é Crítica/Atenção: isolado ou abaixo = Monitorar; no esperado = Nada a fazer", () => {
     expect(

@@ -201,7 +201,15 @@ export function PricingHubView({
     window.scrollTo({ top: 0 });
   }, [secao]);
   // Link "Conferir já" da aba Dinheiro na mesa: abre a Prioridades nessa categoria e período.
-  const [catPrioridades, setCatPrioridades] = useState<{ cat: string; n: number } | null>(null);
+  const [catPrioridades, setCatPrioridades] = useState<{ cat: string | null; n: number } | null>(
+    null,
+  );
+  // Links "Ver nas Prioridades" das abas de apoio: período e categoria (null = todas).
+  const abrirPrioridades = (cat: string | null, r: Range) => {
+    setRange(r);
+    setCatPrioridades((c) => ({ cat, n: (c?.n ?? 0) + 1 }));
+    setSecao("prioridades");
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
@@ -256,17 +264,15 @@ export function PricingHubView({
           ) : secao === "ocupacao" ? (
             <OcupacaoEsperada />
           ) : secao === "gestao" ? (
-            <GestaoOcupacao range={range} onRangeChange={setRange} />
-          ) : secao === "faixa-preco" ? (
-            <FaixaPrecoEpoca />
-          ) : secao === "mesa" ? (
-            <DinheiroNaMesa
-              onAbrirPrioridades={(cat, r) => {
-                setRange(r);
-                setCatPrioridades((c) => ({ cat, n: (c?.n ?? 0) + 1 }));
-                setSecao("prioridades");
-              }}
+            <GestaoOcupacao
+              range={range}
+              onRangeChange={setRange}
+              onAbrirPrioridades={abrirPrioridades}
             />
+          ) : secao === "faixa-preco" ? (
+            <FaixaPrecoEpoca onAbrirPrioridades={abrirPrioridades} />
+          ) : secao === "mesa" ? (
+            <DinheiroNaMesa onAbrirPrioridades={abrirPrioridades} />
           ) : secao === "competitividade" ? (
             <Competitividade range={rangeComp} onRangeChange={setRangeComp} />
           ) : secao === "demanda" ? (

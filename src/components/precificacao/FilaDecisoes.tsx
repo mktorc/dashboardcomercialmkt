@@ -70,6 +70,7 @@ import {
   agruparBlocos,
   nivelDe,
   pilarDemanda,
+  COM_ACAO,
 } from "@/lib/decisao";
 
 const GRUPO_TOM: Record<GrupoAcao, string> = {
@@ -932,6 +933,63 @@ export function DecisaoDaData({ d, moeda }: { d: Decisao; moeda: string }) {
         </p>
       </div>
     </TooltipProvider>
+  );
+}
+
+/**
+ * "Na fila": a decisão das Prioridades para uma data, categoria a categoria, para as abas de apoio (Gestão, Faixa de preço)
+ * mostrarem a MESMA ação em vez de concluir algo sozinhas.
+ */
+export function NaFila({
+  ds,
+  moeda,
+  onAbrir,
+  vazio = "Sem decisão na fila para esta data (sem esperada de ocupação para comparar).",
+}: {
+  ds: Decisao[];
+  moeda: string;
+  onAbrir?: ((d: Decisao) => void) | undefined;
+  vazio?: string;
+}) {
+  const ord = [...ds].sort(
+    (a, b) =>
+      (COM_ACAO(b.acao) ? 1 : 0) - (COM_ACAO(a.acao) ? 1 : 0) ||
+      a.category.localeCompare(b.category),
+  );
+  return (
+    <div className="space-y-1.5 rounded-lg border border-border bg-muted/30 p-3 text-sm">
+      <div className="text-xs font-medium text-muted-foreground">Na fila das Prioridades</div>
+      {ord.length ? (
+        ord.map((d) => {
+          const acao = etiquetaAcao(agruparBlocos([d])[0]!, moeda);
+          const Icone = ICONE[acao.icone];
+          const nv = nivelDe(d);
+          return (
+            <div key={`${d.date}|${d.category}`} className="flex flex-wrap items-center gap-2">
+              {ord.length > 1 ? <span className="w-36 truncate text-xs">{d.category}</span> : null}
+              <span
+                className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium ${acao.cor}`}
+              >
+                <Icone className="size-3.5" />
+                {acao.texto}
+              </span>
+              <span className={`text-xs ${NIVEL_TXT[nv]?.c ?? ""}`}>{NIVEL_DECISAO_TXT[nv]}</span>
+              {onAbrir ? (
+                <button
+                  type="button"
+                  className="ml-auto text-xs font-medium text-primary hover:underline"
+                  onClick={() => onAbrir(d)}
+                >
+                  Ver nas Prioridades →
+                </button>
+              ) : null}
+            </div>
+          );
+        })
+      ) : (
+        <p className="text-xs text-muted-foreground">{vazio}</p>
+      )}
+    </div>
   );
 }
 

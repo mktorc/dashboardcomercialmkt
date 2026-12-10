@@ -59,7 +59,6 @@ import {
   rowsByDate,
   summarize,
   usePace,
-  windowAnalysis,
   type DayPace,
   type GapBands,
   type GapLevel,
@@ -69,16 +68,22 @@ import {
 } from "@/lib/occupancy-pace";
 import { precoVendaAtual } from "@/lib/occupancy-detail";
 import { useOurRates } from "@/lib/competitive-data";
-import { SeloDiagnostico, ToleranciasConfig } from "@/components/precificacao/DiagnosticoPreco";
+import { ToleranciasConfig } from "@/components/precificacao/DiagnosticoPreco";
+import { TOL_PADRAO, type Tolerancias } from "@/lib/preco-analise";
+import { useDecisorPadrao } from "@/components/precificacao/decisor-padrao";
+import { NaFila } from "@/components/precificacao/FilaDecisoes";
 import {
-  DIAGNOSTICO_LABEL,
-  DIAGNOSTICO_ORDEM,
-  TOL_PADRAO,
-  quadranteDia,
-  type Diagnostico,
-  type Quadrante,
-  type Tolerancias,
-} from "@/lib/preco-analise";
+  ACAO_TXT,
+  COR_ACAO,
+  GRUPOS,
+  GRUPO_TXT,
+  NIVEL_DECISAO_TXT,
+  calendarioAcoes,
+  nivelDe,
+  type Decisao,
+  type GrupoAcao,
+} from "@/lib/decisao";
+import { DEFAULT_CRIT, priorityRows } from "@/lib/prioridades";
 
 const ALL = "__all__";
 const MONTHS = [
@@ -97,12 +102,17 @@ const MONTHS = [
 ];
 const WEEK = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
+/** Abre a fila das Prioridades nesta categoria (null = todas) e período. */
+export type AbrirPrioridades = (category: string | null, range: Range) => void;
+
 export function GestaoOcupacao({
   range,
   onRangeChange,
+  onAbrirPrioridades,
 }: {
   range: Range;
   onRangeChange: (r: Range) => void;
+  onAbrirPrioridades?: AbrirPrioridades | undefined;
 }) {
   const q = usePace();
   if (q.isLoading)
@@ -126,17 +136,26 @@ export function GestaoOcupacao({
         para atualizar.
       </Card>
     );
-  return <Painel payload={q.data.payload} range={range} onRangeChange={onRangeChange} />;
+  return (
+    <Painel
+      payload={q.data.payload}
+      range={range}
+      onRangeChange={onRangeChange}
+      onAbrirPrioridades={onAbrirPrioridades}
+    />
+  );
 }
 
 function Painel({
   payload,
   range,
   onRangeChange,
+  onAbrirPrioridades,
 }: {
   payload: PacePayload;
   range: Range;
   onRangeChange: (r: Range) => void;
+  onAbrirPrioridades?: AbrirPrioridades | undefined;
 }) {
   const { from, to } = range;
   const [cat, setCat] = useState(ALL);
@@ -153,7 +172,7 @@ function Painel({
       ),
     [rates.data],
   );
-  const [filtroDiag, setFiltroDiag] = useState<Diagnostico | "todos">("todos");
+  const [filtroAcao, setFiltroAcao] = useState<GrupoAcao | "todos">("todos");
   const [sel, setSel] = useState<string | null>(null);
 
   // Data-base: padrão hoje; nunca depois de hoje (o histórico do benchmark só vai até hoje) nem antes do início dos dados.
@@ -173,24 +192,28 @@ function Painel({
       ? ok.reduce((a, d) => a + (d.gap! / 100) * d.capacity * (d.cobertura ?? 1), 0) / ok.length
       : null;
   }, [days]);
-  // Diagnóstico de preço de cada data (ocupação × preço × ritmo); só leitura, não altera esperada nem gap.
-  const quad = useMemo(() => {
-    const m = new Map<string, Quadrante>();
-    for (const d of days) {
-      const rows = byDate.get(d.date);
-      if (!rows?.length || d.gap == null) continue;
-      const q = quadranteDia(
-        d,
-        rows,
-        windowAnalysis(model, rows, d.date, base).janela,
-        payload.de,
-        tol,
-        precoVendaAtual(rows, tarifas, d.date)?.valor ?? null,
-      );
-      if (q) m.set(d.date, q);
+  // A ação de cada data vem da fila das Prioridades (mesmo decisor, configuração padrão); a Gestão não tem veredito próprio.
+  // Só com a data-base de hoje: a fila decide o hoje.
+  const fila = useDecisorPadrao(payload);
+  const { decide: decideFila, model: modelFila } = fila;
+  const decisoesPorData = useMemo(() => {
+    const m = new Map<string, Decisao[]>();
+    if (!decideFila || base !== payload.hoje) return m;
+    for (const r of priorityRows(
+      modelFila,
+      payload.hoje,
+      { from, to, category: cat === ALL ? null : cat, minLead: 0, maxLead: 9999 },
+      DEFAULT_CRIT,
+    )) {
+      const d = decideFila(r);
+      if (d) m.set(d.date, [...(m.get(d.date) ?? []), d]);
     }
     return m;
-  }, [days, byDate, model, base, payload.de, tol, tarifas]);
+  }, [decideFila, modelFila, payload.hoje, base, from, to, cat]);
+  const acoes = useMemo(
+    () => calendarioAcoes([...decisoesPorData.values()].flat()),
+    [decisoesPorData],
+  );
   // Ocupação atual do intervalo = a do relatório de Utilização do HQ para a janela inteira (só com a data-base de hoje: os trechos são os de hoje).
   const hqWindow = useMemo(
     () =>
@@ -335,9 +358,10 @@ function Painel({
         base={base}
         onSelect={setSel}
         onShift={shift}
-        quad={quad}
-        filtroDiag={filtroDiag}
-        onFiltroDiag={setFiltroDiag}
+        acoes={acoes}
+        filaPronta={!fila.carregando && base === payload.hoje}
+        filtroAcao={filtroAcao}
+        onFiltroAcao={setFiltroAcao}
       />
       <Comparativo days={days} base={base} bands={bands} />
       <Pickup model={model} byDate={byDate} from={from} to={to} base={base} />
@@ -362,6 +386,32 @@ function Painel({
         tol={tol}
         tarifas={tarifas}
         onClose={() => setSel(null)}
+        naFila={
+          sel ? (
+            base !== payload.hoje ? (
+              <p className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
+                A fila das Prioridades decide com a data-base de hoje; com outra data-base a ação
+                não aparece aqui.
+              </p>
+            ) : fila.carregando ? (
+              <p className="text-xs text-muted-foreground">Carregando a decisão da fila…</p>
+            ) : (
+              <NaFila
+                ds={decisoesPorData.get(sel) ?? []}
+                moeda={fila.moeda}
+                onAbrir={
+                  onAbrirPrioridades
+                    ? (d) =>
+                        onAbrirPrioridades(cat === ALL ? null : d.category, {
+                          from: d.date,
+                          to: d.date,
+                        })
+                    : undefined
+                }
+              />
+            )
+          ) : null
+        }
       />
     </div>
   );
@@ -461,9 +511,10 @@ function Calendario({
   base,
   onSelect,
   onShift,
-  quad,
-  filtroDiag,
-  onFiltroDiag,
+  acoes,
+  filaPronta,
+  filtroAcao,
+  onFiltroAcao,
 }: {
   days: DayPace[];
   from: string;
@@ -472,9 +523,11 @@ function Calendario({
   base: string;
   onSelect: (d: string) => void;
   onShift: (dir: 1 | -1) => void;
-  quad: Map<string, Quadrante>;
-  filtroDiag: Diagnostico | "todos";
-  onFiltroDiag: (f: Diagnostico | "todos") => void;
+  /** Ação do dia na fila das Prioridades (a mais urgente entre as categorias do recorte). */
+  acoes: ReturnType<typeof calendarioAcoes>;
+  filaPronta: boolean;
+  filtroAcao: GrupoAcao | "todos";
+  onFiltroAcao: (f: GrupoAcao | "todos") => void;
 }) {
   const byDay = new Map(days.map((d) => [d.date, d]));
   const months: string[] = [];
@@ -491,17 +544,18 @@ function Calendario({
         </h2>
         <div className="flex items-center gap-1">
           <Select
-            value={filtroDiag}
-            onValueChange={(v) => onFiltroDiag(v as Diagnostico | "todos")}
+            value={filtroAcao}
+            onValueChange={(v) => onFiltroAcao(v as GrupoAcao | "todos")}
+            disabled={!filaPronta}
           >
-            <SelectTrigger className="h-9 w-44 text-xs" aria-label="Filtrar por diagnóstico">
+            <SelectTrigger className="h-9 w-48 text-xs" aria-label="Filtrar pela ação da fila">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="todos">Todos os diagnósticos</SelectItem>
-              {DIAGNOSTICO_ORDEM.map((k) => (
+              <SelectItem value="todos">Todas as ações da fila</SelectItem>
+              {GRUPOS.map((k) => (
                 <SelectItem key={k} value={k}>
-                  {DIAGNOSTICO_LABEL[k]}
+                  {GRUPO_TXT[k]}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -560,13 +614,13 @@ function Calendario({
                     </div>
                   );
                 const lv = d.gap != null ? LEVEL[gapLevel(d.gap, bands)] : null;
-                const qd = quad.get(date);
-                const apagada = filtroDiag !== "todos" && qd?.diagnostico !== filtroDiag;
+                const ac = acoes.get(date);
+                const apagada = filtroAcao !== "todos" && ac?.grupo !== filtroAcao;
                 return (
                   <button
                     key={date}
                     onClick={() => onSelect(date)}
-                    title={`${dataBR(date)} · ${d.closed ? "encerrada (D-0)" : `D-${d.lead}`}${d.event ? ` · ${EVENT_LABEL[d.event]} (${d.eventRel! > 0 ? "+" : ""}${d.eventRel})` : ""} · ${lv ? lv.label : "sem benchmark (histórico insuficiente)"}${qd ? ` · ${qd.diagnostico ? DIAGNOSTICO_LABEL[qd.diagnostico] : "diagnóstico indisponível"}: ${qd.frase}` : ""}`}
+                    title={`${dataBR(date)} · ${d.closed ? "encerrada (D-0)" : `D-${d.lead}`}${d.event ? ` · ${EVENT_LABEL[d.event]} (${d.eventRel! > 0 ? "+" : ""}${d.eventRel})` : ""} · ${lv ? lv.label : "sem benchmark (histórico insuficiente)"}${ac ? ` · Na fila: ${ACAO_TXT[ac.decisao.acao]} (${ac.decisao.category}, ${NIVEL_DECISAO_TXT[nivelDe(ac.decisao)]})${ac.count > 1 ? `; ${ac.count} categorias, a mais urgente` : ""}` : ""}`}
                     className={`relative min-h-16 overflow-hidden rounded-lg border border-border bg-card/60 p-1.5 pl-2.5 ${apagada ? "opacity-25" : ""} text-left transition hover:bg-muted/50 focus-visible:outline focus-visible:outline-2`}
                   >
                     {/* Célula neutra com a cor do nível só numa barra lateral: o fundo saturado cansava e tirava o contraste. */}
@@ -600,7 +654,13 @@ function Calendario({
                         >
                           {gapTxt(d.gap)}
                         </div>
-                        {qd?.diagnostico ? <SeloDiagnostico d={qd.diagnostico} /> : null}
+                        {ac && ac.grupo !== "manter" ? (
+                          <span
+                            className={`mt-0.5 inline-block rounded border px-1 text-[9px] font-medium leading-4 ${COR_ACAO[ac.grupo]}`}
+                          >
+                            {GRUPO_TXT[ac.grupo]}
+                          </span>
+                        ) : null}
                       </>
                     )}
                   </button>
@@ -783,7 +843,9 @@ function Detalhe({
   tol,
   tarifas,
   onClose,
+  naFila,
 }: {
+  naFila?: React.ReactNode;
   model: PaceModel;
   date: string | null;
   cat: string;
@@ -823,6 +885,7 @@ function Detalhe({
             precoVenda={precoVenda}
             todas={cat === ALL}
             rowsFor={(dt) => byDate.get(dt) ?? []}
+            naFila={naFila}
           />
         ) : null}
       </SheetContent>

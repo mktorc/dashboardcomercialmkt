@@ -23,6 +23,18 @@ import { addDays, usePace, type PacePayload } from "@/lib/occupancy-pace";
 import { useOurRates } from "@/lib/competitive-data";
 import { faixasPreco, pontosEpoca } from "@/lib/preco-analise";
 import { dataBR, pct, usd } from "@/lib/pricing-format";
+import type { Range } from "@/lib/pricing-range";
+import { Button } from "@/components/ui/button";
+import { useDecisorPadrao } from "@/components/precificacao/decisor-padrao";
+import {
+  DECISAO_PADRAO,
+  GRUPOS,
+  GRUPO_TXT,
+  faixaOtima,
+  grupoDe,
+  type Decisao,
+} from "@/lib/decisao";
+import { DEFAULT_CRIT, priorityRows } from "@/lib/prioridades";
 
 const ALL = "__all__";
 const MESES = [
@@ -51,8 +63,20 @@ function Campo({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+/** Próxima ocorrência do mês (1–12) a partir de hoje: de hoje (ou do dia 1) ao último dia. */
+function proximoMes(hoje: string, mes: number): Range {
+  const y = Number(hoje.slice(0, 4)) + (mes < Number(hoje.slice(5, 7)) ? 1 : 0);
+  const ini = `${y}-${String(mes).padStart(2, "0")}-01`;
+  const fim = new Date(Date.UTC(y, mes, 0)).toISOString().slice(0, 10);
+  return { from: ini < hoje ? hoje : ini, to: fim };
+}
+
 /** Análise separada: que faixa da NOSSA diária final rendeu mais faturamento por veículo em uma época (datas passadas, 2024 em diante). */
-export function FaixaPrecoEpoca() {
+export function FaixaPrecoEpoca({
+  onAbrirPrioridades,
+}: {
+  onAbrirPrioridades?: ((category: string | null, range: Range) => void) | undefined;
+} = {}) {
   const q = usePace();
   if (q.isLoading)
     return <Card className="p-6 text-sm text-muted-foreground">Carregando ocupação…</Card>;
@@ -75,15 +99,22 @@ export function FaixaPrecoEpoca() {
         mais).
       </Card>
     );
-  return <Painel payload={q.data.payload} />;
+  return <Painel payload={q.data.payload} onAbrirPrioridades={onAbrirPrioridades} />;
 }
 
-function Painel({ payload }: { payload: PacePayload }) {
+function Painel({
+  payload,
+  onAbrirPrioridades,
+}: {
+  payload: PacePayload;
+  onAbrirPrioridades?: ((category: string | null, range: Range) => void) | undefined;
+}) {
   const [cat, setCat] = useState(ALL);
   // Abre no mês da janela de ação (daqui a ~30 dias): comparar dentro da mesma época é o que dá sentido à faixa.
   const [mes, setMes] = useState(() => String(Number(addDays(payload.hoje, 30).slice(5, 7))));
   const [saz, setSaz] = useState(ALL);
-  const [largura, setLargura] = useState(10);
+  // Abre com as mesmas faixas da decisão das Prioridades (US$ 5, ao menos 5 datas): a faixa destacada é a que a fila usa.
+  const [largura, setLargura] = useState(DECISAO_PADRAO.histLargura);
   const rates = useOurRates();
   // Nossa tarifa de hoje para as retiradas futuras do recorte (média), para ver em que faixa estamos.
   const tarifaHoje = useMemo(() => {
@@ -97,7 +128,7 @@ function Painel({ payload }: { payload: PacePayload }) {
     return xs.length ? xs.reduce((a, r) => a + r.dailyRate, 0) / xs.length : null;
   }, [rates.data, payload, cat, mes, saz]);
   const misturaEpocas = mes === ALL && saz === ALL;
-  const [minDatas, setMinDatas] = useState(5);
+  const [minDatas, setMinDatas] = useState(DECISAO_PADRAO.histMinDatas);
   const sazonalidades = useMemo(
     () => [...new Set(Object.values(payload.cal).map((c) => c[0]))].sort(),
     [payload.cal],
@@ -117,6 +148,49 @@ function Painel({ payload }: { payload: PacePayload }) {
   );
   const anos = [...new Set(pontos.map((p) => p.ano))].sort();
   const destaque = faixas.find((f) => f.destaque);
+  // Faixa que a decisão usa para esta categoria × mês (mesma conta de criarDecisor: só o mês, US$ 5, 5 datas).
+  const faixaDecisao = useMemo(
+    () =>
+      cat === ALL || mes === ALL
+        ? null
+        : faixaOtima(
+            pontosEpoca(payload, { categoria: cat, mes: Number(mes), sazonalidade: null }),
+            [],
+          ),
+    [payload, cat, mes],
+  );
+  const fd = faixaDecisao?.faixa ?? null;
+  const ehDaDecisao = (f: { de: number; ate: number }) =>
+    fd != null && saz === ALL && f.de === fd.de && f.ate === fd.ate;
+  const fila = useDecisorPadrao(payload);
+  const periodoFila = mes === ALL ? null : proximoMes(payload.hoje, Number(mes));
+  // A fila das Prioridades nas próximas datas deste mês e categoria: a ação e onde a tarifa de cada data cai na faixa.
+  const naFila = useMemo(() => {
+    if (cat === ALL || !periodoFila || !fila.decide || periodoFila.from > periodoFila.to)
+      return null;
+    const ds = priorityRows(
+      fila.model,
+      payload.hoje,
+      { ...periodoFila, category: cat, minLead: 0, maxLead: 9999 },
+      DEFAULT_CRIT,
+    )
+      .map((r) => fila.decide!(r))
+      .filter((d): d is Decisao => d != null);
+    const porGrupo = GRUPOS.map((g) => ({
+      g,
+      n: ds.filter((d) => grupoDe(d.acao) === g).length,
+    })).filter((x) => x.n);
+    const hist = (k: Decisao["sinalHist"]) => ds.filter((d) => d.sinalHist === k).length;
+    return {
+      n: ds.length,
+      porGrupo,
+      acima: hist("acima"),
+      dentro: hist("dentro"),
+      abaixo: hist("abaixo"),
+      semFaixaMes: ds.filter((d) => d.hist.fonte === "sazonalidade").length,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fila.decide, fila.model, payload.hoje, cat, periodoFila?.from, periodoFila?.to]);
   const num = (v: string, min: number, set: (n: number) => void) => {
     const n = Number(v);
     if (Number.isFinite(n) && n >= min) set(n);
@@ -197,6 +271,47 @@ function Painel({ payload }: { payload: PacePayload }) {
           ? " Em todas as categorias a diária é faturamento ÷ diárias somando as categorias: o mix pode distorcer a faixa."
           : ""}
       </p>
+      {naFila && periodoFila ? (
+        <Card className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4 text-sm">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-xs font-medium text-muted-foreground">
+              Na fila das Prioridades · {cat} · {dataBR(periodoFila.from)} a{" "}
+              {dataBR(periodoFila.to)}
+            </div>
+            {naFila.n ? (
+              <>
+                <p>
+                  {naFila.porGrupo.map((x) => `${x.n} ${GRUPO_TXT[x.g]}`).join(" · ")}{" "}
+                  <span className="text-muted-foreground">
+                    ({naFila.n} {naFila.n === 1 ? "data" : "datas"})
+                  </span>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Tarifa de cada data contra a faixa que mais rende: {naFila.acima} acima ·{" "}
+                  {naFila.dentro} dentro · {naFila.abaixo} abaixo
+                  {naFila.semFaixaMes ? ` (${naFila.semFaixaMes} pela faixa da sazonalidade)` : ""}.
+                  Esta aba não decide: a ação é a da fila.
+                </p>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Nenhuma data com decisão neste mês (sem esperada de ocupação para comparar).
+              </p>
+            )}
+          </div>
+          {onAbrirPrioridades && naFila.n ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onAbrirPrioridades(cat, periodoFila)}
+            >
+              Ver nas Prioridades →
+            </Button>
+          ) : null}
+        </Card>
+      ) : cat !== ALL && mes !== ALL && fila.carregando ? (
+        <p className="text-xs text-muted-foreground">Carregando a fila das Prioridades…</p>
+      ) : null}
       {pontos.length === 0 ? (
         <Card className="p-6 text-sm text-muted-foreground">
           Sem datas passadas com preço nesta época.
@@ -292,6 +407,13 @@ function Painel({ payload }: { payload: PacePayload }) {
                 Nenhuma faixa com ao menos {minDatas} datas: sem destaque.
               </p>
             )}
+            {faixaDecisao ? (
+              <p className="text-xs text-muted-foreground">
+                {fd
+                  ? `Usada na decisão das Prioridades: ${usd(fd.de)} a ${usd(fd.ate)} (faixas de US$ ${DECISAO_PADRAO.histLargura}, ao menos ${DECISAO_PADRAO.histMinDatas} datas, só ${MESES[Number(mes) - 1]!.toLowerCase()}, todas as sazonalidades). Cada data da fila compara a sua tarifa com essa faixa, aceitando ${DECISAO_PADRAO.histMargemPct}% de folga nas bordas.${!faixas.some(ehDaDecisao) ? " Com os filtros de agora a tabela não tem essa faixa: volte para US$ 5, 5 datas e todas as sazonalidades para vê-la marcada." : ""}`
+                  : `Sem faixa com ${DECISAO_PADRAO.histMinDatas} datas neste mês: a decisão das Prioridades usa a faixa da sazonalidade de cada data.`}
+              </p>
+            ) : null}
             <div className="overflow-x-auto">
               <table className="w-full text-sm tabular-nums">
                 <thead>
@@ -307,7 +429,7 @@ function Painel({ payload }: { payload: PacePayload }) {
                   {faixas.map((f) => (
                     <tr
                       key={f.de}
-                      className={`border-t ${f.destaque ? "bg-primary/10 font-medium" : ""}`}
+                      className={`border-t ${f.destaque || ehDaDecisao(f) ? "bg-primary/10 font-medium" : ""}`}
                     >
                       <td className="py-1 pr-2">
                         {usd(f.de)} a {usd(f.ate)}
@@ -318,6 +440,7 @@ function Painel({ payload }: { payload: PacePayload }) {
                       <td className="px-2 text-xs text-muted-foreground">
                         {[
                           f.destaque ? "maior fat./veículo" : f.pequena ? "amostra pequena" : "",
+                          ehDaDecisao(f) ? "usada na decisão" : "",
                           cat !== ALL &&
                           tarifaHoje != null &&
                           tarifaHoje >= f.de &&

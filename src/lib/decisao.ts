@@ -578,15 +578,16 @@ export const NIVEL_DECISAO_DICA: Record<NivelDecisao, string> = {
     "Ação de preço ou de canais com urgência alta: pouca antecedência e vários carros em jogo.",
   atencao: "Ação de preço ou de canais para decidir na janela de captura.",
   monitorar:
-    "Sem ação agora: ainda cedo para agir, dados para conferir, ou ocupação abaixo que não pede mexer no preço (dia isolado, mês que esgota cedo, época que lota).",
+    "Sem ação agora: ainda cedo para agir, janela de captura já passou, dados para conferir, ou ocupação abaixo que não pede mexer no preço (dia isolado, mês que esgota cedo, época que lota).",
   ok: "Ocupação no esperado e preço coerente: nada a fazer.",
   "sem-dados": "Sem benchmark de ocupação para esta data: nenhuma decisão.",
 };
-/** Ação com urgência alta = Crítica; outra ação = Atenção (ainda cedo = Monitorar); Verificar e Manter com sinal fraco = Monitorar. */
+/** Ação com urgência alta = Crítica; outra ação = Atenção (ainda cedo ou janela passada = Monitorar); Verificar e Manter com sinal fraco = Monitorar. */
 export function nivelDe(d: Decisao | null | undefined): NivelDecisao {
   if (!d) return "sem-dados";
   if (COM_ACAO(d.acao)) {
-    if (d.captura?.janela === "cedo") return "monitorar";
+    // Ainda cedo ou janela passada: a fila também não pede decidir agora (vão para as listas compactas).
+    if (d.captura?.janela === "cedo" || d.captura?.janela === "tarde") return "monitorar";
     return d.urgencia === "alta" ? "critica" : "atencao";
   }
   if (d.acao === "verificar") return "monitorar";
