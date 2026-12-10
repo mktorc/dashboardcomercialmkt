@@ -46,6 +46,11 @@ import {
 } from "@/lib/demanda-preco";
 import { useDemandaPreco } from "@/components/precificacao/useDemandaPreco";
 import { usePace } from "@/lib/occupancy-pace";
+import { normCategoria } from "@/lib/categoria";
+import type { Decisao } from "@/lib/decisao";
+import { efeitoPickupPorMes, efeitoPickupTxt } from "@/lib/decisao-apoio";
+import { DEFAULT_CRIT, priorityRows } from "@/lib/prioridades";
+import { useDecisorPadrao } from "@/components/precificacao/decisor-padrao";
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const mesTxt = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`;
@@ -131,6 +136,33 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
     () => (pace.data?.payload ? ocupacaoQuinzenal(pace.data.payload.linhas, hoje) : null),
     [pace.data, hoje],
   );
+  // O pickup só muda a confiança da fila (4º pilar): o efeito dele nas próximas datas, com o mesmo decisor da fila.
+  const fila = useDecisorPadrao(pace.data?.payload ?? null);
+  const { decide: decideFila, model: modelFila } = fila;
+  const ultimoMesPk = m?.pk.length ? m.pk.reduce((a, p) => (p.mes > a ? p.mes : a), "") : null;
+  const efeito = useMemo(() => {
+    if (!decideFila || !modelFila || !ultimoMesPk) return null;
+    const [y, mm] = ultimoMesPk.split("-").map(Number) as [number, number];
+    const fim = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
+    const de = modelFila.payload.hoje;
+    const ate = fim < modelFila.payload.ate ? fim : modelFila.payload.ate;
+    if (ate < de) return null;
+    const ds = priorityRows(
+      modelFila,
+      de,
+      { from: de, to: ate, category: null, minLead: 0, maxLead: 9999 },
+      DEFAULT_CRIT,
+    )
+      .map((r) => decideFila(r))
+      .filter((d): d is Decisao => d != null);
+    return {
+      porMes: efeitoPickupPorMes(ds),
+      favor: ds.filter((d) => d.evPickup === "favor").length,
+      contra: ds.filter((d) => d.evPickup === "contra").length,
+      datas: ds.length,
+      ate,
+    };
+  }, [decideFila, modelFila, ultimoMesPk]);
   const [catFaixa, setCatFaixa] = useState<string>(TODAS);
   const [catSemana, setCatSemana] = useState<string>(TODAS);
   const [verDados, setVerDados] = useState(false);
@@ -256,6 +288,19 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
               </>
             }
           />
+          {efeito ? (
+            <p className="text-xs text-muted-foreground">
+              <b className="text-foreground">Na fila das Prioridades</b> (até{" "}
+              {efeito.ate.split("-").reverse().join("/")}): este pickup deixou a decisão mais
+              confiante em <b className="text-foreground">{efeito.favor}</b> e menos confiante em{" "}
+              <b className="text-foreground">{efeito.contra}</b> de {efeito.datas} datas ×
+              categoria. Ele não muda a ação, só a confiança, e só conta quando o ritmo de reservas
+              passa de ±10% contra o mesmo ponto do ano anterior. Passe o mouse numa célula para ver
+              o efeito dela.
+            </p>
+          ) : fila.carregando && pace.data ? (
+            <p className="text-xs text-muted-foreground">Carregando a fila das Prioridades…</p>
+          ) : null}
           <div className="overflow-x-auto">
             <div
               className="grid min-w-[520px] gap-1 text-xs"
@@ -303,6 +348,11 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
                             ADR: {usd(p?.adr ?? null)} vs {usd(p?.adrAnoAnterior ?? null)} (
                             {varTxt(p?.varAdr ?? null)})
                           </p>
+                          {c !== TODAS && efeito ? (
+                            <p className="mt-1 max-w-64 border-t border-border pt-1">
+                              {efeitoPickupTxt(efeito.porMes.get(`${normCategoria(c)}|${mes}`))}
+                            </p>
+                          ) : null}
                         </TooltipContent>
                       </Tooltip>
                     );

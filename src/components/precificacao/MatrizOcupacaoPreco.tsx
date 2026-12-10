@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
+import { Ajuda } from "@/components/precificacao/Ajuda";
 import { Card } from "@/components/ui/card";
-import type { CelulaMatriz } from "@/lib/decisao";
-import { MARKET_BUCKETS, MARKET_LABEL, MATRIX_TEXT, OCC_BUCKETS } from "@/lib/prioridades";
+import { GRUPO_TXT, type CelulaMatriz, type Decisao } from "@/lib/decisao";
+import { contarAcoes, decisoesDaCelula } from "@/lib/decisao-apoio";
+import { MARKET_BUCKETS, MARKET_LABEL, OCC_BUCKETS } from "@/lib/prioridades";
 
 type OccBucket = CelulaMatriz["occ"];
 type MarketBucket = CelulaMatriz["market"];
@@ -38,48 +39,41 @@ function AjudaMatriz() {
   return (
     <Ajuda titulo="Ocupação × preço">
       <p>
-        Cruza dois sinais de cada data × categoria: a <b>ocupação</b> contra o esperado (linhas) e o{" "}
-        <b>preço</b> contra o mercado (colunas). Cada número é a quantidade de datas × categorias
-        naquela combinação. Ocupação pela tolerância da Gestão de Ocupação; preço ±5% da mediana
-        (diária de cada noite).
+        Cruza os dois sinais que a fila das Prioridades usou em cada data × categoria do período: a{" "}
+        <b>ocupação</b> contra o esperado (linhas; ±5 p.p. ou ±1 carro) e a <b>nossa tarifa</b>{" "}
+        contra a mediana do mercado (colunas; ±5%). Cada número é a quantidade de datas × categorias
+        naquela combinação.
       </p>
-      <p>Clique numa célula para ver a leitura sugerida e o que investigar:</p>
-      <AjudaItem nome="Abaixo do esperado + preço acima">
-        possível perda de competitividade: avaliar a tarifa, conferindo se as ofertas dos
-        concorrentes são equivalentes.
-      </AjudaItem>
-      <AjudaItem nome="Abaixo + preço alinhado ou abaixo">
-        o preço sozinho não explica: investigar demanda, canais e disponibilidade. Reduzir mais o
-        preço não é o primeiro passo.
-      </AjudaItem>
-      <AjudaItem nome="Acima do esperado + preço abaixo">
-        possível espaço para aumento gradual de tarifa (oportunidade).
-      </AjudaItem>
-      <AjudaItem nome="Acima + preço acima">
-        demanda forte: preservar o posicionamento e monitorar.
-      </AjudaItem>
-      <AjudaItem nome="Sem dados de mercado">
-        não há comparação de preço confiável: nenhuma conclusão sobre preço é tirada .
-      </AjudaItem>
       <p>
-        São hipóteses para investigar, não causas confirmadas. Datas sem benchmark de ocupação ficam
-        fora da matriz.
+        Clique numa célula para ver o que a fila manda fazer nessas datas. A matriz não tira
+        conclusão própria: a ação também pesa o nosso histórico de preço, a vizinhança e a demanda,
+        por isso a mesma célula pode ter ações diferentes.
+      </p>
+      <p>
+        Usa todos os concorrentes, como a fila (o filtro de concorrente desta aba não muda a
+        matriz). Datas sem esperada de ocupação ficam de fora.
       </p>
     </Ajuda>
   );
 }
 
-/** Matriz ocupação × preço (análise): clique numa célula para a leitura sugerida. */
+/** Matriz ocupação × preço com os sinais da fila: clique numa célula para ver o que a fila manda nessas datas. */
 export function MatrizOcupacaoPreco({
   mx,
+  ds,
+  onAbrirPrioridades,
 }: {
   mx: { cells: CelulaMatriz[]; semBenchmark: number };
+  /** As decisões contadas na matriz. */
+  ds: Decisao[];
+  onAbrirPrioridades?: (() => void) | undefined;
 }) {
   const [pick, setPick] = useState<{ occ: OccBucket; market: MarketBucket } | null>(null);
   const cell = (o: OccBucket, m: MarketBucket) =>
     mx.cells.find((c) => c.occ === o && c.market === m)!;
   const cur = pick ?? mx.cells.filter((c) => c.count).sort((a, b) => b.count - a.count)[0] ?? null;
-  const txt = cur ? MATRIX_TEXT[cur.occ][cur.market] : null;
+  const doCel = cur ? decisoesDaCelula(ds, cur) : [];
+  const acoes = contarAcoes(doCel);
   return (
     <Card className="space-y-3 p-4">
       <div className="flex items-center gap-2">
@@ -115,14 +109,33 @@ export function MatrizOcupacaoPreco({
           ))}
         </div>
       </div>
-      {txt && cur ? (
-        <div className="space-y-1 rounded border border-border p-3 text-sm">
-          <p className="font-medium">{txt.leitura}</p>
-          <p className="text-muted-foreground">Investigar: {txt.investigar}</p>
-          <p className="text-xs text-muted-foreground">
-            Leitura sugerida a partir de dois sinais; não confirma causa.
-          </p>
+      {cur && doCel.length ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-border p-3 text-sm">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">
+              {OCC_LABEL[cur.occ]} · {MARKET_LABEL[cur.market].toLowerCase()}: a fila manda{" "}
+              {acoes.map((x) => `${GRUPO_TXT[x.g]} em ${x.n}`).join(", ")}{" "}
+              <span className="font-normal text-muted-foreground">
+                ({doCel.length} {doCel.length === 1 ? "data" : "datas"})
+              </span>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Quando a mesma célula tem ações diferentes, é o histórico de preço, a vizinhança ou a
+              época que separa; o motivo de cada data está no detalhe das Prioridades.
+            </p>
+          </div>
+          {onAbrirPrioridades ? (
+            <button
+              type="button"
+              className="text-xs font-medium text-primary hover:underline"
+              onClick={onAbrirPrioridades}
+            >
+              Ver nas Prioridades →
+            </button>
+          ) : null}
         </div>
+      ) : cur ? (
+        <p className="text-sm text-muted-foreground">Nenhuma data nesta combinação.</p>
       ) : (
         <p className="text-sm text-muted-foreground">Sem datas com benchmark neste recorte.</p>
       )}

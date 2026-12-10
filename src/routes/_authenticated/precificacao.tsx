@@ -274,7 +274,11 @@ export function PricingHubView({
           ) : secao === "mesa" ? (
             <DinheiroNaMesa onAbrirPrioridades={abrirPrioridades} />
           ) : secao === "competitividade" ? (
-            <Competitividade range={rangeComp} onRangeChange={setRangeComp} />
+            <Competitividade
+              range={rangeComp}
+              onRangeChange={setRangeComp}
+              onAbrirPrioridades={abrirPrioridades}
+            />
           ) : secao === "demanda" ? (
             <DemandaPreco onAbrirPrioridades={() => setSecao("prioridades")} />
           ) : (

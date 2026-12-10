@@ -52,10 +52,13 @@ import {
   type QuoteView,
   type ViewBands,
 } from "@/lib/competitiveness-view";
-import { ESPERADA_ESTATISTICA, buildModel, dayPace, usePace } from "@/lib/occupancy-pace";
-import { matrizOcupacaoMercado, sinalMercado, sinalOcc } from "@/lib/decisao";
-import { sinalOcupacao } from "@/lib/preco-analise";
+import { usePace } from "@/lib/occupancy-pace";
+import { ACAO_TXT, GRUPO_TXT, type Decisao } from "@/lib/decisao";
+import { matrizDaFila, mercadoNaFila } from "@/lib/decisao-apoio";
+import { DEFAULT_CRIT, priorityRows } from "@/lib/prioridades";
 import { MatrizOcupacaoPreco } from "@/components/precificacao/MatrizOcupacaoPreco";
+import { useDecisorPadrao } from "@/components/precificacao/decisor-padrao";
+import { NaFila } from "@/components/precificacao/FilaDecisoes";
 import { HistoricoPrecos } from "@/components/precificacao/HistoricoPrecos";
 import { PeriodFilter } from "@/components/precificacao/PeriodFilter";
 import type { Range } from "@/lib/pricing-range";
@@ -153,9 +156,12 @@ const POS_TEXT: Record<Position, string> = {
 export function Competitividade({
   range,
   onRangeChange,
+  onAbrirPrioridades,
 }: {
   range: Range;
   onRangeChange: (r: Range) => void;
+  /** "Ver nas Prioridades": categoria (null = todas) e período. */
+  onAbrirPrioridades?: ((category: string | null, range: Range) => void) | undefined;
 }) {
   const snaps = useCompetitorSnapshots();
   const pace = usePace();
@@ -225,28 +231,37 @@ export function Competitividade({
     [rows, comp, shownCats, range.from, lastNight, ours, now, moeda],
   );
   const cells = useMemo(() => buildCalendar(comps, now, bands), [comps, now, bands]);
-  // Matriz ocupação × preço (análise): ocupação contra a esperada (mesma régua da Gestão) × nossa diária contra a mediana (±5%).
-  const paceModel = useMemo(
-    () => (pace.data ? buildModel(pace.data.payload, ESPERADA_ESTATISTICA) : null),
-    [pace.data],
+  // A decisão da fila (mesmo decisor padrão da Mesa, da Gestão e do registro diário) para cada noite × categoria do período:
+  // o "% do mercado" e a matriz usam o número que a fila usou, não um cálculo desta aba.
+  const fila = useDecisorPadrao(pace.data?.payload ?? null);
+  const { decide: decideFila, model: modelFila } = fila;
+  const hojeFila = pace.data?.payload.hoje ?? null;
+  const decisoes = useMemo(() => {
+    if (!decideFila || !modelFila || !hojeFila) return [] as Decisao[];
+    return priorityRows(
+      modelFila,
+      hojeFila,
+      {
+        from: range.from,
+        to: lastNight,
+        category: cat === ALL ? null : cat,
+        minLead: 0,
+        maxLead: 9999,
+      },
+      DEFAULT_CRIT,
+    )
+      .map((r) => decideFila(r))
+      .filter((d): d is Decisao => d != null);
+  }, [decideFila, modelFila, hojeFila, range.from, lastNight, cat]);
+  const filaPorCelula = useMemo(
+    () => new Map(decisoes.map((d) => [cellKey(d.date, d.category), d])),
+    [decisoes],
   );
-  const matriz = useMemo(() => {
-    if (!paceModel || !pace.data) return null;
-    const hoje = pace.data.payload.hoje;
-    return matrizOcupacaoMercado(
-      comps.map((c) => {
-        const row = c.date >= hoje ? paceModel.byKey.get(`${c.date}|${c.category}`) : undefined;
-        const d = row ? dayPace(paceModel, [row], c.date, hoje) : null;
-        return {
-          occ:
-            d && d.gap != null
-              ? sinalOcc(sinalOcupacao(d.gap, (d.cobertura ?? 0) * d.capacity))
-              : null,
-          merc: sinalMercado(c.pct),
-        };
-      }),
-    );
-  }, [comps, paceModel, pace.data]);
+  const matriz = useMemo(
+    () => (fila.carregando || !decisoes.length ? null : matrizDaFila(decisoes)),
+    [decisoes, fila.carregando],
+  );
+  const mercadoFila = useMemo(() => mercadoNaFila(decisoes), [decisoes]);
   // Banner, régua e tabela: a locação inteira (total do período cheio).
   const fullNights = duration;
   const fullComps: Comp[] = useMemo(
@@ -592,7 +607,126 @@ export function Competitividade({
         </Card>
 
         {/* Cruzamento mais acionável da aba (ocupação × preço): logo depois do resumo, antes dos detalhes. */}
-        {shownCats.length && matriz ? <MatrizOcupacaoPreco mx={matriz} /> : null}
+        {/* A mesma régua da fila: o % de mercado que a decisão usou (diária de cada data, todas as coletas com retirada nela). */}
+        {!fila.carregando && decisoes.length ? (
+          <Card className="space-y-2 p-4 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-semibold">Na fila das Prioridades</h2>
+              <InfoTip>
+                A decisão compara a nossa tarifa de cada data de retirada com a mediana de todas as
+                cotações com retirada nesse dia (qualquer duração, coletas de até 9 dias, todos os
+                concorrentes). O banner acima compara uma locação inteira; o calendário, só as
+                cotações que cobrem cada noite. Por isso os % podem diferir: o da fila é o que pesa
+                na ação.
+              </InfoTip>
+              {onAbrirPrioridades ? (
+                <button
+                  type="button"
+                  className="ml-auto text-xs font-medium text-primary hover:underline"
+                  onClick={() =>
+                    onAbrirPrioridades(sel ? sel.category : cat === ALL ? null : cat, {
+                      from: sel ? sel.date : range.from,
+                      to: sel ? sel.date : lastNight,
+                    })
+                  }
+                >
+                  Ver nas Prioridades →
+                </button>
+              ) : null}
+            </div>
+            {sel ? (
+              (() => {
+                const d = filaPorCelula.get(cellKey(sel.date, sel.category));
+                const cel = cells.get(cellKey(sel.date, sel.category));
+                if (!d)
+                  return (
+                    <p className="text-xs text-muted-foreground">
+                      Sem decisão para {sel.category} em {br(sel.date)} (sem esperada de ocupação).
+                    </p>
+                  );
+                const dif =
+                  d.mercado.pct != null && cel?.pct != null
+                    ? Math.abs(d.mercado.pct - cel.pct) >= 1
+                    : false;
+                return (
+                  <>
+                    <p>
+                      {d.mercado.pct != null ? (
+                        <>
+                          Na decisão: nossa tarifa {money(d.tarifa, moeda)} contra mediana{" "}
+                          {money(d.mercado.mediana, moeda)} ({d.mercado.n}{" "}
+                          {d.mercado.n === 1 ? "concorrente" : "concorrentes"}) ={" "}
+                          <b>{pctSigned(d.mercado.pct)}</b>
+                        </>
+                      ) : (
+                        "Na decisão: sem mercado para esta data."
+                      )}
+                      {dif ? (
+                        <span className="text-xs text-muted-foreground">
+                          {" "}
+                          (o calendário mostra {pctSigned(cel!.pct!)} só com as cotações desta
+                          noite)
+                        </span>
+                      ) : null}
+                    </p>
+                    <NaFila ds={[d]} moeda={moeda} />
+                  </>
+                );
+              })()
+            ) : (
+              <table className="w-full text-sm tabular-nums">
+                <thead>
+                  <tr className="text-left text-xs text-muted-foreground">
+                    <th className="py-1 pr-2 font-normal">Categoria</th>
+                    <th className="px-2 font-normal">% do mercado na decisão</th>
+                    <th className="px-2 font-normal">Ações na fila</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {mercadoFila.map((x) => (
+                    <tr key={x.category} className="border-t">
+                      <td className="py-1 pr-2">{x.category}</td>
+                      <td className="px-2">
+                        {x.pctMedio == null ? (
+                          <span className="text-muted-foreground">sem mercado</span>
+                        ) : (
+                          <>
+                            {pctSigned(x.pctMedio)}{" "}
+                            <span className="text-xs text-muted-foreground">
+                              média de {x.datasComMercado} de {x.datas}{" "}
+                              {x.datas === 1 ? "data" : "datas"}
+                            </span>
+                          </>
+                        )}
+                      </td>
+                      <td className="px-2 text-xs">
+                        {x.acoes.map((a) => `${a.n} ${GRUPO_TXT[a.g]}`).join(" · ")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Card>
+        ) : fila.carregando && pace.data ? (
+          <p className="text-xs text-muted-foreground">Carregando a fila das Prioridades…</p>
+        ) : null}
+
+        {shownCats.length && matriz ? (
+          <MatrizOcupacaoPreco
+            mx={matriz}
+            ds={decisoes}
+            onAbrirPrioridades={
+              onAbrirPrioridades
+                ? () =>
+                    onAbrirPrioridades(cat === ALL ? null : cat, {
+                      from: range.from,
+                      to: lastNight,
+                    })
+                : undefined
+            }
+          />
+        ) : null}
 
         {/* Régua em eixo único de % */}
         {fullComps.length ? (
@@ -732,6 +866,7 @@ export function Competitividade({
                 cells={cells}
                 alertOf={(c) => intervalSummary.get(c)?.alert ?? false}
                 selected={sel}
+                filaDe={(d, c) => filaPorCelula.get(cellKey(d, c))}
                 onSelect={(c) =>
                   setSel(
                     sel && sel.date === c.date && sel.category === c.category
@@ -1141,7 +1276,10 @@ function Calendario({
   selected,
   onSelect,
   moeda,
+  filaDe,
 }: {
+  /** A decisão da fila para a noite × categoria (o % e a ação que a fila usou). */
+  filaDe: (date: string, category: string) => Decisao | undefined;
   dates: string[];
   categorias: string[];
   cells: Map<string, CalendarCell>;
@@ -1227,6 +1365,17 @@ function Calendario({
                           ) : (
                             <div>Sem cotação válida.</div>
                           )}
+                          {(() => {
+                            const f = filaDe(d, c);
+                            return f ? (
+                              <div className="border-t border-border pt-0.5">
+                                Na fila: {ACAO_TXT[f.acao]}
+                                {f.mercado.pct != null
+                                  ? ` · mercado na decisão ${pctSigned(f.mercado.pct)}`
+                                  : " · sem mercado na decisão"}
+                              </div>
+                            ) : null;
+                          })()}
                         </div>
                       </TooltipContent>
                     </Tooltip>
