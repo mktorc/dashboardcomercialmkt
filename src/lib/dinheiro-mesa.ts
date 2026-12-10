@@ -956,31 +956,6 @@ export function coberturaTxt(datas: string[], total: number): string {
   return `só ${faixa} (${xs.length} de ${total} datas)`;
 }
 
-/**
- * Mês inteiro hoje: cada próxima data na sua própria antecedência (o mesmo número da Gestão da ocupação),
- * contra o ritmo normal nas mesmas antecedências.
- */
-export function mesHoje(
-  rows: PaceRow[],
-  category: string,
-  sit: Pick<Situacao, "datas"> | null,
-  curva: Pick<Curva, "pontos">,
-  fin: number,
-  hoje: string,
-): { atual: number; normal: number; datas: number } | null {
-  const xs = (sit?.datas ?? [])
-    .map((d) => rows.find((r) => r.d === d && r.c === category))
-    .filter((r): r is PaceRow => !!r && r.f > 0);
-  if (!xs.length) return null;
-  const dias = (d: string) => Math.round((Date.parse(d) - Date.parse(hoje)) / 86400000);
-  const frota = xs.reduce((a, r) => a + r.f, 0);
-  return {
-    atual: xs.reduce((a, r) => a + soldAt(r, dias(r.d)), 0) / frota,
-    normal: xs.reduce((a, r) => a + capturaEm(curva, dias(r.d)) * fin * r.f, 0) / frota,
-    datas: xs.length,
-  };
-}
-
 /** Aviso da Prioridades para uma categoria × mês "repetindo o padrão". */
 export const avisoRepetindo = (anos: number, pp: number, premio: number | null) =>
   `Este mês esgotou cedo em ${anos} anos; hoje está +${Math.round(pp)} p.p. acima do ritmo normal.${premio != null ? ` No passado, os últimos clientes pagaram ${premio >= 0 ? "+" : ""}${Math.round(premio * 100)}%.` : ""}`;

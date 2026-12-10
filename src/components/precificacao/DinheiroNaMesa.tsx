@@ -14,6 +14,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { PickupChart } from "@/components/precificacao/PickupChart";
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { DinheiroPatio } from "@/components/precificacao/DinheiroPatio";
+import { MesaMes } from "@/components/precificacao/MesaMes";
 import { BASE_TXT } from "@/lib/captura-categoria";
 import { dinheiro } from "@/lib/decisao";
 import {
@@ -25,7 +26,6 @@ import {
   mapaAno,
   faixaLeadDe,
   curvasComparacao,
-  mesHoje,
   datasAcima,
   previsoes,
   tarifaProximasDoMes,
@@ -577,22 +577,14 @@ function OndeRepete({
               ) : null}
               {escolhido && sel === k && x.curva && x.fin != null ? (
                 <div onClick={(e) => e.stopPropagation()}>
-                  {(() => {
-                    const mh = sit
-                      ? mesHoje(payload.linhas, sit.category, sit, x.curva, x.fin, hoje)
-                      : null;
-                    return mh ? (
-                      <p className="mb-2 text-xs">
-                        <b>Hoje, mês inteiro ({mh.datas} datas):</b> {Math.round(mh.atual * 100)}%
-                        vendido · ritmo normal nas mesmas antecedências:{" "}
-                        {Math.round(mh.normal * 100)}%.{" "}
-                        <span className="text-muted-foreground">
-                          É o número da Gestão da ocupação. Na curva abaixo, cada ponto só tem as
-                          datas que já chegaram àquela antecedência (passe o mouse para ver quais).
-                        </span>
-                      </p>
-                    ) : null;
-                  })()}
+                  {sit ? (
+                    <MesaMes
+                      payload={payload}
+                      category={sit.category}
+                      datas={sit.datas}
+                      onAbrirPrioridades={onAbrirPrioridades}
+                    />
+                  ) : null}
                   <PickupChart
                     title="Ocupação da frota por antecedência"
                     data={curvasComparacao(payload.linhas, l, x.curva, x.fin, sit, hoje).map(
