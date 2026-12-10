@@ -12,21 +12,24 @@ import {
 } from "@/lib/preco-analise";
 import { pct, usd } from "@/lib/pricing-format";
 
+// Fundo sólido e borda colorida: o selo fica em cima de células já coloridas (vermelho, âmbar, verde) e o fundo translúcido
+// sumia nelas (vermelho sobre vermelho).
 export const DIAG_STYLE: Record<Diagnostico, string> = {
-  "preco-alto": "bg-red-500/15 text-red-700 dark:text-red-300",
-  "avaliar-preco": "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  aguardar: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  "demanda-fraca": "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-  "no-ritmo": "bg-muted text-muted-foreground",
-  "vendendo-barato": "bg-violet-500/15 text-violet-700 dark:text-violet-300",
-  forte: "bg-green-500/15 text-green-700 dark:text-green-300",
+  "preco-alto": "border border-red-500/70 bg-background/95 text-red-700 dark:text-red-300",
+  "avaliar-preco": "border border-amber-500/70 bg-background/95 text-amber-700 dark:text-amber-300",
+  aguardar: "border border-sky-500/70 bg-background/95 text-sky-700 dark:text-sky-300",
+  "demanda-fraca": "border border-rose-500/70 bg-background/95 text-rose-700 dark:text-rose-300",
+  "no-ritmo": "border border-border bg-background/95 text-muted-foreground",
+  "vendendo-barato":
+    "border border-violet-500/70 bg-background/95 text-violet-700 dark:text-violet-300",
+  forte: "border border-green-500/70 bg-background/95 text-green-700 dark:text-green-300",
 };
 
 /** Selo discreto do diagnóstico (calendário e detalhe). */
 export function SeloDiagnostico({ d, grande }: { d: Diagnostico; grande?: boolean }) {
   return (
     <span
-      className={`inline-block truncate rounded px-1 font-medium ${grande ? "px-2 py-0.5 text-xs" : "text-[9px] leading-4"} ${DIAG_STYLE[d]}`}
+      className={`inline-block truncate rounded px-1 font-medium ${grande ? "px-2 py-0.5 text-xs" : "text-[10px] leading-4"} ${DIAG_STYLE[d]}`}
     >
       {DIAGNOSTICO_LABEL[d]}
     </span>

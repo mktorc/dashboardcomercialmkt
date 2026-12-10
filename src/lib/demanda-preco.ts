@@ -12,6 +12,8 @@
 export const CFG = {
   lojasOrlando: [1, 4, 5, 7, 8, 9, 11, 12],
   statusDemanda: ["confirmed", "cancelled-paid"],
+  // Fora da análise: não é categoria da nossa frota (poucas reservas avulsas).
+  categoriasExcluidas: ["Extra"],
   inicioConfiavel: "2023-08", // HQ em implantação antes disso (migração em 01/07/2023)
   anosExcluidos: [2020, 2021],
   faixas: [
@@ -108,6 +110,7 @@ export function prepararReservas(rows: ReservaRow[]): Reserva[] {
     if (!r.pick_up_at || r.pick_up_location_id == null || !lojas.has(r.pick_up_location_id))
       continue;
     if (!(CFG.statusDemanda as readonly string[]).includes(r.status)) continue;
+    if ((CFG.categoriasExcluidas as readonly string[]).includes(r.car_category ?? "")) continue;
     const retirada = r.pick_up_at.slice(0, 10);
     const criada = horaNY(r.created_at);
     const antecedencia = Math.round((diaMs(retirada) - diaMs(criada)) / DIA);
@@ -516,3 +519,60 @@ export function alertas(
 
 /** Nome da categoria para exibir ("Midsize Suv" → "Midsize SUV"). Só exibição: comparações seguem pelo nome original. */
 export const nomeCategoria = (c: string) => c.replace(/\bsuv\b/gi, "SUV");
+
+/** Ritmo semanal: reservas já feitas para retiradas de cada semana contra o ano anterior na mesma data (364 dias, mesmo dia da semana). */
+export type LinhaSemana = {
+  /** Segunda-feira da semana (AAAA-MM-DD). */
+  inicio: string;
+  otb: number;
+  otbAnoAnterior: number | null;
+  /** Reservas finais da mesma semana do ano anterior (quanto ainda costuma entrar). */
+  finalAnoAnterior: number | null;
+  /** otb ÷ otbAnoAnterior − 1; null com base pequena. */
+  variacao: number | null;
+};
+export const SEMANAS_RITMO = 12;
+/** Base mínima do ano anterior (reservas) para a variação semanal ter sentido. */
+export const MIN_BASE_SEMANA = 5;
+
+const somaDiaIso = (iso: string, n: number) =>
+  new Date(diaMs(iso) + n * DIA).toISOString().slice(0, 10);
+
+export function pickupSemanal(
+  rs: Reserva[],
+  hoje: string,
+  categoria: string = TODAS,
+  semanas: number = SEMANAS_RITMO,
+): LinhaSemana[] {
+  const validas = rs.filter(
+    (r) => r.usarPickup && (categoria === TODAS || r.categoria === categoria),
+  );
+  const agora = `${hoje}T23:59`;
+  const corteLy = `${somaDiaIso(hoje, -364)}T23:59`;
+  const dow = new Date(diaMs(hoje)).getUTCDay();
+  const seg0 = somaDiaIso(hoje, -((dow + 6) % 7));
+  const confiavel = `${CFG.inicioConfiavel}-01`;
+  const out: LinhaSemana[] = [];
+  for (let k = 0; k < semanas; k++) {
+    const ini = somaDiaIso(seg0, 7 * k);
+    const fim = somaDiaIso(ini, 6);
+    const iniLy = somaDiaIso(ini, -364);
+    const fimLy = somaDiaIso(fim, -364);
+    const otb = validas.filter(
+      (r) => r.retirada >= ini && r.retirada <= fim && r.retirada >= hoje && r.criada <= agora,
+    ).length;
+    const ly =
+      iniLy < confiavel ? null : validas.filter((r) => r.retirada >= iniLy && r.retirada <= fimLy);
+    const otbLy = ly
+      ? ly.filter((r) => r.criada <= corteLy && r.retirada >= somaDiaIso(hoje, -364)).length
+      : null;
+    out.push({
+      inicio: ini,
+      otb,
+      otbAnoAnterior: otbLy,
+      finalAnoAnterior: ly ? ly.length : null,
+      variacao: otbLy != null && otbLy >= MIN_BASE_SEMANA ? otb / otbLy - 1 : null,
+    });
+  }
+  return out;
+}

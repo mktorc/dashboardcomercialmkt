@@ -56,6 +56,7 @@ import { ESPERADA_ESTATISTICA, buildModel, dayPace, usePace } from "@/lib/occupa
 import { matrizOcupacaoMercado, sinalMercado, sinalOcc } from "@/lib/decisao";
 import { sinalOcupacao } from "@/lib/preco-analise";
 import { MatrizOcupacaoPreco } from "@/components/precificacao/MatrizOcupacaoPreco";
+import { HistoricoPrecos } from "@/components/precificacao/HistoricoPrecos";
 import { PeriodFilter } from "@/components/precificacao/PeriodFilter";
 import type { Range } from "@/lib/pricing-range";
 
@@ -590,6 +591,9 @@ export function Competitividade({
           </div>
         </Card>
 
+        {/* Cruzamento mais acionável da aba (ocupação × preço): logo depois do resumo, antes dos detalhes. */}
+        {shownCats.length && matriz ? <MatrizOcupacaoPreco mx={matriz} /> : null}
+
         {/* Régua em eixo único de % */}
         {fullComps.length ? (
           <Card className="space-y-3 p-4">
@@ -745,7 +749,13 @@ export function Competitividade({
           </Card>
         ) : null}
 
-        {shownCats.length && matriz ? <MatrizOcupacaoPreco mx={matriz} /> : null}
+        <HistoricoPrecos
+          categorias={categorias}
+          categoriaInicial={cat === ALL ? null : cat}
+          mesInicial={range.from}
+          moeda={moeda}
+          colorOf={colorOf}
+        />
 
         {/* Tabela */}
         <Card className="space-y-3 p-4">

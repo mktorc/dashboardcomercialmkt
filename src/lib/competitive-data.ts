@@ -53,7 +53,7 @@ type RawSnapshot = {
 // O banco devolve no máximo 1.000 linhas por consulta: tudo é lido paginado (fetchAll), em ordem estável.
 // Coletas: só as dos últimos MAX_AGE_DAYS + 1 dias. Coleta mais velha que MAX_AGE_DAYS já sai da comparação (comparable),
 // então trazê-la só pesava: com 30 dias eram ~34 páginas de ~1 MB e a aba Competitividade levava dezenas de segundos para abrir.
-const JANELA_COLETAS_DIAS = MAX_AGE_DAYS + 1;
+export const JANELA_COLETAS_DIAS = MAX_AGE_DAYS + 1;
 // Coleta roda 2x/dia: não precisa baixar tudo de novo a cada troca de aba.
 const CACHE_MS = 5 * 60_000;
 
@@ -139,6 +139,7 @@ export function useOurRates() {
         currency: string;
         source: string;
         season: string | null;
+        collected_at: string;
       }[]) {
         const k = rateKey(r.pickup_date, r.category);
         const cur = best.get(k);
@@ -151,6 +152,8 @@ export function useOurRates() {
             dailyRate: Number(r.daily_rate),
             currency: r.currency,
             extras: parseExtras(r.season),
+            source: r.source,
+            collectedAt: r.collected_at,
           },
         });
       }

@@ -878,9 +878,13 @@ const tarifaMedia = (b: Bloco) =>
   b.tarifaMin != null && b.tarifaMax != null ? (b.tarifaMin + b.tarifaMax) / 2 : 0;
 
 /** As `n` decisões de maior impacto em Agora/Última chance (sem Manter); desempate pela tarifa. */
+/**
+ * Lista "Decidir hoje": só Baixar, Subir e Revisar canais na janela de ação (os mesmos que o resumo "Para decidir agora" conta).
+ * Verificar dados fica no grupo próprio: sem tarifa, mercado ou histórico não há o que seguir.
+ */
 export function decidirHoje(blocos: Bloco[], n = 10): Bloco[] {
   return blocos
-    .filter((b) => b.acao !== "manter" && NA_JANELA(b.janela))
+    .filter((b) => COM_ACAO(b.acao) && NA_JANELA(b.janela))
     .sort((a, b) => impacto(b) - impacto(a) || tarifaMedia(b) - tarifaMedia(a))
     .slice(0, Math.max(0, n));
 }
@@ -1249,18 +1253,23 @@ export function blocosPilares(b: Bloco, cur = "USD"): [BlocoPilar, BlocoPilar, B
       d.ritmoAtual != null
         ? `${Math.round(d.ritmoAtual)} reserva${Math.round(d.ritmoAtual) === 1 ? "" : "s"} em 14 dias${d.ritmoRef != null ? ` (${d.ritmoAno ?? "ref."}: ${Math.round(d.ritmoRef)})` : ""}`
         : "sem ritmo de referência";
-    const motivou = d.occ !== "dentro" && g !== "manter" && g !== "verificar";
+    // Número e conclusão vêm da MESMA medida (a média do bloco): antes o número era do bloco e o "acima/abaixo" da data mais
+    // próxima, e o cartão chegava a mostrar "−1 carros/dia · acima do esperado".
+    const cd = Number(b.carrosDia.toFixed(0));
+    const sentido =
+      b.itens.every((x) => x.occ === "dentro") || cd === 0 ? "dentro" : cd < 0 ? "abaixo" : "acima";
+    const motivou = sentido !== "dentro" && g !== "manter" && g !== "verificar";
     ocupacao = {
       nome: "Ocupação",
-      valor: d.occ === "dentro" ? "0 carros/dia" : `${sinalNum(b.carrosDia)} carros/dia`,
+      valor: sentido === "dentro" ? "0 carros/dia" : `${sinalNum(b.carrosDia)} carros/dia`,
       conclusao:
-        d.occ === "abaixo"
+        sentido === "abaixo"
           ? "abaixo do esperado"
-          : d.occ === "acima"
+          : sentido === "acima"
             ? "acima do esperado"
             : "no esperado",
       detalhe: ritmo,
-      tom: motivou ? (d.occ === "acima" ? "motivo-alta" : "problema") : tomDe(ev.ocupacao),
+      tom: motivou ? (sentido === "acima" ? "motivo-alta" : "problema") : tomDe(ev.ocupacao),
     };
   }
 
@@ -1510,7 +1519,7 @@ export const ETIQUETA_BLOCO: Record<TomBloco, { texto: string; cor: string }> = 
     texto: "sustenta a ação",
     cor: "border-emerald-500/60 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
   },
-  neutro: { texto: "neutro", cor: "border-border bg-muted text-muted-foreground" },
+  neutro: { texto: "não pesa na ação", cor: "border-border bg-muted text-muted-foreground" },
   contra: {
     texto: "contra",
     cor: "border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-400",

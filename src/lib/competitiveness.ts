@@ -86,6 +86,9 @@ export type OurRate = {
   currency: string;
   /** Extras lidos na cotação do nosso site (season); sem leitura, null: nosso site não cobra esses extras. */
   extras?: Extras | null;
+  /** Fonte da leitura (site_cotacao ou calendário do HQ) e quando foi lida. */
+  source?: string;
+  collectedAt?: string;
 };
 
 /** Faixas (em %) da diferença entre nossa tarifa e a mediana. Configuráveis na tela. */

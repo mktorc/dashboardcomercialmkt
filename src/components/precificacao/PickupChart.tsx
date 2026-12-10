@@ -25,7 +25,7 @@ export function PickupChart({
   title,
   data,
   note,
-  esperadaNome = "Esperada (média da janela de 7 dias)",
+  esperadaNome = "Esperada (melhor dos 2 últimos anos)",
   extras,
   marcas,
   hoje,

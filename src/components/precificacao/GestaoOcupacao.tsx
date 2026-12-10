@@ -22,8 +22,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PeriodFilter } from "@/components/precificacao/PeriodFilter";
+import { Ajuda } from "@/components/precificacao/Ajuda";
 import { rateKey } from "@/lib/categoria";
 import { PickupChart } from "@/components/precificacao/PickupChart";
+import { GradeCategorias } from "@/components/precificacao/GradeCategorias";
 import { CapturaReservas } from "@/components/precificacao/CapturaReservas";
 import { DetalheData, EtiquetaFrota } from "@/components/precificacao/DetalheData";
 import { LEVEL, dataBR, gapTxt, pct } from "@/lib/pricing-format";
@@ -164,6 +166,13 @@ function Painel({
     [model, byDate, from, to, base],
   );
   const sum = useMemo(() => summarize(days, bands), [days, bands]);
+  // O gap também em carros: −20 p.p. diz menos do que "faltam 12 carros por dia".
+  const carrosDia = useMemo(() => {
+    const ok = days.filter((d) => d.gap != null && d.capacity > 0);
+    return ok.length
+      ? ok.reduce((a, d) => a + (d.gap! / 100) * d.capacity * (d.cobertura ?? 1), 0) / ok.length
+      : null;
+  }, [days]);
   // Diagnóstico de preço de cada data (ocupação × preço × ritmo); só leitura, não altera esperada nem gap.
   const quad = useMemo(() => {
     const m = new Map<string, Quadrante>();
@@ -254,15 +263,6 @@ function Painel({
         </PeriodFilter>
       </Card>
 
-      <p className="text-xs text-muted-foreground">
-        A antecedência de cada data é a retirada menos a data-base ({dataBR(base)}): por exemplo,{" "}
-        {dataBR(addDays(base, 49))} está em D-49. Esperada = média, na janela de 7 dias (a data ±3),
-        das ocupações do ano de referência (mesmo dia da semana 1 e 2 anos antes; em Carnaval,
-        Semana Santa e Corpus Christi, a mesma posição nas edições passadas) com maior
-        faturamento/veículo final médio, cada dia lido na sua antecedência e só com datas encerradas
-        antes da data-base. Não é previsão da ocupação final. Datas já encerradas aparecem em D-0,
-        com a ocupação final.
-      </p>
       {outOfRange ? (
         <Card className="p-3 text-sm text-muted-foreground">
           Há dados de {dataBR(payload.de)} a {dataBR(payload.ate)}; fora disso as datas ficam
@@ -283,16 +283,20 @@ function Painel({
         />
         <Kpi
           icon={Target}
-          label="Ocupação esperada média"
+          label="Ocupação esperada (meta)"
           value={pct(sum.esperada)}
-          hint="média da janela de 7 dias"
+          hint="melhor dos 2 últimos anos"
         />
         <Kpi
           icon={sum.gap != null && sum.gap < 0 ? TrendingDown : TrendingUp}
           label="Gap de ocupação"
           value={gapTxt(sum.gap)}
           tone={sum.gap != null ? LEVEL[gapLevel(sum.gap, bands)].text : undefined}
-          hint="atual − esperada"
+          hint={
+            carrosDia != null && Math.round(carrosDia) !== 0
+              ? `≈ ${Math.abs(Math.round(carrosDia))} carros/dia ${carrosDia < 0 ? "a menos" : "a mais"} que a esperada`
+              : "atual − esperada"
+          }
         />
         <Kpi
           icon={TrendingDown}
@@ -309,6 +313,19 @@ function Painel({
           hint={`gap > +${bands.mild} p.p.`}
         />
       </div>
+
+      <GradeCategorias
+        model={model}
+        categorias={payload.categorias}
+        from={from}
+        to={to}
+        base={base}
+        bands={bands}
+        onPick={(c, d) => {
+          setCat(c);
+          setSel(d);
+        }}
+      />
 
       <Calendario
         days={days}
@@ -428,6 +445,14 @@ function BandsConfig({ bands, onChange }: { bands: GapBands; onChange: (b: GapBa
   );
 }
 
+const BARRA_NIVEL: Record<GapLevel, string> = {
+  "muito-abaixo": "bg-red-500",
+  abaixo: "bg-orange-400",
+  neutro: "bg-muted-foreground/30",
+  acima: "bg-green-500/70",
+  "muito-acima": "bg-green-500",
+};
+
 function Calendario({
   days,
   from,
@@ -501,8 +526,14 @@ function Calendario({
       </div>
       {months.map((m) => {
         const first = new Date(`${m}T00:00:00Z`).getUTCDay();
-        const cells = Array.from({ length: first }, () => null as string | null);
-        for (let d = m; d <= monthEnd(m); d = addDays(d, 1)) cells.push(d);
+        const todas = Array.from({ length: first }, () => null as string | null);
+        for (let d = m; d <= monthEnd(m); d = addDays(d, 1)) todas.push(d);
+        // Só as semanas que tocam o período: meses inteiros desenhavam semanas vazias e alongavam a página.
+        const cells: (string | null)[] = [];
+        for (let i = 0; i < todas.length; i += 7) {
+          const semana = todas.slice(i, i + 7);
+          if (semana.some((d) => d && d >= from && d <= to)) cells.push(...semana);
+        }
         return (
           <div key={m} className="space-y-1">
             {months.length > 1 ? (
@@ -523,7 +554,7 @@ function Calendario({
                   return (
                     <div
                       key={date}
-                      className="min-h-20 rounded-lg border border-dashed border-border/40 p-1.5 text-xs text-muted-foreground/50"
+                      className="min-h-16 rounded-lg border border-dashed border-border/40 p-1.5 text-xs text-muted-foreground/50"
                     >
                       {Number(date.slice(8))}
                     </div>
@@ -536,8 +567,12 @@ function Calendario({
                     key={date}
                     onClick={() => onSelect(date)}
                     title={`${dataBR(date)} · ${d.closed ? "encerrada (D-0)" : `D-${d.lead}`}${d.event ? ` · ${EVENT_LABEL[d.event]} (${d.eventRel! > 0 ? "+" : ""}${d.eventRel})` : ""} · ${lv ? lv.label : "sem benchmark (histórico insuficiente)"}${qd ? ` · ${qd.diagnostico ? DIAGNOSTICO_LABEL[qd.diagnostico] : "diagnóstico indisponível"}: ${qd.frase}` : ""}`}
-                    className={`min-h-20 rounded-lg border p-1.5 ${apagada ? "opacity-25" : ""} text-left transition hover:scale-[1.03] hover:shadow-md focus-visible:outline focus-visible:outline-2 ${lv?.card ?? "border-border bg-muted/30"}`}
+                    className={`relative min-h-16 overflow-hidden rounded-lg border border-border bg-card/60 p-1.5 pl-2.5 ${apagada ? "opacity-25" : ""} text-left transition hover:bg-muted/50 focus-visible:outline focus-visible:outline-2`}
                   >
+                    {/* Célula neutra com a cor do nível só numa barra lateral: o fundo saturado cansava e tirava o contraste. */}
+                    <span
+                      className={`absolute inset-y-0 left-0 w-1 ${d.gap != null ? BARRA_NIVEL[gapLevel(d.gap, bands)] : "bg-border"}`}
+                    />
                     <div className="flex items-center justify-between text-xs font-medium">
                       <span>{Number(date.slice(8))}</span>
                       <span className="text-[10px] font-normal text-muted-foreground">
@@ -559,6 +594,7 @@ function Calendario({
                         <div className="text-[10px] text-muted-foreground tabular-nums">
                           esp. {pct(d.esperada)}
                         </div>
+                        {/* Cor do texto, não do nível: vermelho sobre fundo vermelho não se lia. */}
                         <div
                           className={`text-[11px] font-semibold tabular-nums ${lv?.text ?? "text-muted-foreground"}`}
                         >
@@ -574,15 +610,10 @@ function Calendario({
           </div>
         );
       })}
-      <p className="text-[11px] text-muted-foreground">
-        O selo em cada data é o diagnóstico de preço (ocupação contra a esperada × diária contra a
-        do ano escolhido × ritmo recente). Datas sem selo não têm diária para comparar. Use o filtro
-        para destacar um diagnóstico.
-      </p>
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
         {(Object.keys(LEVEL) as GapLevel[]).map((l) => (
           <span key={l} className="flex items-center gap-1">
-            <span className={`inline-block size-3 rounded border ${LEVEL[l].card}`} />
+            <span className={`inline-block h-3 w-1 rounded ${BARRA_NIVEL[l]}`} />
             {LEVEL[l].label}
           </span>
         ))}
@@ -623,7 +654,8 @@ function Comparativo({ days, base, bands }: { days: DayPace[]; base: string; ban
               <YAxis unit="%" tick={{ fontSize: 11 }} domain={[0, 100]} />
               <ChartTooltip content={<LineTip bands={bands} />} />
               <ReferenceLine y={100} stroke="var(--border)" />
-              <Line isAnimationActive={false}
+              <Line
+                isAnimationActive={false}
                 type="monotone"
                 dataKey="esperada"
                 name="Esperada"
@@ -633,7 +665,8 @@ function Comparativo({ days, base, bands }: { days: DayPace[]; base: string; ban
                 dot={false}
                 connectNulls={false}
               />
-              <Line isAnimationActive={false}
+              <Line
+                isAnimationActive={false}
                 type="monotone"
                 dataKey="atual"
                 name="Atual"
@@ -733,7 +766,7 @@ function Pickup({
     <PickupChart
       title="Curva de pickup do período"
       data={data}
-      note="Cada ponto usa só as datas do período que já alcançaram aquela antecedência na data-base; antecedências que ainda não chegaram ficam sem ocupação atual, sem previsão. A esperada de cada data é a média da janela de 7 dias do ano escolhido."
+      note="Cada ponto usa só as datas do período que já alcançaram aquela antecedência na data-base; antecedências que ainda não chegaram ficam sem ocupação atual, sem previsão. A esperada de cada data é a do melhor dos 2 últimos anos (média da semana da data)."
     />
   );
 }

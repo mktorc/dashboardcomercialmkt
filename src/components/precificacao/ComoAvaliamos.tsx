@@ -1,0 +1,147 @@
+import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
+import { JANELA_PADRAO } from "@/lib/captura-categoria";
+import { DEFAULT_PRICE_BANDS, MAX_AGE_DAYS } from "@/lib/competitiveness";
+import { DECISAO_PADRAO } from "@/lib/decisao";
+import { CFG, MIN_BASE_SEMANA } from "@/lib/demanda-preco";
+import { DEFAULT_BANDS } from "@/lib/occupancy-pace";
+import { ACAO_ATE, ACAO_DE } from "@/lib/pricing-range";
+import { TOL_PADRAO } from "@/lib/preco-analise";
+import { AVALIAR_APOS_DIAS, FECHOU_PP, MOV_MIN, PERDEU_PP } from "@/lib/resultado-decisoes";
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const ESPERADA =
+  "o melhor dos 2 últimos anos (o de maior faturamento por carro), na mesma semana e na mesma antecedência. É meta, não previsão.";
+
+/**
+ * "Como avaliamos" de cada aba: as condições de cada avaliação num lugar só (o mesmo formato da aba Mesa e pátio), com os números
+ * vindos das próprias configurações, para a explicação nunca ficar diferente da conta.
+ */
+export function ComoAvaliamos({ secao }: { secao: string }) {
+  const d = DECISAO_PADRAO;
+  const j = JANELA_PADRAO;
+  if (secao === "prioridades")
+    return (
+      <Ajuda titulo="Como avaliamos">
+        <AjudaItem nome="Período padrão">
+          retiradas de D-{ACAO_DE} a D-{ACAO_ATE}: antes de D-{ACAO_DE} quase todas as reservas já
+          entraram.
+        </AjudaItem>
+        <AjudaItem nome="Ocupação">
+          atual contra a esperada ({ESPERADA}) Dentro = ±{TOL_PADRAO.ocupPp} p.p. ou ±
+          {TOL_PADRAO.ocupCarros} carro.
+        </AjudaItem>
+        <AjudaItem nome="Mercado">
+          nossa tarifa contra a mediana dos concorrentes (coletas de até {MAX_AGE_DAYS} dias).
+          Alinhado = ±{d.mercadoPct}%.
+        </AjudaItem>
+        <AjudaItem nome="Histórico">
+          nossa tarifa contra a faixa de diária que mais rendeu por carro no mesmo mês dos anos
+          anteriores (±{d.histMargemPct}%).
+        </AjudaItem>
+        <AjudaItem nome="Baixar">
+          ocupação abaixo e tarifa acima do mercado (mais forte se também acima do histórico).
+        </AjudaItem>
+        <AjudaItem nome="Revisar canais">
+          ocupação abaixo com tarifa já alinhada ou abaixo do mercado: o preço não explica, olhar
+          canais e demanda.
+        </AjudaItem>
+        <AjudaItem nome="Subir">
+          ocupação acima com tarifa abaixo do mercado (ou alinhada e não acima do histórico). Passo
+          máximo de {d.passoMaxPct}% por vez.
+        </AjudaItem>
+        <AjudaItem nome="Manter">
+          ocupação dentro da esperada, ou acima já com tarifa acima do mercado.
+        </AjudaItem>
+        <AjudaItem nome="Verificar dados">sem mercado e sem histórico para comparar.</AjudaItem>
+        <AjudaItem nome="Agora / Última chance">
+          Agora = os próximos 14 dias costumam trazer {pct(j.agora14)} ou mais das reservas. Última
+          chance = falta entrar menos de {pct(j.ultima)}. Tarde = falta {pct(j.tarde)} ou menos.
+        </AjudaItem>
+        <AjudaItem nome="Promoção aérea">
+          passagem em promoção com ida na data: espere mais procura; segure antes de baixar.
+        </AjudaItem>
+      </Ajuda>
+    );
+  if (secao === "resultados")
+    return (
+      <Ajuda titulo="Como avaliamos">
+        <AjudaItem nome="Quando">
+          {AVALIAR_APOS_DIAS} dias depois da sugestão, ou na retirada se vier antes.
+        </AjudaItem>
+        <AjudaItem nome="Seguida">
+          nossa tarifa mudou {pct(MOV_MIN)} ou mais na direção sugerida. Sem leitura de preço, vale
+          o clique na fila.
+        </AjudaItem>
+        <AjudaItem nome="Baixar / Revisar canais deu certo">
+          o gap (ocupação − esperada) melhorou {FECHOU_PP} p.p. ou mais.
+        </AjudaItem>
+        <AjudaItem nome="Subir deu certo">o gap não caiu mais de {PERDEU_PP} p.p.</AjudaItem>
+        <AjudaItem nome="Leitura">
+          compare seguidas × não seguidas: o gap também muda com a demanda, não só com o preço.
+        </AjudaItem>
+      </Ajuda>
+    );
+  if (secao === "gestao")
+    return (
+      <Ajuda titulo="Como avaliamos">
+        <AjudaItem nome="Esperada">{ESPERADA}</AjudaItem>
+        <AjudaItem nome="Gap">ocupação atual − esperada, em p.p.</AjudaItem>
+        <AjudaItem nome="Cores">
+          dentro = ±{DEFAULT_BANDS.mild} p.p.; abaixo/acima = além disso; muito = além de ±
+          {DEFAULT_BANDS.strong} p.p.
+        </AjudaItem>
+        <AjudaItem nome="Diagnóstico">
+          cruza ocupação, diária contra a do ano de referência (±{TOL_PADRAO.precoPct}%) e ritmo dos
+          últimos 14 dias (±{TOL_PADRAO.ritmoPct}%).
+        </AjudaItem>
+      </Ajuda>
+    );
+  if (secao === "faixa-preco")
+    return (
+      <Ajuda titulo="Como avaliamos">
+        <AjudaItem nome="Cada ponto">
+          uma data passada: diária média final contra faturamento por carro.
+        </AjudaItem>
+        <AjudaItem nome="Melhor faixa">
+          a faixa de diária com maior faturamento por carro, entre as que têm o mínimo de datas.
+        </AjudaItem>
+        <AjudaItem nome="Cuidado">
+          compare dentro da mesma época: misturando meses, a faixa mais cara ganha porque é a dos
+          picos.
+        </AjudaItem>
+      </Ajuda>
+    );
+  if (secao === "competitividade")
+    return (
+      <Ajuda titulo="Como avaliamos">
+        <AjudaItem nome="Mercado">
+          mediana das locadoras com modelo pareado à categoria, coletas de até {MAX_AGE_DAYS} dias,
+          na mesma moeda.
+        </AjudaItem>
+        <AjudaItem nome="Posição">
+          alinhado = ±{DEFAULT_PRICE_BANDS.close}%; forte = além de ±
+          {DEFAULT_PRICE_BANDS.significant}
+          %.
+        </AjudaItem>
+        <AjudaItem nome="Preço de cada locadora">
+          o modelo mais barato dela na categoria (Allycar Fullsize: média dos modelos).
+        </AjudaItem>
+        <AjudaItem nome="Fora da comparação">modelos sem categoria nossa equivalente.</AjudaItem>
+      </Ajuda>
+    );
+  if (secao === "demanda")
+    return (
+      <Ajuda titulo="Como avaliamos">
+        <AjudaItem nome="Pickup">
+          reservas já feitas contra o ano passado na mesma data. Mês: base mínima de {CFG.minBase}{" "}
+          reservas; semana: {MIN_BASE_SEMANA}.
+        </AjudaItem>
+        <AjudaItem nome="ADR">diária média paga, com desconto, sem taxas e extras.</AjudaItem>
+        <AjudaItem nome="Procura × preço">
+          cada mês contra um mês médio do ano. Preço subindo menos que a procura no pico = espaço
+          para cobrar mais.
+        </AjudaItem>
+      </Ajuda>
+    );
+  return null;
+}

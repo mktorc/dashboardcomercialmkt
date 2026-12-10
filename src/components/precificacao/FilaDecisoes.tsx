@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowDown, ArrowUp, Info, Megaphone, Minus } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowUp, Info, Megaphone, Minus, Plane } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -483,30 +483,33 @@ function BlocoSinal({ p, detalheTooltip }: { p: BlocoPilar; detalheTooltip: stri
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div
-          className="cursor-help overflow-hidden rounded-md border border-border bg-background/40"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className={`h-1 ${COR_BARRA[p.tom]}`} />
-          <div className="space-y-0.5 p-2.5">
-            <div className="text-[11px] text-muted-foreground">{p.nome}</div>
-            <span
-              className={`inline-block rounded border px-1.5 py-px text-[10px] font-medium ${ETIQUETA_BLOCO[p.tom].cor}`}
-            >
-              {ETIQUETA_BLOCO[p.tom].texto}
-            </span>
-            <div className="text-lg font-semibold tabular-nums leading-tight">{p.valor}</div>
-            <div className="text-xs font-medium text-foreground">{p.conclusao}</div>
-            {p.detalhe ? (
-              <div className="truncate text-[11px] text-muted-foreground">{p.detalhe}</div>
-            ) : null}
+        <div className="min-w-0 cursor-help space-y-0.5" onClick={(e) => e.stopPropagation()}>
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span className={`size-2 shrink-0 rounded-full ${COR_BARRA[p.tom]}`} />
+            {p.nome}
           </div>
+          <div className="text-base font-semibold tabular-nums leading-tight">{p.valor}</div>
+          <div className="truncate text-xs text-muted-foreground">{p.conclusao}</div>
         </div>
       </TooltipTrigger>
-      <TooltipContent className="max-w-xs text-xs">{detalheTooltip}</TooltipContent>
+      <TooltipContent className="max-w-xs text-xs">
+        <p className="font-medium">
+          {p.nome}: {ETIQUETA_BLOCO[p.tom].texto}
+        </p>
+        {p.detalhe ? <p>{p.detalhe}</p> : null}
+        <p className="mt-1 text-muted-foreground">{detalheTooltip}</p>
+      </TooltipContent>
     </Tooltip>
   );
 }
+
+/** Barra lateral do card pela janela de captura (antes a borda inteira, grossa, em todos os cards). */
+const JANELA_BARRA: Record<string, string> = {
+  agora: "bg-red-500",
+  ultima: "bg-amber-500",
+  cedo: "bg-sky-500/60",
+  tarde: "bg-muted-foreground/30",
+};
 
 function Cartao({
   b,
@@ -521,7 +524,10 @@ function Cartao({
   original,
   ajuste,
   leitura,
+  promo,
 }: {
+  /** Datas do bloco com passagem aérea em promoção (data de ida). */
+  promo: string[];
   b: Bloco;
   original: Bloco;
   ajuste: AjustePreco | null;
@@ -562,50 +568,78 @@ function Cartao({
       {acao.texto}
     </span>
   );
+  const grupo = grupoDe(b.acao);
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={() => onOpen(d)}
       onKeyDown={(e) => e.key === "Enter" && onOpen(d)}
-      className={`cursor-pointer rounded-lg border-2 p-4 text-sm hover:bg-muted/40 ${borda}`}
+      className="relative cursor-pointer overflow-hidden rounded-xl border border-border bg-card/60 p-4 pl-5 text-sm transition-colors hover:bg-muted/40"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <span className="font-semibold">{cab.titulo}</span>{" "}
-          <span className="text-xs text-muted-foreground">{cab.sub}</span>
+      <span
+        className={`absolute inset-y-0 left-0 w-1 ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
+      />
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-semibold">{cab.titulo}</span>
+            <span className="text-xs text-muted-foreground">{cab.sub}</span>
+          </div>
+          {acao.icone === "canais" || acao.icone === "verificar" ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="cursor-help" onClick={(e) => e.stopPropagation()}>
+                  {etiqueta}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs text-xs">
+                {acao.icone === "canais" ? DICA_REVISAR : motivoVerificar(b).oQueFazer}
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            etiqueta
+          )}
         </div>
-        {b.janela ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span
-                className={`shrink-0 cursor-help rounded border px-1.5 py-0.5 text-[11px] font-medium ${borda}`}
-                onClick={(e) => e.stopPropagation()}
-              >
-                {JANELA_TXT[b.janela]}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs text-xs">{JANELA_DICA[b.janela]}</TooltipContent>
-          </Tooltip>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {promo.length ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className="inline-flex cursor-help items-center gap-1 rounded border border-sky-500/50 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Plane className="size-3" /> promoção aérea · {promo.length}{" "}
+                  {promo.length === 1 ? "data" : "datas"}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs text-xs">
+                Passagem para Orlando/Miami em promoção com ida em{" "}
+                {promo.map((x) => dataCurta(x)).join(", ")}: espere mais procura nessas datas.
+                {grupo === "baixar"
+                  ? " Antes de baixar, vale segurar alguns dias e ver se a procura chega."
+                  : grupo === "subir"
+                    ? " Reforça a subida."
+                    : ""}
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+          {b.janela ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className={`shrink-0 cursor-help rounded border px-1.5 py-0.5 text-[11px] font-medium ${borda}`}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {JANELA_TXT[b.janela]}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs text-xs">{JANELA_DICA[b.janela]}</TooltipContent>
+            </Tooltip>
+          ) : null}
+        </div>
       </div>
-      <div className="mt-2">
-        {acao.icone === "canais" || acao.icone === "verificar" ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="cursor-help" onClick={(e) => e.stopPropagation()}>
-                {etiqueta}
-              </span>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs text-xs">
-              {acao.icone === "canais" ? DICA_REVISAR : motivoVerificar(b).oQueFazer}
-            </TooltipContent>
-          </Tooltip>
-        ) : (
-          etiqueta
-        )}
-      </div>
-      <div className="mt-3 grid gap-2 sm:grid-cols-3">
+      <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg bg-muted/30 p-3">
         <BlocoSinal p={po} detalheTooltip={`${detalheOcupacao(d)} ${totalTxt}`} />
         <BlocoSinal p={pm} detalheTooltip={detalheMercado(d, moeda)} />
         <BlocoSinal p={ph} detalheTooltip={detalheHistorico(d, moeda)} />
@@ -719,7 +753,10 @@ export function FilaDecisoes({
   onLimparFiltro,
   minimos = [],
   repetindo = [],
+  promoDatas = new Set<string>(),
 }: {
+  /** Datas de ida com passagem aérea em promoção (Promoções aéreas). */
+  promoDatas?: Set<string>;
   blocos: Bloco[];
   moeda: string;
   onOpen: (d: Decisao) => void;
@@ -770,6 +807,7 @@ export function FilaDecisoes({
       }}
       minimos={minimos}
       repetindo={repetindo}
+      promo={b.itens.map((x) => x.date).filter((x) => promoDatas.has(x))}
     />
   );
   const compacta = (b: Bloco) => <LinhaCompacta key={b.key} b={b} onOpen={onOpen} />;

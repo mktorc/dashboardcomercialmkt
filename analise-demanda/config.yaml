@@ -10,6 +10,8 @@ demanda:
   inicio_historico_confiavel: "2023-08"
   # Status que contam como demanda (locação realizada ou on the books).
   status_demanda: [confirmed, cancelled-paid]
+  # Fora da análise: não é categoria da nossa frota (poucas reservas avulsas). Igual a CFG.categoriasExcluidas no painel.
+  categorias_excluidas: [Extra]
   # Base da taxa de cancelamento: cancelados ÷ (demanda + cancelados + no-show). Pending fica fora.
   status_cancelados: [cancelled, cancelled-paid]
   status_base_cancelamento: [confirmed, cancelled, cancelled-paid, no-show]

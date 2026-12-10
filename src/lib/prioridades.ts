@@ -443,7 +443,7 @@ export function fatos(
   const out: string[] = [];
   if (row.atual != null && row.esperada != null && row.gap != null)
     out.push(
-      `Ocupação ${(row.atual * 100).toFixed(0)}% contra ${(row.esperada * 100).toFixed(0)}% esperada (melhor registro histórico) em D-${row.lead} (${row.gap > 0 ? "+" : ""}${row.gap.toFixed(0)} p.p.).`,
+      `Ocupação ${(row.atual * 100).toFixed(0)}% contra ${(row.esperada * 100).toFixed(0)}% esperada (melhor dos 2 últimos anos) em D-${row.lead} (${row.gap > 0 ? "+" : ""}${row.gap.toFixed(0)} p.p.).`,
     );
   out.push(
     `${row.booked ?? "—"} de ${row.capacity} veículos reservados; ${row.vacant} sem reserva.`,
@@ -520,7 +520,7 @@ export function recommend(
       ...base,
       prioridade: pr,
       problema: "Ocupação abaixo do esperado e tarifa acima do mercado.",
-      acao: "Avaliar redução de tarifa como hipótese para recuperar competitividade (sem garantia de que eleve a ocupação), conferindo antes a equivalência das ofertas dos concorrentes.",
+      acao: "Avaliar redução de tarifa como hipótese para recuperar competitividade (sem garantia de que eleve a ocupação).",
     });
   else if (dg === "investigar-demanda")
     out.push({
@@ -920,7 +920,8 @@ export const MATRIX_TEXT: Record<
     acima: {
       leitura:
         "Ocupação baixa com tarifa acima do mercado: o preço pode estar afetando a conversão.",
-      investigar: "Conferir equivalência das ofertas dos concorrentes e avaliar a tarifa.",
+      investigar:
+        "Avaliar baixar a tarifa nessas datas: o pareamento por modelo garante a comparação.",
     },
     alinhado: {
       leitura: "Ocupação baixa com tarifa alinhada: o preço, sozinho, não parece explicar.",

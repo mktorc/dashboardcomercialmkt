@@ -76,7 +76,9 @@ def limpar_reservas(res: pd.DataFrame, hq: pd.DataFrame, lojas: pd.DataFrame, cf
     r["usar_pickup"] = r["hq_casou"] & ~r["criada_apos_retirada"]
 
     d = cfg["demanda"]
-    r["demanda"] = r["status"].isin(d["status_demanda"])
+    r["demanda"] = r["status"].isin(d["status_demanda"]) & ~r["car_category"].isin(
+        d.get("categorias_excluidas", [])
+    )
     # Total 0 (cortesias/internas): contam como locação, mas ficam fora de receita e ADR.
     r["paga"] = r["total_amount"] > 0
     r["cancelada"] = r["status"].isin(d["status_cancelados"])

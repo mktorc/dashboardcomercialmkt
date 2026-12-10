@@ -3,6 +3,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  LabelList,
   Legend,
   Line,
   LineChart,
@@ -31,7 +32,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { CFG, TODAS, adrAntecedencia, nomeCategoria, type LinhaPickup } from "@/lib/demanda-preco";
+import {
+  CFG,
+  MIN_BASE_SEMANA,
+  TODAS,
+  adrAntecedencia,
+  nomeCategoria,
+  pickupSemanal,
+  type LinhaPickup,
+} from "@/lib/demanda-preco";
 import { useDemandaPreco } from "@/components/precificacao/useDemandaPreco";
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -68,25 +77,39 @@ export function InfoTip({ children, label = "Como ler" }: { children: ReactNode;
   );
 }
 
+/** Título do cartão com a explicação curta VISÍVEL (sub) e o detalhe no ícone. */
 function Titulo({
   texto,
+  sub,
   info,
   children,
 }: {
   texto: string;
+  sub?: string;
   info: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-1.5">
-        <h2 className="font-semibold">{texto}</h2>
-        <InfoTip>{info}</InfoTip>
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div className="space-y-0.5">
+        <div className="flex items-center gap-1.5">
+          <h2 className="font-semibold">{texto}</h2>
+          <InfoTip>{info}</InfoTip>
+        </div>
+        {sub ? <p className="max-w-3xl text-xs text-muted-foreground">{sub}</p> : null}
       </div>
       {children}
     </div>
   );
 }
+
+/** "15/12 a 21/12" a partir da segunda-feira da semana. */
+const semanaTxt = (seg: string) => {
+  const d = new Date(`${seg}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 6);
+  const fim = d.toISOString().slice(0, 10);
+  return `${seg.slice(8, 10)}/${seg.slice(5, 7)} a ${fim.slice(8, 10)}/${fim.slice(5, 7)}`;
+};
 
 /** Cor da célula do mapa de calor pela variação do pickup vs ano anterior (±40% satura). */
 function corCelula(p: LinhaPickup | undefined): string {
@@ -100,6 +123,7 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
   const q = useDemandaPreco();
   const { hoje, dados: m } = q;
   const [catFaixa, setCatFaixa] = useState<string>(TODAS);
+  const [catSemana, setCatSemana] = useState<string>(TODAS);
   const [verDados, setVerDados] = useState(false);
   // Séries ocultas pelo clique na legenda do gráfico de sazonalidade.
   const [ocultas, setOcultas] = useState<Set<string>>(new Set());
@@ -132,56 +156,95 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
 
   const r = m.resumo;
   const faixas = adrAntecedencia(m.rs, hoje, catFaixa);
+  const semanas = pickupSemanal(m.rs, hoje, catSemana);
+  const maxSemana = Math.max(1, ...semanas.map((x) => Math.max(x.otb, x.finalAnoAnterior ?? 0)));
   const mesesPk = [...new Set(m.pk.map((p) => p.mes))];
   const catsPk = [TODAS, ...m.categorias].filter((c) =>
     m.pk.some((p) => p.categoria === c && (p.otb > 0 || (p.otbAnoAnterior ?? 0) > 0)),
   );
+  // Índice → "% acima/abaixo de um mês médio": 1,30 vira +30%, mais fácil de ler que o índice.
+  const emPct = (v: number | null) => (v == null ? null : Math.round((v - 1) * 100));
   const dadosSaz = m.saz.map((s) => ({
     mes: MESES[s.mes - 1],
-    Mercado: s.mercado,
-    "Nossas locações": s.locacoes,
-    ADR: s.adr,
+    "Procura de brasileiros": emPct(s.mercado),
+    "Nossas locações": emPct(s.locacoes),
+    "Nosso preço (ADR)": emPct(s.adr),
   }));
+  // O que o gráfico diz, em frases: meses de pico (procura 10%+ acima da média) e se o preço acompanhou.
+  const leituras = m.saz
+    .filter((s) => s.leitura && s.adr != null)
+    .map((s) => {
+      const procura = Math.max(s.mercado ?? 0, s.diarias ?? 0);
+      return {
+        mes: MESES[s.mes - 1]!,
+        procura: emPct(procura)!,
+        preco: emPct(s.adr)!,
+        abaixo: s.leitura.includes("menos"),
+      };
+    });
+  // Preço por antecedência: quem reserva em cima da hora (0–7 dias) contra a média das outras faixas.
+  const ult = faixas.find((f) => f.faixa === "0–7");
+  const outras = faixas.filter((f) => f.faixa !== "0–7" && f.adr != null);
+  const mediaOutras = outras.length ? outras.reduce((a, f) => a + f.adr!, 0) / outras.length : null;
+  const difUlt = ult?.adr != null && mediaOutras ? ult.adr / mediaOutras - 1 : null;
   const periodo = `${mesTxt(r.meses[0]!)} a ${mesTxt(r.meses.at(-1)!)}`;
 
   return (
     <TooltipProvider delayDuration={100}>
       <div className="space-y-4">
-        <Card className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
-          <span>
-            ADR on the books <b className={tom(r.varAdr)}>{varTxt(r.varAdr)}</b>
-          </span>
-          <span className="text-muted-foreground">·</span>
-          <span>
-            Pickup <b className={tom(r.varPickup)}>{varTxt(r.varPickup)}</b>
-          </span>
-          <span className="text-muted-foreground">·</span>
-          <button
-            type="button"
-            onClick={onAbrirPrioridades}
-            className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-          >
-            {m.al.length} {m.al.length === 1 ? "ação" : "ações"} em Prioridades{" "}
-            <ArrowRight className="size-3.5" />
-          </button>
-          <span className="ml-auto">
-            <InfoTip label="Sobre os números">
-              Retiradas de {periodo} em Orlando, comparadas com o mesmo período do ano anterior na
-              mesma data. ADR {usd(r.adr)} vs {usd(r.adrAnoAnterior)}; {r.otb} reservas vs{" "}
-              {r.otbAnoAnterior}. ADR = valor da locação já com desconto, sem taxas e extras, só
-              reservas pagas.
-            </InfoTip>
-          </span>
+        <Card className="space-y-1 p-4 text-sm">
+          <h2 className="font-semibold">Como ler esta aba</h2>
+          <p className="text-muted-foreground">
+            Compara a procura de brasileiros por Orlando com as nossas reservas e o nosso preço.{" "}
+            <b className="text-foreground">Pickup</b> = reservas já feitas para retiradas futuras,
+            contra o que o ano passado tinha <i>na mesma data</i> (se hoje temos mais, estamos à
+            frente). <b className="text-foreground">ADR</b> = diária média paga, já com desconto e
+            sem taxas e extras.
+          </p>
         </Card>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Card className="p-4">
+            <div className="text-xs text-muted-foreground">Reservas · {periodo}</div>
+            <div className={`text-2xl font-semibold tabular-nums ${tom(r.varPickup)}`}>
+              {varTxt(r.varPickup)}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {r.otb} hoje contra {r.otbAnoAnterior} do ano passado na mesma data
+            </div>
+          </Card>
+          <Card className="p-4">
+            <div className="text-xs text-muted-foreground">Diária média (ADR) · {periodo}</div>
+            <div className={`text-2xl font-semibold tabular-nums ${tom(r.varAdr)}`}>
+              {varTxt(r.varAdr)}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {usd(r.adr)} hoje contra {usd(r.adrAnoAnterior)} do ano passado
+            </div>
+          </Card>
+          <Card className="flex flex-col justify-between p-4">
+            <div className="text-xs text-muted-foreground">Sinais para a fila de decisões</div>
+            <div className="text-2xl font-semibold tabular-nums">{m.al.length}</div>
+            {onAbrirPrioridades ? (
+              <button
+                type="button"
+                onClick={onAbrirPrioridades}
+                className="inline-flex items-center gap-1 self-start text-xs font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                Ver na Prioridades <ArrowRight className="size-3.5" />
+              </button>
+            ) : null}
+          </Card>
+        </div>
 
         <Card className="space-y-3 p-4">
           <Titulo
-            texto="Pickup por categoria · próximos 6 meses"
+            texto="Reservas por mês e categoria"
+            sub="Reservas já feitas para cada mês contra o ano passado na mesma data. Verde: à frente; vermelho: atrás."
             info={
               <>
-                Cor = reservas já feitas hoje vs as do mesmo mês do ano anterior feitas até a mesma
-                data (verde à frente, vermelho atrás; satura em ±40%). Cinza = menos de{" "}
-                {CFG.minBase} reservas no ano anterior. Passe o mouse para ver reservas e ADR.
+                A cor satura em ±40%. Traço = menos de {CFG.minBase} reservas no ano anterior (base
+                pequena para comparar). Passe o mouse para ver reservas e ADR.
               </>
             }
           />
@@ -209,10 +272,16 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
                       <Tooltip key={mes}>
                         <TooltipTrigger asChild>
                           <div
-                            className="h-8 cursor-default rounded-md"
+                            className="flex h-8 cursor-default items-center justify-center rounded-md text-xs font-medium tabular-nums"
                             style={{ background: corCelula(p) }}
                             aria-label={`${nomeCategoria(c)} ${mesTxt(mes)}`}
-                          />
+                          >
+                            {p?.razao != null ? (
+                              varTxt(p.razao - 1)
+                            ) : (
+                              <span className="text-muted-foreground/60">—</span>
+                            )}
+                          </div>
                         </TooltipTrigger>
                         <TooltipContent className="text-xs">
                           <p className="font-medium">
@@ -236,129 +305,22 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
           </div>
         </Card>
 
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card className="space-y-3 p-4 lg:col-span-2">
-            <Titulo
-              texto="Demanda × preço por mês do ano"
-              info={
-                <>
-                  Índice = mês ÷ média do ano (1,00 = mês médio). Mercado: brasileiros entrando pelo
-                  aeroporto de Orlando (NTTO, 2017–2019 e 2022+). Nossas locações e ADR: anos
-                  completos desde ago/2023. ADR abaixo da demanda no pico = preço sobe menos que a
-                  procura.
-                  {m.ultimoNtto
-                    ? ` Último mês do NTTO: ${mesTxt(m.ultimoNtto.mes)}${m.ultimoNtto.preliminar ? " (preliminar)" : ""}.`
-                    : ""}
-                </>
-              }
-            >
-              <Button variant="ghost" size="sm" onClick={() => setVerDados((v) => !v)}>
-                {verDados ? "Ocultar dados" : "Ver dados"}
-              </Button>
-            </Titulo>
-            <div className="h-64 w-full">
-              <ResponsiveContainer>
-                <LineChart data={dadosSaz} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="mes" tick={{ fontSize: 11 }} />
-                  <YAxis
-                    tick={{ fontSize: 11 }}
-                    domain={[0.6, "auto"]}
-                    tickFormatter={(v: number) => v.toFixed(1)}
-                  />
-                  <ReferenceLine y={1} stroke="var(--muted-foreground)" strokeDasharray="2 3" />
-                  <ChartTooltip
-                    formatter={(v: number) => (typeof v === "number" ? v.toFixed(2) : "—")}
-                    contentStyle={{ fontSize: 12 }}
-                  />
-                  <Legend
-                    wrapperStyle={{ fontSize: 12, cursor: "pointer" }}
-                    onClick={(e: { dataKey?: unknown }) => alternar(String(e.dataKey))}
-                    formatter={(valor: string) => (
-                      <span
-                        style={{ opacity: ocultas.has(valor) ? 0.35 : 1 }}
-                        title={ocultas.has(valor) ? "Clique para mostrar" : "Clique para ocultar"}
-                      >
-                        {valor}
-                      </span>
-                    )}
-                  />
-                  {(
-                    [
-                      ["Mercado", COR.mercado],
-                      ["Nossas locações", COR.locacoes],
-                      ["ADR", COR.adr],
-                    ] as const
-                  ).map(([serie, cor]) => (
-                    <Line isAnimationActive={false}
-                      key={serie}
-                      dataKey={serie}
-                      stroke={cor}
-                      strokeWidth={2.5}
-                      dot={{ r: 3, fill: cor }}
-                      hide={ocultas.has(serie)}
-                    />
-                  ))}
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-            {verDados ? (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Mês</TableHead>
-                      <TableHead className="text-right">Mercado</TableHead>
-                      <TableHead className="text-right">Flórida</TableHead>
-                      <TableHead className="text-right">Nossas locações</TableHead>
-                      <TableHead className="text-right">Nossas diárias</TableHead>
-                      <TableHead className="text-right">ADR</TableHead>
-                      <TableHead>Leitura</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {m.saz.map((s) => (
-                      <TableRow key={s.mes}>
-                        <TableCell>{MESES[s.mes - 1]}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {s.mercado?.toFixed(2) ?? "—"}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {s.florida?.toFixed(2) ?? "—"}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {s.locacoes?.toFixed(2) ?? "—"}
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {s.diarias?.toFixed(2) ?? "—"}
-                        </TableCell>
-                        <TableCell className="text-right font-medium tabular-nums">
-                          {s.adr?.toFixed(2) ?? "—"}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                          {s.leitura}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : null}
-          </Card>
-
-          <Card className="space-y-3 p-4">
-            <Titulo
-              texto="ADR por antecedência"
-              info={
-                <>
-                  Dias entre a reserva e a retirada, últimos 12 meses realizados, só reservas pagas.
-                  Passe o mouse para ver reservas, desconto e a diferença para quem reserva com 0–7
-                  dias.
-                </>
-              }
-            />
-            <Select value={catFaixa} onValueChange={setCatFaixa}>
-              <SelectTrigger className="h-8 w-full text-xs">
+        <Card className="space-y-3 p-4">
+          <Titulo
+            texto="Ritmo semanal · próximas 12 semanas"
+            sub="O mesmo pickup, semana a semana: mostra antes do mês fechar se uma semana está ficando para trás."
+            info={
+              <>
+                Semana de segunda a domingo. Ano passado = a mesma semana 364 dias antes (mesmos
+                dias da semana), com as reservas feitas até a mesma data. Variação só com{" "}
+                {MIN_BASE_SEMANA} reservas ou mais no ano passado. “Final do ano passado” = quantas
+                reservas aquela semana teve no fim: a distância até ele é o que ainda costuma
+                entrar.
+              </>
+            }
+          >
+            <Select value={catSemana} onValueChange={setCatSemana}>
+              <SelectTrigger className="h-8 w-48 text-xs" aria-label="Categoria do ritmo semanal">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -369,30 +331,276 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
                 ))}
               </SelectContent>
             </Select>
-            <div className="h-44 w-full">
+          </Titulo>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead className="text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="py-1 font-normal">Retiradas na semana</th>
+                  <th className="font-normal">Reservas hoje</th>
+                  <th className="font-normal">Ano passado na mesma data</th>
+                  <th className="font-normal">Variação</th>
+                  <th className="font-normal">Final do ano passado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {semanas.map((s) => {
+                  return (
+                    <tr key={s.inicio} className="border-t border-border">
+                      <td className="py-1.5 whitespace-nowrap">{semanaTxt(s.inicio)}</td>
+                      <td>
+                        <div className="flex items-center gap-2 tabular-nums">
+                          <span className="w-8 text-right">{s.otb}</span>
+                          <span
+                            className="h-2 rounded bg-emerald-500/70"
+                            style={{ width: `${(s.otb / maxSemana) * 80}px` }}
+                          />
+                        </div>
+                      </td>
+                      <td className="tabular-nums">{s.otbAnoAnterior ?? "—"}</td>
+                      <td className={`font-medium tabular-nums ${tom(s.variacao)}`}>
+                        {varTxt(s.variacao)}
+                      </td>
+                      <td className="tabular-nums text-muted-foreground">
+                        {s.finalAnoAnterior ?? "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Carnaval e Semana Santa mudam de data de um ano para o outro: a semana do feriado e a do
+            ano passado podem ser épocas diferentes (uma variação grande perto do feriado pode ser
+            só isso).
+          </p>
+        </Card>
+
+        <Card className="space-y-3 p-4">
+          <Titulo
+            texto="Procura × nosso preço ao longo do ano"
+            sub="Cada linha mostra quanto o mês fica acima ou abaixo de um mês médio (0%). Se a procura sobe e o nosso preço não sobe junto, estamos cobrando pouco no pico."
+            info={
+              <>
+                Procura de brasileiros = chegadas de brasileiros pelo aeroporto de Orlando (NTTO,
+                2017–2019 e 2022 em diante). Nossas locações e nosso preço: anos completos desde
+                ago/2023. Exemplo: “+30%” em julho = julho costuma ter 30% mais que um mês médio.
+                {m.ultimoNtto
+                  ? ` Último mês do NTTO: ${mesTxt(m.ultimoNtto.mes)}${m.ultimoNtto.preliminar ? " (preliminar)" : ""}.`
+                  : ""}
+              </>
+            }
+          >
+            <Button variant="ghost" size="sm" onClick={() => setVerDados((v) => !v)}>
+              {verDados ? "Ocultar dados" : "Ver dados"}
+            </Button>
+          </Titulo>
+          <div className="h-64 w-full">
+            <ResponsiveContainer>
+              <LineChart data={dadosSaz} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <XAxis dataKey="mes" tick={{ fontSize: 11 }} />
+                <YAxis
+                  tick={{ fontSize: 11 }}
+                  tickFormatter={(v: number) => `${v > 0 ? "+" : ""}${v}%`}
+                />
+                <ReferenceLine
+                  y={0}
+                  stroke="var(--muted-foreground)"
+                  strokeDasharray="2 3"
+                  label={{
+                    value: "mês médio",
+                    position: "insideTopLeft",
+                    fontSize: 10,
+                    fill: "currentColor",
+                  }}
+                />
+                <ChartTooltip
+                  formatter={(v: number) =>
+                    typeof v === "number" ? `${v > 0 ? "+" : ""}${v}% vs mês médio` : "—"
+                  }
+                  contentStyle={{ fontSize: 12 }}
+                />
+                <Legend
+                  wrapperStyle={{ fontSize: 12, cursor: "pointer" }}
+                  onClick={(e: { dataKey?: unknown }) => alternar(String(e.dataKey))}
+                  formatter={(valor: string) => (
+                    <span
+                      style={{ opacity: ocultas.has(valor) ? 0.35 : 1 }}
+                      title={ocultas.has(valor) ? "Clique para mostrar" : "Clique para ocultar"}
+                    >
+                      {valor}
+                    </span>
+                  )}
+                />
+                {(
+                  [
+                    ["Procura de brasileiros", COR.mercado],
+                    ["Nossas locações", COR.locacoes],
+                    ["Nosso preço (ADR)", COR.adr],
+                  ] as const
+                ).map(([serie, cor]) => (
+                  <Line
+                    isAnimationActive={false}
+                    key={serie}
+                    dataKey={serie}
+                    stroke={cor}
+                    strokeWidth={serie === "Nosso preço (ADR)" ? 3 : 2}
+                    dot={{ r: 3, fill: cor }}
+                    hide={ocultas.has(serie)}
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          {leituras.length ? (
+            <div className="space-y-1 rounded-md bg-muted/40 p-3 text-sm">
+              <p className="text-xs font-medium text-muted-foreground">O que o gráfico diz</p>
+              {leituras.map((l) => (
+                <p key={l.mes}>
+                  <b className="capitalize">{l.mes}</b>: procura {l.procura > 0 ? "+" : ""}
+                  {l.procura}% e nosso preço {l.preco > 0 ? "+" : ""}
+                  {l.preco}% sobre o mês médio
+                  {l.abaixo ? (
+                    <span className="text-amber-700 dark:text-amber-300">
+                      {" "}
+                      · o preço sobe menos que a procura: espaço para cobrar mais nesse pico
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground"> · o preço acompanha a procura</span>
+                  )}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          {verDados ? (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Mês</TableHead>
+                    <TableHead className="text-right">Procura (Orlando)</TableHead>
+                    <TableHead className="text-right">Procura (Flórida)</TableHead>
+                    <TableHead className="text-right">Nossas locações</TableHead>
+                    <TableHead className="text-right">Nossas diárias</TableHead>
+                    <TableHead className="text-right">Nosso preço</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {m.saz.map((s) => (
+                    <TableRow key={s.mes}>
+                      <TableCell>{MESES[s.mes - 1]}</TableCell>
+                      {[s.mercado, s.florida, s.locacoes, s.diarias, s.adr].map((v, i) => (
+                        <TableCell key={i} className="text-right tabular-nums">
+                          {v == null ? "—" : `${emPct(v)! > 0 ? "+" : ""}${emPct(v)}%`}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : null}
+        </Card>
+
+        <Card className="space-y-3 p-4">
+          <Titulo
+            texto="Preço pago por antecedência"
+            sub="Diária média paga por quem reservou com tantos dias de antecedência (últimos 12 meses, só reservas pagas)."
+            info={
+              <>
+                Antecedência = dias entre o dia em que a reserva foi feita e a retirada. Passe o
+                mouse numa barra para ver quantas reservas, o desconto médio e a diferença para quem
+                reserva com 0 a 7 dias.
+              </>
+            }
+          >
+            <Select value={catFaixa} onValueChange={setCatFaixa}>
+              <SelectTrigger
+                className="h-8 w-48 text-xs"
+                aria-label="Categoria do preço por antecedência"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[TODAS, ...m.categorias].map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {nomeCategoria(c)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Titulo>
+          <div className="grid gap-4 md:grid-cols-[1fr_280px]">
+            <div className="h-52 w-full">
               <ResponsiveContainer>
-                <BarChart data={faixas} margin={{ top: 4, right: 4, bottom: 0, left: -18 }}>
+                <BarChart data={faixas} margin={{ top: 16, right: 4, bottom: 0, left: -18 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="faixa" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} tickFormatter={(v: number) => `$${v}`} />
+                  <XAxis
+                    dataKey="faixa"
+                    tick={{ fontSize: 11 }}
+                    tickFormatter={(f: string) => `${f} dias`}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11 }}
+                    tickFormatter={(v: number) => `$${v}`}
+                    domain={[(min: number) => Math.max(0, Math.floor((min * 0.9) / 5) * 5), "auto"]}
+                  />
                   <ChartTooltip
                     cursor={{ fill: "var(--muted)" }}
                     contentStyle={{ fontSize: 12 }}
-                    labelFormatter={(l: string) => `${l} dias antes`}
+                    labelFormatter={(l: string) => `Reservou ${l} dias antes`}
                     formatter={(v: number, _n, item: { payload?: (typeof faixas)[number] }) => {
                       const f = item.payload;
                       const extra = f
                         ? ` · ${f.reservas} reservas · desconto ${f.descontoPct == null ? "—" : `${(f.descontoPct * 100).toFixed(1)}%`}${f.faixa === "0–7" ? "" : ` · ${varTxt(f.premio)} vs 0–7`}`
                         : "";
-                      return [`${usd(v)}${extra}`, "ADR"];
+                      return [`${usd(v)}${extra}`, "Diária média"];
                     }}
                   />
-                  <Bar isAnimationActive={false} dataKey="adr" fill={COR.adr} radius={[4, 4, 0, 0]} />
+                  <Bar isAnimationActive={false} dataKey="adr" fill={COR.adr} radius={[4, 4, 0, 0]}>
+                    <LabelList
+                      dataKey="adr"
+                      position="top"
+                      fontSize={10}
+                      fill="currentColor"
+                      formatter={(v: number) => (v == null ? "" : `$${Math.round(v)}`)}
+                    />
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          </Card>
-        </div>
+            <div className="space-y-2 rounded-md bg-muted/40 p-3 text-sm">
+              <p className="text-xs font-medium text-muted-foreground">O que o gráfico diz</p>
+              {difUlt == null || ult?.adr == null ? (
+                <p className="text-muted-foreground">Poucas reservas para comparar.</p>
+              ) : Math.abs(difUlt) < 0.03 ? (
+                <p>
+                  Quem reserva em cima da hora (até 7 dias) paga quase o mesmo que os outros (
+                  {usd(ult.adr)}): não há desconto nem prêmio de última hora.
+                </p>
+              ) : difUlt < 0 ? (
+                <p>
+                  Quem reserva em cima da hora (até 7 dias) paga <b>{usd(ult.adr)}</b>,{" "}
+                  <b className="text-amber-700 dark:text-amber-300">
+                    {Math.abs(Math.round(difUlt * 100))}% menos
+                  </b>{" "}
+                  que a média das outras faixas. Estamos dando desconto de última hora: com a
+                  ocupação boa perto da retirada, dá para segurar o preço.
+                </p>
+              ) : (
+                <p>
+                  Quem reserva em cima da hora (até 7 dias) paga <b>{usd(ult.adr)}</b>,{" "}
+                  <b className="text-emerald-700 dark:text-emerald-300">
+                    {Math.round(difUlt * 100)}% mais
+                  </b>{" "}
+                  que a média das outras faixas: o preço de última hora está funcionando.
+                </p>
+              )}
+            </div>
+          </div>
+        </Card>
       </div>
     </TooltipProvider>
   );

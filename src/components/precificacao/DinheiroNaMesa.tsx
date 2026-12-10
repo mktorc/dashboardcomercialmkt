@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { PickupChart } from "@/components/precificacao/PickupChart";
+import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
+import { DinheiroPatio } from "@/components/precificacao/DinheiroPatio";
 import { BASE_TXT } from "@/lib/captura-categoria";
 import { dinheiro } from "@/lib/decisao";
 import {
@@ -24,23 +26,19 @@ import {
   faixaLeadDe,
   curvasComparacao,
   datasAcima,
-  porqueMesa,
-  ordenarPadroes,
   previsoes,
-  separarPorGanho,
   tarifaProximasDoMes,
-  padroesRecorrentes,
-  precoMinimo,
   resumoMesa,
   rotuloMeses,
   type Faixa,
   type Perda,
+  ACAO_MESA_PADRAO,
+  MESA_PADRAO,
+  type AcaoMesa,
 } from "@/lib/dinheiro-mesa";
 import { usePace, type PacePayload } from "@/lib/occupancy-pace";
-import { useOurRates } from "@/lib/competitive-data";
 
 /** Ganho mínimo (%) do preço possível sobre o cobrado para um padrão virar cartão. */
-const GANHO_MIN_PCT = 5;
 import type { Range } from "@/lib/pricing-range";
 
 const ALL_CAT = "__all__";
@@ -75,7 +73,44 @@ export function DinheiroNaMesa({ onAbrirPrioridades }: { onAbrirPrioridades?: Ab
         O payload publicado não traz o preço de cada diária (precisa de v6 ou mais).
       </Card>
     );
-  return <Painel payload={q.data.payload} onAbrirPrioridades={onAbrirPrioridades} />;
+  return <DoisLados payload={q.data.payload} onAbrirPrioridades={onAbrirPrioridades} />;
+}
+
+/** Os dois lados do erro de preço: vender barato e cedo demais (mesa) e ficar com carro parado com preço alto (pátio). */
+function DoisLados({
+  payload,
+  onAbrirPrioridades,
+}: {
+  payload: PacePayload;
+  onAbrirPrioridades?: AbrirPrioridades | undefined;
+}) {
+  const [lado, setLado] = useState<"mesa" | "patio">("mesa");
+  const opcao = (k: "mesa" | "patio", titulo: string, sub: string) => (
+    <button
+      type="button"
+      onClick={() => setLado(k)}
+      aria-pressed={lado === k}
+      className={`flex-1 rounded-lg border px-4 py-2 text-left transition-colors ${
+        lado === k ? "border-primary bg-primary/10" : "border-border bg-card hover:bg-muted/40"
+      }`}
+    >
+      <div className="text-sm font-semibold">{titulo}</div>
+      <div className="text-xs text-muted-foreground">{sub}</div>
+    </button>
+  );
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row">
+        {opcao("mesa", "Dinheiro na mesa", "Vendemos barato e cedo demais: lotou antes da hora")}
+        {opcao("patio", "Dinheiro no pátio", "Preço alto e carro parado: fechou vazio")}
+      </div>
+      {lado === "mesa" ? (
+        <Painel payload={payload} onAbrirPrioridades={onAbrirPrioridades} />
+      ) : (
+        <DinheiroPatio payload={payload} onAbrirPrioridades={onAbrirPrioridades} />
+      )}
+    </div>
+  );
 }
 
 function Painel({
@@ -85,32 +120,13 @@ function Painel({
   payload: PacePayload;
   onAbrirPrioridades?: AbrirPrioridades | undefined;
 }) {
-  const [minAnos, setMinAnos] = useState(2);
   const [celula, setCelula] = useState<{ category: string; mes: number } | null>(null);
   const [exemploKey, setExemploKey] = useState<string | null>(null);
   const [verDatas, setVerDatas] = useState(false);
   const [verHistorico, setVerHistorico] = useState(false);
   const perdas = useMemo(() => analisarMesa(payload), [payload]);
   const resumo = useMemo(() => resumoMesa(perdas), [perdas]);
-  const padroes = useMemo(
-    () => ordenarPadroes(padroesRecorrentes(perdas, minAnos), payload.hoje),
-    [perdas, minAnos, payload.hoje],
-  );
-  const separados = useMemo(() => separarPorGanho(padroes, GANHO_MIN_PCT), [padroes]);
-  const cartoes = separados.comSinal;
-  const [verSemSinal, setVerSemSinal] = useState(false);
-  const rates = useOurRates();
-  const tarifas = useMemo(
-    () =>
-      (rates.data ?? []).map((r) => ({
-        date: r.pickupDate,
-        category: r.category,
-        rate: r.dailyRate,
-      })),
-    [rates.data],
-  );
   const mapa = useMemo(() => mapaAno(perdas), [perdas]);
-  const minimos = useMemo(() => precoMinimo(perdas, payload), [perdas, payload]);
   const filtradas = celula
     ? perdas.filter(
         (p) => p.category === celula.category && Number(p.date.slice(5, 7)) === celula.mes,
@@ -125,6 +141,17 @@ function Painel({
   return (
     <TooltipProvider delayDuration={150}>
       <div className="space-y-4">
+        {resumo.comPerda ? (
+          <Card className="flex flex-wrap items-baseline gap-x-3 gap-y-1 p-4">
+            <span className="text-sm text-muted-foreground">Deixado na mesa desde 2024</span>
+            <span className="text-2xl font-semibold tabular-nums">{faixaTxt(resumo.total)}</span>
+            <span className="text-sm text-muted-foreground">
+              em {resumo.datas} datas que lotaram cedo (estimativa: com preço maior, parte das
+              reservas poderia não acontecer)
+            </span>
+          </Card>
+        ) : null}
+
         <OndeRepete payload={payload} perdas={perdas} onAbrirPrioridades={onAbrirPrioridades} />
 
         <Card className="p-4">
@@ -142,12 +169,6 @@ function Painel({
         </Card>
         {verHistorico ? (
           <>
-            <p className="px-1 text-xs text-muted-foreground">
-              Total estimado deixado na mesa:{" "}
-              <b>{faixaTxt(resumo.comPerda ? resumo.total : null)}</b> em {resumo.datas} datas que
-              lotaram cedo desde 2024 (estimativa: com preço maior, parte das reservas poderia não
-              acontecer).
-            </p>
             {/* Mapa do ano */}
             {cats.length ? (
               <Card className="space-y-3 p-4">
@@ -247,7 +268,11 @@ function Painel({
             ) : null}
 
             {/* Exemplo */}
-            {exemplo ? <Exemplo p={exemplo} payload={payload} /> : null}
+            {exemplo ? (
+              <div id="exemplo-mesa" className="scroll-mt-4">
+                <Exemplo p={exemplo} payload={payload} />
+              </div>
+            ) : null}
 
             {/* Todas as datas */}
             <Card className="space-y-3 p-4">
@@ -286,7 +311,10 @@ function Painel({
                             className={`cursor-pointer border-t border-border hover:bg-muted/40 ${exemplo && `${exemplo.date}|${exemplo.category}` === k ? "bg-muted/50" : ""}`}
                             onClick={() => {
                               setExemploKey(k);
-                              window.scrollTo({ top: 0, behavior: "smooth" });
+                              // Leva até o exemplo (antes subia para o topo da página, acima dele).
+                              document
+                                .getElementById("exemplo-mesa")
+                                ?.scrollIntoView({ behavior: "smooth", block: "start" });
                             }}
                           >
                             <td className="py-1.5">{dataBR(p.date)}</td>
@@ -425,26 +453,15 @@ function OndeRepete({
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">Onde o erro pode se repetir</h2>
-          <p className="text-xs text-muted-foreground">
-            O que o passado ensina em ritmo e %, aplicado às próximas datas do mesmo mês. Só meses
-            que esgotaram cedo em 2 anos ou mais.
-          </p>
-          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-            <span className="flex items-center gap-1.5">
-              <span className="size-3 rounded border-2 border-red-500/70" />
-              <b>Vermelho:</b> repetindo o padrão, subir agora
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-3 rounded border-2 border-amber-500/70" />
-              <b>Âmbar:</b> mês que já esgotou cedo; não baixar e acompanhar
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="size-3 rounded border-2 border-border" />
-              <b>Cinza:</b> janela passou
-            </span>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-semibold">Onde o erro pode se repetir</h2>
+            <ComoAvaliamos />
           </div>
+          <p className="text-xs text-muted-foreground">
+            Meses que esgotaram antes da hora em 2 anos ou mais, e como as próximas datas estão
+            vendendo. Clique num card para ver o gráfico.
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Select value={mesF} onValueChange={setMesF}>
@@ -488,7 +505,7 @@ function OndeRepete({
           const k = `${x.licao.category}|${x.licao.mes}`;
           const { licao: l, sit, acao } = x;
           const borda =
-            acao.tipo === "repetindo"
+            acao.tipo === "repetindo" || parouDeVender(sit)
               ? "border-red-500/70"
               : acao.tipo === "risco" || acao.tipo === "acelerado" || acao.tipo === "desacelerou"
                 ? "border-amber-500/70"
@@ -502,13 +519,16 @@ function OndeRepete({
               onKeyDown={(e) => e.key === "Enter" && setSel(sel === k ? null : k)}
               className={`cursor-pointer space-y-3 rounded-lg border-2 p-4 text-sm hover:bg-muted/40 ${borda}`}
             >
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="font-semibold">
-                  {l.category} · {MESES[l.mes - 1]}{" "}
-                  <span className="text-xs font-normal text-muted-foreground">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-semibold">
+                    {l.category} · {MESES[l.mes - 1]}
+                  </h3>
+                  <EtiquetaAcao acao={acao} parou={parouDeVender(sit)} />
+                  <span className="text-xs text-muted-foreground">
                     {sit ? `${sit.datas.length} datas · faltam ~${Math.round(sit.lead)} dias` : ""}
                   </span>
-                </h3>
+                </div>
                 {onAbrirPrioridades && sit ? (
                   <Button
                     size="sm"
@@ -521,116 +541,39 @@ function OndeRepete({
                       });
                     }}
                   >
-                    Ver datas na Prioridades
+                    Ver na Prioridades
                   </Button>
                 ) : null}
               </div>
-              <div className="grid gap-2 md:grid-cols-3">
-                <Bloco titulo="No passado">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <div className="space-y-0.5" onClick={(e) => e.stopPropagation()}>
-                        <p>
-                          <b>{l.adiantamentoPp != null ? sinalPp(l.adiantamentoPp) : "—"}</b> acima
-                          do normal em D-
-                          {l.adiantamentoEm != null ? Math.round(l.adiantamentoEm) : "?"}
-                        </p>
-                        <p>esgotou em ~D-{l.esgotaEm != null ? Math.round(l.esgotaEm) : "?"}</p>
-                        <p>
-                          últimos clientes pagaram{" "}
-                          <b>{l.premio != null ? sinalPct(l.premio) : "—"}</b>
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {l.anos.join(", ")} · {l.datas} datas · perda{" "}
-                          {faixaTxt(l.perda.max ? l.perda : null)}
-                        </p>
-                      </div>
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-xs text-xs">
-                      Medianas dos anos em que esgotou cedo. Diária paga{" "}
-                      {l.paga != null ? dinheiro(l.paga) : "—"}; últimos 14 dias antes de esgotar{" "}
-                      {l.ultimas != null ? dinheiro(l.ultimas) : "—"}.
-                    </TooltipContent>
-                  </Tooltip>
-                </Bloco>
-                <Bloco titulo="Agora">
-                  {sit ? (
-                    <div className="space-y-0.5">
-                      <p>
-                        <b>
-                          {Math.abs(sit.pp) < 5
-                            ? `no ritmo normal (${sinalPp(sit.pp)})`
-                            : `${sinalPp(sit.pp)} ${sit.pp > 0 ? "acima" : "abaixo"} do normal`}
-                        </b>
-                      </p>
-                      <p>
-                        últimos 14 dias: {sit.ritmo.atual} reservas (normal ~
-                        {Math.round(sit.ritmo.normal)})
-                      </p>
-                      <p>
-                        {datasAcima(sit).length} de {sit.datas.length} datas acima do ritmo normal
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        faltam ~{Math.round(sit.lead)} dias · falta capturar{" "}
-                        {Math.round(sit.falta * 100)}%
-                      </p>
-                    </div>
-                  ) : (
-                    <p className="text-muted-foreground">sem datas futuras</p>
-                  )}
-                </Bloco>
-                <Bloco titulo="O que fazer">
-                  {acao.tipo === "repetindo" ? (
-                    <div className="space-y-0.5">
-                      <p className="text-base font-semibold text-red-600 dark:text-red-400">
-                        Subir ~{acao.subirPct}% agora
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Repetindo o padrão · nas {datasAcima(sit).length} datas acima do normal:
-                      </p>
-                      <p className="text-xs">
-                        {datasAcima(sit)
-                          .map((d) => dataBR(d).slice(0, 5))
-                          .join(", ")}
-                      </p>
-                    </div>
-                  ) : acao.tipo === "desacelerou" ? (
-                    <div className="space-y-0.5">
-                      <p className="font-semibold text-amber-600 dark:text-amber-400">
-                        Vendeu cedo, mas desacelerou
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Segurar preço, não subir agora
-                      </p>
-                    </div>
-                  ) : acao.tipo === "acelerado" ? (
-                    <div className="space-y-0.5">
-                      <p className="font-semibold text-amber-600 dark:text-amber-400">
-                        Não baixar; vendendo rápido
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Sem sinal de que aceitem preço maior
-                      </p>
-                    </div>
-                  ) : acao.tipo === "risco" ? (
-                    <div className="space-y-0.5">
-                      <p className="font-semibold text-amber-600 dark:text-amber-400">
-                        Segurar preço; não baixar
-                      </p>
-                      <p className="text-xs text-muted-foreground">Risco de repetir · acompanhar</p>
-                    </div>
-                  ) : (
-                    <p className="font-semibold text-muted-foreground">Janela passou</p>
-                  )}
-                  {sit && acao.tipo !== "repetindo" ? (
-                    <p className="text-xs text-muted-foreground">
-                      {dataBR(sit.datas[0]!).slice(0, 5)} a{" "}
-                      {dataBR(sit.datas[sit.datas.length - 1]!).slice(0, 5)}
-                    </p>
-                  ) : null}
-                </Bloco>
+              <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                <Numero
+                  rotulo={`Esgotou (${l.anos.join(", ")})`}
+                  valor={l.esgotaEm != null ? `D-${Math.round(l.esgotaEm)}` : "—"}
+                  sub={l.janela != null ? `normal do mês: D-${Math.round(l.janela)}` : undefined}
+                />
+                <Numero
+                  rotulo="Hoje × normal"
+                  valor={sit ? sinalPp(sit.pp) : "—"}
+                  sub="vendido a mais que o normal"
+                  tom={sit && sit.pp >= 10 ? "alto" : undefined}
+                />
+                <Numero
+                  rotulo="Últimos 14 dias"
+                  valor={sit ? `${sit.ritmo.atual}` : "—"}
+                  sub={sit ? `diárias · normal ~${Math.round(sit.ritmo.normal)}` : undefined}
+                  tom={parouDeVender(sit) ? "alto" : undefined}
+                />
+                <Numero
+                  rotulo="Últimos clientes pagaram"
+                  valor={l.premio != null ? sinalPct(l.premio) : "—"}
+                  sub={`perda ${faixaTxt(l.perda.max ? l.perda : null)}`}
+                />
               </div>
-              <p className="text-sm">{porqueMesa(l, sit, acao)}</p>
+              {acao.tipo === "repetindo" && sit ? (
+                <p className="text-xs text-muted-foreground">
+                  Datas acima do normal: {intervalosTxt(datasAcima(sit))}
+                </p>
+              ) : null}
               {escolhido && sel === k && x.curva && x.fin != null ? (
                 <div onClick={(e) => e.stopPropagation()}>
                   <PickupChart
@@ -653,7 +596,7 @@ function OndeRepete({
                       },
                     ]}
                     yMax={100}
-                    note="Linha cheia: as próximas datas deste mês (média, até hoje). Tracejada: o ritmo normal. Vermelha: a média dos anos em que esgotou cedo."
+                    note="Atual: % da frota já vendida nas próximas datas do mês. Ritmo normal: média de TODAS as datas do mês (as que lotam e as que não lotam), por isso termina abaixo de 100%. Anos que esgotaram cedo: a média só das datas que lotaram antes da hora."
                   />
                 </div>
               ) : null}
@@ -665,11 +608,117 @@ function OndeRepete({
   );
 }
 
-function Bloco({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+function Numero({
+  rotulo,
+  valor,
+  sub,
+  tom,
+}: {
+  rotulo: string;
+  valor: string;
+  sub?: string | undefined;
+  tom?: "alto" | undefined;
+}) {
   return (
-    <div className="rounded-md border border-border bg-background/40 p-2.5">
-      <div className="mb-1 text-[11px] text-muted-foreground">{titulo}</div>
-      {children}
+    <div className="rounded-md bg-muted/40 px-3 py-2">
+      <div className="text-[11px] text-muted-foreground">{rotulo}</div>
+      <div
+        className={`text-lg font-semibold tabular-nums ${tom === "alto" ? "text-red-600 dark:text-red-400" : ""}`}
+      >
+        {valor}
+      </div>
+      {sub ? <div className="text-[11px] text-muted-foreground">{sub}</div> : null}
     </div>
   );
+}
+
+function EtiquetaAcao({ acao, parou }: { acao: AcaoMesa; parou: boolean }) {
+  const [txt, cls] = parou
+    ? ["Parou de vender", "border-red-500/70 text-red-600 dark:text-red-400"]
+    : acao.tipo === "repetindo"
+      ? [`Subir ~${acao.subirPct}%`, "border-red-500/70 text-red-600 dark:text-red-400"]
+      : acao.tipo === "desacelerou"
+        ? ["Segurar: desacelerou", "border-amber-500/70 text-amber-700 dark:text-amber-300"]
+        : acao.tipo === "acelerado" || acao.tipo === "risco"
+          ? ["Não baixar", "border-amber-500/70 text-amber-700 dark:text-amber-300"]
+          : ["Janela passou", "border-border text-muted-foreground"];
+  return <span className={`rounded border px-1.5 py-0.5 text-xs font-medium ${cls}`}>{txt}</span>;
+}
+
+/** As condições da avaliação, num lugar só (antes estavam espalhadas em parágrafos). */
+function ComoAvaliamos() {
+  const m = MESA_PADRAO;
+  const a = ACAO_MESA_PADRAO;
+  return (
+    <Ajuda titulo="Como avaliamos">
+      <AjudaItem nome="Esgotou cedo">
+        a data chegou a {Math.round(m.ocupLotou * 100)}% da frota pelo menos {m.margemJanela} dias
+        antes da janela normal do mês.
+      </AjudaItem>
+      <AjudaItem nome="Janela normal do mês">
+        a antecedência típica (mediana) em que as outras datas do mesmo mês e categoria esgotaram,
+        em todos os anos. Com menos de {m.minEsgotadas} datas esgotadas, a antecedência em que o mês
+        costuma ter {Math.round(m.capturaJanela * 100)}% das reservas. Ex.: janela D-30 e esgotou em
+        D-30 = normal; em D-45 = cedo.
+      </AjudaItem>
+      <AjudaItem nome="Padrão">esgotou cedo em {a.minAnos} anos ou mais.</AjudaItem>
+      <AjudaItem nome="Hoje × normal">
+        % da frota já vendida hoje nas próximas datas do mês menos o normal nessa antecedência. O
+        normal é a média de todas as datas do mês (as que lotam e as que não lotam), por isso a
+        curva dele termina abaixo de 100%.
+      </AjudaItem>
+      <AjudaItem nome="Subir">
+        {a.ppRepetindo} p.p. ou mais acima do normal, últimos 14 dias com pelo menos{" "}
+        {Math.round(a.ritmoMin * 100)}% do ritmo normal e, nos anos que esgotaram, os últimos
+        clientes pagaram {a.premioMinPct}% ou mais a mais. Sobe esse %, até {a.passoMaxPct}%.
+      </AjudaItem>
+      <AjudaItem nome="Segurar">
+        acima do normal, mas os últimos 14 dias abaixo de {Math.round(a.ritmoMin * 100)}% do ritmo
+        normal.
+      </AjudaItem>
+      <AjudaItem nome="Não baixar">
+        acima do normal sem prêmio dos últimos clientes, ou menos de {a.ppRepetindo} p.p. acima.
+      </AjudaItem>
+      <AjudaItem nome="Parou de vender">
+        nenhuma diária nova em 14 dias quando o normal era {PAROU_NORMAL_MIN} ou mais.
+      </AjudaItem>
+    </Ajuda>
+  );
+}
+
+/** Ritmo zerado com histórico de venda no mesmo trecho: alarme, não "segure o preço". */
+const PAROU_NORMAL_MIN = 10;
+function parouDeVender(sit: { ritmo: { atual: number; normal: number } } | null | undefined) {
+  return !!sit && sit.ritmo.atual === 0 && sit.ritmo.normal >= PAROU_NORMAL_MIN;
+}
+
+/** "02/05 a 19/05, 22/05": datas seguidas viram intervalo (antes era uma parede de datas). */
+function intervalosTxt(datas: string[]): string {
+  const ds = [...datas].sort();
+  const out: string[] = [];
+  let ini = ds[0];
+  let fim = ds[0];
+  const prox = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  };
+  const fecha = () => {
+    if (!ini || !fim) return;
+    out.push(
+      ini === fim
+        ? dataBR(ini).slice(0, 5)
+        : `${dataBR(ini).slice(0, 5)} a ${dataBR(fim).slice(0, 5)}`,
+    );
+  };
+  for (const d of ds.slice(1)) {
+    if (d === prox(fim!)) fim = d;
+    else {
+      fecha();
+      ini = d;
+      fim = d;
+    }
+  }
+  fecha();
+  return out.join(", ");
 }

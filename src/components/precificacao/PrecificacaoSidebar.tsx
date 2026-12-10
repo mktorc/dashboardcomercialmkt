@@ -102,7 +102,7 @@ export function PrecificacaoSidebar<K extends string>({
         </SheetContent>
       </Sheet>
       <aside
-        className={`hidden shrink-0 flex-col border-r border-sidebar-border transition-[width,padding] duration-200 lg:flex ${collapsed ? "w-16 p-2" : "w-60 p-4"}`}
+        className={`hidden shrink-0 flex-col overflow-y-auto border-r border-sidebar-border transition-[width,padding] duration-200 lg:sticky lg:top-0 lg:flex lg:h-screen ${collapsed ? "w-16 p-2" : "w-60 p-4"}`}
         style={{ background: "var(--brand-dark)" }}
       >
         <div

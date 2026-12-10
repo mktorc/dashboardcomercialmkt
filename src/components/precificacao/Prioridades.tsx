@@ -35,29 +35,23 @@ import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { PeriodFilter } from "@/components/precificacao/PeriodFilter";
 import { normCategoria, rateKey } from "@/lib/categoria";
 import { SinaisDemanda } from "@/components/precificacao/SinaisDemanda";
-import { PromocoesAereas } from "@/components/precificacao/PromocoesAereas";
+import { PromocoesAereas, usePromocoesAereas } from "@/components/precificacao/PromocoesAereas";
 import { useDemandaPreco } from "@/components/precificacao/useDemandaPreco";
 import { TODAS } from "@/lib/demanda-preco";
 import type { PickupCategoria } from "@/lib/decisao";
 import { DetalheData, EtiquetaFrota } from "@/components/precificacao/DetalheData";
-import { TOL_PADRAO, pontosEpoca, quadranteDia, type PontoEpoca } from "@/lib/preco-analise";
-import {
-  JANELAS,
-  JANELA_TXT,
-  capturaDecisao,
-  curvaCategoria,
-  type Curva,
-} from "@/lib/captura-categoria";
+import { TOL_PADRAO } from "@/lib/preco-analise";
+import { JANELAS, JANELA_TXT } from "@/lib/captura-categoria";
 import {
   analisarMesa,
   avisoRepetindo,
   datasAcima,
-  padraoParaData,
   precoMinimo,
   previsoes,
 } from "@/lib/dinheiro-mesa";
 import { FilaDecisoes, ResumoDecisoes } from "@/components/precificacao/FilaDecisoes";
-import { ageDays } from "@/lib/competitiveness-view";
+import { agruparColetas, criarDecisor, criarPrecoDe, mapaNossas } from "@/lib/decisao-pipeline";
+import { useRegistrarSugestoes } from "@/components/precificacao/registro-sugestoes";
 import {
   agruparBlocos,
   calendarioAcoes,
@@ -68,32 +62,19 @@ import {
   grupoDe,
   type GrupoAcao,
   type Nivel as NivelDecisao,
-  decidir,
-  faixaOtima,
   resumoDia,
-  sinalOcc,
   type Decisao,
-  type HistEscolha,
 } from "@/lib/decisao";
 import { Kpi, PickupChart } from "@/components/precificacao/GestaoOcupacao";
 import { LEVEL, dataBR, gapTxt, pct } from "@/lib/pricing-format";
 import {
+  JANELA_COLETAS_DIAS,
   useCompetitorSnapshots,
   useOurRateFreshness,
   useOurRates,
   type SnapshotRow,
 } from "@/lib/competitive-data";
-import {
-  DEFAULT_PRICE_BANDS,
-  dailyOf,
-  extrasCost,
-  latestExtrasByCompetitor,
-  withKnownExtras,
-  diffPct,
-  marketOf,
-  priceLevel,
-  type Equivalence,
-} from "@/lib/competitiveness";
+import { DEFAULT_PRICE_BANDS, dailyOf, type Equivalence } from "@/lib/competitiveness";
 import {
   BENCH_LEVEL_LABEL,
   ESPERADA_ESTATISTICA,
@@ -105,13 +86,12 @@ import {
   dayPace,
   DEFAULT_BANDS,
   usePace,
-  windowAnalysis,
   type PaceModel,
   type PaceRow,
 } from "@/lib/occupancy-pace";
 import { captureCurve, captureInfo } from "@/lib/capture";
 import { formatLastUpdate } from "@/lib/pricing-forecast";
-import { todayIso, type Range } from "@/lib/pricing-range";
+import { ACAO_ATE, ACAO_DE, todayIso, type Range } from "@/lib/pricing-range";
 import {
   DEFAULT_CRIT,
   MARKET_BUCKETS,
@@ -146,7 +126,6 @@ import {
   type MarketBucket,
   type Nivel,
   type OccBucket,
-  type PriceCtx,
 } from "@/lib/prioridades";
 
 const ALL = "__all__";
@@ -158,6 +137,12 @@ const PAGE = 24;
 const leadBands = (c: CritConfig) => {
   const rangeLabel = (j: Janela) => (j === "plan" ? `D-${c.leadPlan} ou mais` : janelaRange(j, c));
   const faixas = [
+    {
+      key: "acao",
+      min: ACAO_DE,
+      max: ACAO_ATE,
+      label: `D-${ACAO_DE} a D-${ACAO_ATE} (padrão)`,
+    },
     { key: "curto", min: 0, max: c.leadRecup - 1, label: rangeLabel("curto") },
     { key: "recup", min: c.leadRecup, max: c.leadInterv - 1, label: rangeLabel("recup") },
     { key: "p60", min: c.leadInterv, max: 400, label: `D-${c.leadInterv} ou mais` },
@@ -293,12 +278,14 @@ function Painel({
   // Preço com 1 motorista adicional e 1 bebê conforto (alguns concorrentes cobram): desligado = só o preço do veículo.
   const [comExtras, setComExtras] = useState(false);
   // Vindo do link "Conferir já" (categoria e período escolhidos), não troca o período pela faixa padrão.
-  const [leadKey, setLeadKey] = useState(categoriaInicial ? "all" : "p60");
+  const [leadKey, setLeadKey] = useState(categoriaInicial ? "all" : "acao");
   // Faixa livre: quando o período escolhido não coincide com nenhuma faixa pronta, a antecedência vira "D-x a D-y".
   const [custom, setCustom] = useState<{ min: number; max: number } | null>(null);
   const [acaoF, setAcaoF] = useState<string>(ALL);
   const [urgF, setUrgF] = useState<string>(ALL);
   const [mktF, setMktF] = useState<string>(ALL);
+  // Ação, janela, mercado e extras ficam recolhidos: a barra com 7 controles pesava a primeira tela.
+  const [maisFiltros, setMaisFiltros] = useState(false);
   const [crit, setCrit] = useState<CritConfig>(DEFAULT_CRIT);
   // Muda a cada filtro: os grupos do ranking voltam ao tamanho inicial.
   const [filtroVersao, setFiltroVersao] = useState(0);
@@ -353,38 +340,21 @@ function Painel({
     }
     setShown(PAGE);
   };
-  // Ao abrir, o período manda (padrão: hoje até 7 dias para frente): a antecedência se ajusta a ele, não o contrário.
+  // Ao abrir, o período manda (padrão: a janela de ação, D-8 a D-60): a antecedência se ajusta a ele, não o contrário.
   useEffect(() => {
-    const b = bands.find((x) => x.key === leadKey);
-    if (b && leadKey !== "all" && range.to < addDays(base, b.min)) aplicarPeriodo(range);
+    if (leadKey !== "all") aplicarPeriodo(range);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const nFiltrosExtras = [acaoF !== ALL, urgF !== ALL, mktF !== ALL, comExtras].filter(
+    Boolean,
+  ).length;
   const moeda = (rates.data ?? [])[0]?.currency.toUpperCase() ?? "USD";
-  const ours = useMemo(
-    () =>
-      new Map(
-        (rates.data ?? []).map((r) => {
-          // Nossa cotação: com extras soma o que foi lido no nosso site (grátis hoje); sem leitura, nosso site não cobra esses extras.
-          const dias = r.extras?.dias ?? 7;
-          const extra = comExtras && r.extras ? extrasCost(r.extras, dias) / dias : 0;
-          return [rateKey(r.pickupDate, r.category), r.dailyRate + extra] as [string, number];
-        }),
-      ),
-    [rates.data, comExtras],
-  );
+  const ours = useMemo(() => mapaNossas(rates.data ?? [], comExtras), [rates.data, comExtras]);
   // Coletas de concorrência agrupadas por data × categoria.
-  const groups = useMemo(() => {
-    // Com extras, coleta antiga (sem leitura) usa o último valor lido do mesmo concorrente, marcado como estimado.
-    const todas = snaps.data ?? [];
-    const efetivas = comExtras ? withKnownExtras(todas, latestExtrasByCompetitor(todas)) : todas;
-    const g = new Map<string, SnapshotRow[]>();
-    for (const r of efetivas) {
-      if (!r.category) continue;
-      const k = rateKey(r.pickupAt.slice(0, 10), r.category);
-      g.set(k, [...(g.get(k) ?? []), r]);
-    }
-    return g;
-  }, [snaps.data, comExtras]);
+  const groups = useMemo(
+    () => agruparColetas(snaps.data ?? [], comExtras),
+    [snaps.data, comExtras],
+  );
   const now = useMemo(() => new Date().toISOString(), []);
   // Última coleta de cada concorrente esperado (uma fonte parada não pode ficar escondida pela outra).
   const fontes = useMemo(() => {
@@ -392,40 +362,21 @@ function Painel({
     for (const r of snaps.data ?? [])
       if (!ult.get(r.competitor) || r.collectedAt > ult.get(r.competitor)!)
         ult.set(r.competitor, r.collectedAt);
+    // As de coleta automática sempre aparecem (parada há mais de 10 dias some das coletas carregadas: vira "sem coleta").
+    const auto = new Set<string>(FONTES_AUTOMATICAS);
     return [
-      ...FONTES_ESPERADAS.map((n) => ({ nome: n, iso: ult.get(n) ?? null })),
-      { nome: "Nosso site", iso: nossaColeta.data ?? null },
+      ...FONTES_AUTOMATICAS.map((n) => ({ nome: n, iso: ult.get(n) ?? null, automatica: true })),
+      { nome: "Nosso site", iso: nossaColeta.data ?? null, automatica: true },
+      ...[...ult]
+        .filter(([n]) => !auto.has(n))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([nome, iso]) => ({ nome, iso, automatica: false })),
     ];
   }, [snaps.data, nossaColeta.data]);
-  const priceOf = useMemo(() => {
-    const cache = new Map<string, PriceCtx>();
-    return (date: string, category: string): PriceCtx => {
-      const k = rateKey(date, category);
-      const hit = cache.get(k);
-      if (hit) return hit;
-      const mine = ours.get(k) ?? null;
-      const m = marketOf(groups.get(k) ?? [], now, moeda, comExtras);
-      const pct_ = mine != null ? diffPct(mine, m.median) : null;
-      const ctx: PriceCtx =
-        mine == null || m.median == null
-          ? { ...NO_PRICE, ourRate: mine, currency: moeda, n: m.n }
-          : {
-              level: priceLevel(pct_, m.n),
-              pct: pct_,
-              n: m.n,
-              median: m.median,
-              min: m.min,
-              max: m.max,
-              reliable: m.reliable,
-              partial: m.partial,
-              ourRate: mine,
-              currency: moeda,
-              lastCollectedAt: m.lastCollectedAt,
-            };
-      cache.set(k, ctx);
-      return ctx;
-    };
-  }, [ours, groups, now, moeda, comExtras]);
+  const priceOf = useMemo(
+    () => criarPrecoDe({ ours, groups, now, moeda, comExtras }),
+    [ours, groups, now, moeda, comExtras],
+  );
 
   // Uma única lista filtrada alimenta resumo, ranking, matriz e calendário (mesmos critérios de agregação).
   const base_rows = useMemo(
@@ -459,6 +410,19 @@ function Painel({
     () => new Map(prevMesa.map((x) => [`${x.licao.category}|${x.licao.mes}`, x])),
     [prevMesa],
   );
+  // Promoções aéreas na data de ida: viram etiqueta nos cards da fila (espere mais procura).
+  const promo = usePromocoesAereas(range);
+  const promoDatas = useMemo(() => new Set((promo.data ?? []).map((r) => r.ida)), [promo.data]);
+  // Registro diário das sugestões (aba Resultados): mesma conta, configuração padrão, sem os filtros desta tela.
+  useRegistrarSugestoes({
+    pronto: snaps.isSuccess && rates.isSuccess && !demanda.isLoading,
+    model,
+    base,
+    rates: rates.data,
+    snaps: snaps.data,
+    prevPorMes,
+    pickupPorCatMes,
+  });
   const repetindo = useMemo(
     () =>
       prevMesa
@@ -472,104 +436,10 @@ function Painel({
     [prevMesa],
   );
   // Decisão de cada data × categoria (ocupação da Gestão, faixa ótima da Faixa de preço, mercado da Competitividade); com cache.
-  const decisaoDe = useMemo(() => {
-    const cache = new Map<string, Decisao | null>();
-    const hist = new Map<string, HistEscolha>();
-    const pts = new Map<string, PontoEpoca[]>();
-    const curvas = new Map<string, Curva | null>();
-    const pontos = (k: string, f: Parameters<typeof pontosEpoca>[1]) => {
-      let v = pts.get(k);
-      if (!v) pts.set(k, (v = pontosEpoca(payload, f)));
-      return v;
-    };
-    return (r: EnrichedRow): Decisao | null => {
-      const k = rowKey(r);
-      if (cache.has(k)) return cache.get(k)!;
-      let out: Decisao | null = null;
-      const pr = model.byKey.get(k);
-      if (pr && r.gap != null) {
-        const p = priceOf(r.date, r.category);
-        const q = quadranteDia(
-          r,
-          [pr],
-          windowAnalysis(model, [pr], r.date, base).janela,
-          payload.de,
-          TOL_PADRAO,
-          p.ourRate,
-        );
-        if (q) {
-          const mes = Number(r.date.slice(5, 7));
-          const saz = payload.cal[r.date]?.[0] ?? null;
-          const hk = `${r.category}|${mes}|${saz}`;
-          let h = hist.get(hk);
-          if (!h) {
-            h = faixaOtima(
-              pontos(`${r.category}|m${mes}`, { categoria: r.category, mes, sazonalidade: null }),
-              saz
-                ? pontos(`${r.category}|s${saz}`, {
-                    categoria: r.category,
-                    mes: null,
-                    sazonalidade: saz,
-                  })
-                : [],
-            );
-            h = {
-              ...h,
-              rotulo:
-                h.fonte === "mes"
-                  ? new Date(2000, mes - 1, 1).toLocaleDateString("pt-BR", { month: "long" })
-                  : h.fonte === "sazonalidade" && saz
-                    ? `sazonalidade ${saz}`
-                    : undefined,
-            };
-            hist.set(hk, h);
-          }
-          let cv = curvas.get(hk);
-          if (cv === undefined) {
-            cv = curvaCategoria(
-              payload.linhas,
-              base,
-              payload.de,
-              payload.cal,
-              r.category,
-              mes,
-              saz,
-            );
-            curvas.set(hk, cv);
-          }
-          out = decidir({
-            date: r.date,
-            category: r.category,
-            lead: r.lead,
-            frota: r.capacity,
-            vagos: r.vacant,
-            tarifa: p.ourRate,
-            occ: sinalOcc(q.ocupacao),
-            gapPp: r.gap,
-            gapCarros: q.gapCarros,
-            ritmo: q.ritmo,
-            ritmoAtual: q.ritmoAtual,
-            ritmoRef: q.ritmoRef,
-            ritmoAno: q.ano,
-            captura: cv ? capturaDecisao(cv, r.lead, base) : null,
-            padrao: padraoParaData(prevPorMes.get(`${r.category}|${mes}`), r.date),
-            pickupCat:
-              pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
-            hist: h,
-            evento: !!payload.cal[r.date]?.[1],
-            mercado: {
-              n: p.n,
-              pct: p.pct,
-              mediana: p.median,
-              idadeDias: p.lastCollectedAt ? ageDays(p.lastCollectedAt, now) : null,
-            },
-          });
-        }
-      }
-      cache.set(k, out);
-      return out;
-    };
-  }, [model, payload, base, priceOf, now, prevPorMes, pickupPorCatMes]);
+  const decisaoDe = useMemo(
+    () => criarDecisor({ model, base, priceOf, now, prevPorMes, pickupPorCatMes }),
+    [model, base, priceOf, now, prevPorMes, pickupPorCatMes],
+  );
   // Só para explicar um recorte vazio: quantas datas existem se a antecedência não filtrasse.
   const semFiltroAntecedencia = useMemo(
     () =>
@@ -676,44 +546,109 @@ function Painel({
               ...payload.categorias.map((c) => [c, c] as [string, string]),
             ]}
           />
-          <FilterSelect
-            label="Ação"
-            value={acaoF}
-            onChange={(v) => (setAcaoF(v), setShown(PAGE))}
-            options={[
-              [ALL, "Todas as ações"],
-              ...GRUPOS.map((g) => [g, GRUPO_TXT[g]] as [string, string]),
-            ]}
-          />
-          <FilterSelect
-            label="Janela de ação"
-            value={urgF}
-            onChange={(v) => (setUrgF(v), setShown(PAGE))}
-            options={[
-              [ALL, "Todas"],
-              ...JANELAS.map((n) => [n, JANELA_TXT[n]] as [string, string]),
-            ]}
-          />
-          <FilterSelect
-            label="Situação de mercado"
-            ajuda={<AjudaMercado />}
-            value={mktF}
-            onChange={(v) => (setMktF(v), setShown(PAGE))}
-            options={[
-              [ALL, "Todas"],
-              ...MARKET_BUCKETS.map((m) => [m, MARKET_LABEL[m]] as [string, string]),
-            ]}
-          />
-          <label className="flex items-center gap-2 self-end pb-2 text-sm">
-            <Checkbox
-              checked={comExtras}
-              onCheckedChange={(v) => (setComExtras(v === true), setShown(PAGE))}
-            />
-            <span>Incluir motorista adicional e bebê conforto</span>
-            <AjudaExtras />
-          </label>
+          <Button
+            type="button"
+            variant={nFiltrosExtras ? "secondary" : "outline"}
+            size="sm"
+            className="self-end"
+            aria-expanded={maisFiltros}
+            onClick={() => setMaisFiltros((v) => !v)}
+          >
+            {maisFiltros ? "Menos filtros" : "Mais filtros"}
+            {nFiltrosExtras ? ` (${nFiltrosExtras})` : ""}
+          </Button>
+          {maisFiltros ? (
+            <div className="flex basis-full flex-wrap items-end gap-x-4 gap-y-3 border-t border-border pt-3">
+              <FilterSelect
+                label="Ação"
+                value={acaoF}
+                onChange={(v) => (setAcaoF(v), setShown(PAGE))}
+                options={[
+                  [ALL, "Todas as ações"],
+                  ...GRUPOS.map((g) => [g, GRUPO_TXT[g]] as [string, string]),
+                ]}
+              />
+              <FilterSelect
+                label="Janela de ação"
+                value={urgF}
+                onChange={(v) => (setUrgF(v), setShown(PAGE))}
+                options={[
+                  [ALL, "Todas"],
+                  ...JANELAS.map((n) => [n, JANELA_TXT[n]] as [string, string]),
+                ]}
+              />
+              <FilterSelect
+                label="Situação de mercado"
+                ajuda={<AjudaMercado />}
+                value={mktF}
+                onChange={(v) => (setMktF(v), setShown(PAGE))}
+                options={[
+                  [ALL, "Todas"],
+                  ...MARKET_BUCKETS.map((m) => [m, MARKET_LABEL[m]] as [string, string]),
+                ]}
+              />
+              <label className="flex items-center gap-2 self-end pb-2 text-sm">
+                <Checkbox
+                  checked={comExtras}
+                  onCheckedChange={(v) => (setComExtras(v === true), setShown(PAGE))}
+                />
+                <span>Incluir motorista adicional e bebê conforto</span>
+                <AjudaExtras />
+              </label>
+            </div>
+          ) : null}
         </PeriodFilter>
       </Card>
+
+      {!(snaps.isLoading || nossaColeta.isLoading) ? (
+        <AvisoDadosParados fontes={fontes} geradoEm={geradoEm} />
+      ) : null}
+
+      {snaps.isLoading || rates.isLoading ? (
+        <Card className="p-6 text-sm text-muted-foreground">
+          Carregando cotações de mercado e a nossa tarifa… a fila aparece em seguida (sem elas, as
+          decisões sairiam incompletas).
+        </Card>
+      ) : base_rows.length === 0 ? (
+        <RecorteVazio
+          todas={semFiltroAntecedencia}
+          leadKey={leadKey}
+          range={range}
+          base={base}
+          crit={crit}
+          onTodas={() => setLeadKey("all")}
+          onProximos={() =>
+            aplicarPeriodo({ from: addDays(base, crit.leadInterv), to: addDays(base, 180) })
+          }
+        />
+      ) : (
+        <>
+          <ResumoDecisoes r={resumoDecisoes} moeda={moeda} />
+
+          <FilaDecisoes
+            blocos={blocos}
+            moeda={moeda}
+            onOpen={(d) => setSelKey(`${d.date}|${d.category}`)}
+            tarifaEm={nossaColeta.data ?? null}
+            minimos={minimos}
+            repetindo={repetindo}
+            promoDatas={promoDatas}
+            filtroAtivo={filtroTxt || null}
+            onLimparFiltro={() => setFiltroDia(null)}
+          />
+
+          <div>
+            <CriticalityCalendar
+              range={range}
+              byDate={byDate}
+              month={month}
+              setMonth={setMonth}
+              selected={filtroDia}
+              onPick={(d) => setFiltroDia((f) => (f === d ? null : d))}
+            />
+          </div>
+        </>
+      )}
 
       <PromocoesAereas periodo={range} />
 
@@ -737,46 +672,6 @@ function Painel({
           setShown(PAGE);
         }}
       />
-
-      {base_rows.length === 0 ? (
-        <RecorteVazio
-          todas={semFiltroAntecedencia}
-          leadKey={leadKey}
-          range={range}
-          base={base}
-          crit={crit}
-          onTodas={() => setLeadKey("all")}
-          onProximos={() =>
-            aplicarPeriodo({ from: addDays(base, crit.leadInterv), to: addDays(base, 180) })
-          }
-        />
-      ) : (
-        <>
-          <ResumoDecisoes r={resumoDecisoes} moeda={moeda} />
-
-          <FilaDecisoes
-            blocos={blocos}
-            moeda={moeda}
-            onOpen={(d) => setSelKey(`${d.date}|${d.category}`)}
-            tarifaEm={nossaColeta.data ?? null}
-            minimos={minimos}
-            repetindo={repetindo}
-            filtroAtivo={filtroTxt || null}
-            onLimparFiltro={() => setFiltroDia(null)}
-          />
-
-          <div>
-            <CriticalityCalendar
-              range={range}
-              byDate={byDate}
-              month={month}
-              setMonth={setMonth}
-              selected={filtroDia}
-              onPick={(d) => setFiltroDia((f) => (f === d ? null : d))}
-            />
-          </div>
-        </>
-      )}
 
       <StatusDados
         base={base}
@@ -806,7 +701,19 @@ function Painel({
   );
 }
 
-const FONTES_ESPERADAS = ["UP Rent a Car", "Allycar"];
+/**
+ * Concorrentes da coleta automática (2x ao dia: .github/workflows/coleta-concorrentes.yml, FONTES_PROPRIAS do monitor.py).
+ * Os demais (DiscoverCars, que é pago, e coletas manuais) aparecem só como informação, sem alerta.
+ */
+const FONTES_AUTOMATICAS = [
+  "UP Rent a Car",
+  "Allycar",
+  "Florida Rental Car",
+  "National",
+  "Alamo",
+  "Thrifty",
+  "Dollar",
+] as const;
 
 /** Idade de um dado: até 26 h em dia; até 50 h atrasado; acima, parado. */
 function nivelIdade(iso: string | null): "ok" | "atrasado" | "parado" {
@@ -833,6 +740,33 @@ const diasAtras = (iso: string) =>
     ),
   );
 
+/** Aviso no topo quando um dado de coleta automática parou (mais de 50 h): no rodapé ele passava despercebido. */
+function AvisoDadosParados({
+  fontes,
+  geradoEm,
+}: {
+  fontes: { nome: string; iso: string | null; automatica: boolean }[];
+  geradoEm: string;
+}) {
+  const parados = [
+    ...(nivelIdade(geradoEm) === "parado" ? [`Ocupação (${txtIdade(geradoEm)})`] : []),
+    ...fontes
+      .filter((f) => f.automatica && nivelIdade(f.iso) === "parado")
+      .map((f) => `${f.nome} (${f.iso ? txtIdade(f.iso) : `mais de ${JANELA_COLETAS_DIAS} dias`})`),
+  ];
+  if (!parados.length) return null;
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+      <p>
+        <b>Dados parados:</b> {parados.join(" · ")}. Sem coleta recente, essa fonte não entra (ou
+        entra velha) na posição de mercado e nas sugestões. Detalhes na saúde dos dados, no fim da
+        página.
+      </p>
+    </div>
+  );
+}
+
 /** Datas e atualizações separadas: referência da análise, geração dos dados de ocupação e última coleta de concorrentes. */
 function StatusDados({
   base,
@@ -846,7 +780,7 @@ function StatusDados({
 }: {
   base: string;
   geradoEm: string;
-  fontes: { nome: string; iso: string | null }[];
+  fontes: { nome: string; iso: string | null; automatica: boolean }[];
   temCancelamentos: boolean;
   coletasCarregando: boolean;
   total: number;
@@ -881,22 +815,36 @@ function StatusDados({
         {coletasCarregando ? (
           <span>coletas: carregando…</span>
         ) : (
-          fontes.map((f) => (
-            <span key={f.nome} className={COR_IDADE[nivelIdade(f.iso)]}>
-              {f.nome} {f.iso ? txtIdade(f.iso) : "sem coleta recente"}
-            </span>
-          ))
+          <>
+            {fontes
+              .filter((f) => f.automatica)
+              .map((f) => (
+                <span key={f.nome} className={COR_IDADE[nivelIdade(f.iso)]}>
+                  {f.nome}{" "}
+                  {f.iso ? txtIdade(f.iso) : `sem coleta há mais de ${JANELA_COLETAS_DIAS} dias`}
+                </span>
+              ))}
+            {fontes.some((f) => !f.automatica) ? (
+              <span title="Sem coleta automática (DiscoverCars, que é pago, ou coleta manual): não gera alerta.">
+                Manuais:{" "}
+                {fontes
+                  .filter((f) => !f.automatica)
+                  .map((f) => `${f.nome} ${f.iso ? txtIdade(f.iso) : "—"}`)
+                  .join(" · ")}
+              </span>
+            ) : null}
+          </>
         )}
       </div>
-      {!coletasCarregando && fontes.some((f) => nivelIdade(f.iso) !== "ok") ? (
+      {!coletasCarregando && fontes.some((f) => f.automatica && nivelIdade(f.iso) !== "ok") ? (
         <p className="text-amber-700 dark:text-amber-300">
-          Há coleta de preço com mais de 26 h (ou sem registro): a comparação de mercado pode estar
-          desatualizada. Coletas com mais de 9 dias não entram no posicionamento.
+          Há coleta automática com mais de 26 h (ou sem registro): a comparação de mercado pode
+          estar desatualizada. Coletas com mais de 9 dias não entram no posicionamento.
         </p>
       ) : null}
       <p>
-        Ocupação esperada representa o melhor resultado histórico comparável na mesma antecedência.
-        Não é uma previsão.
+        Ocupação esperada = o melhor dos 2 últimos anos (o de maior faturamento por carro), na mesma
+        semana e na mesma antecedência. É uma meta, não uma previsão.
       </p>
       {total > 0 ? (
         <p>
@@ -1046,8 +994,9 @@ function AjudaAntecedencia({ crit }: { crit: CritConfig }) {
           </AjudaItem>
         ))}
       <p>
-        D-{crit.leadInterv} ou mais é a principal janela de atuação. As faixas são editáveis em
-        “Níveis”.
+        A tela abre em D-{ACAO_DE} a D-{ACAO_ATE} (padrão): antes de D-{ACAO_DE} quase todas as
+        reservas já entraram e o preço pouco muda o resultado; até D-{ACAO_ATE} estão as datas em
+        “Agora” e “Última chance” da maioria das categorias. As faixas são editáveis em “Níveis”.
       </p>
     </Ajuda>
   );
@@ -1326,10 +1275,12 @@ function CriticalityCalendar({
   const [y, mo] = [Number(m.slice(0, 4)), Number(m.slice(5, 7))];
   const lead = new Date(y, mo - 1, 1).getDay();
   const days = new Date(y, mo, 0).getDate();
-  const title = new Date(y, mo - 1, 1).toLocaleDateString("pt-BR", {
+  // "Dezembro de 2026": só a primeira letra maiúscula (o capitalize do CSS fazia "Dezembro De 2026").
+  const mesAno = new Date(y, mo - 1, 1).toLocaleDateString("pt-BR", {
     month: "long",
     year: "numeric",
   });
+  const title = mesAno.charAt(0).toUpperCase() + mesAno.slice(1);
   return (
     <Card className="space-y-3 p-4">
       <div className="flex items-center justify-between gap-2">
@@ -1347,7 +1298,7 @@ function CriticalityCalendar({
           >
             <ChevronLeft className="size-4" />
           </Button>
-          <span className="w-32 text-center text-sm capitalize">{title}</span>
+          <span className="w-36 text-center text-sm">{title}</span>
           <Button
             size="icon"
             variant="ghost"
@@ -1427,7 +1378,7 @@ function CritConfigPopover({
       k: "gapMild",
       label: "Gap que entra no radar (p.p.)",
       ajuda:
-        "Pontos percentuais abaixo da ocupação esperada (melhor registro histórico) a partir dos quais a data conta como abaixo do esperado. Também é o limite para considerar acima do esperado. Menor = mais sensível.",
+        "Pontos percentuais abaixo da ocupação esperada (melhor dos 2 últimos anos) a partir dos quais a data conta como abaixo do esperado. Também é o limite para considerar acima do esperado. Menor = mais sensível.",
     },
     {
       k: "gapStrong",
@@ -1725,7 +1676,7 @@ function Detalhe({
                 <p className="text-xs text-muted-foreground">
                   Referência: {CONF_LABEL[row.confianca]}
                   {row.level ? ` · ${BENCH_LEVEL_LABEL[row.level]} (${row.n} datas)` : ""}.
-                  Benchmark = melhor registro comparável em D-{row.lead}.
+                  Benchmark = melhor dos 2 últimos anos em D-{row.lead}.
                 </p>
                 <Card className="space-y-2 p-4 text-sm">
                   <h3 className="font-semibold">Captura de reservas</h3>

@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   CalendarDays,
   CalendarRange,
+  ClipboardCheck,
   ListChecks,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -28,12 +29,14 @@ import { Competitividade } from "@/components/precificacao/Competitividade";
 import { Prioridades } from "@/components/precificacao/Prioridades";
 import { OcupacaoEsperada } from "@/components/precificacao/OcupacaoEsperada";
 import { DemandaPreco } from "@/components/precificacao/DemandaPreco";
+import { ResultadoDecisoes } from "@/components/precificacao/ResultadoDecisoes";
+import { ComoAvaliamos } from "@/components/precificacao/ComoAvaliamos";
 import {
   PrecificacaoSidebar,
   type PricingNavItem,
 } from "@/components/precificacao/PrecificacaoSidebar";
 import { guardPricingPage } from "@/lib/roles";
-import { defaultRange, todayIso, type Range } from "@/lib/pricing-range";
+import { defaultRange, semanaRange, todayIso, type Range } from "@/lib/pricing-range";
 import { pricingTabDocument, splitPricingReport, type PricingTab } from "@/lib/pricing-report";
 
 // A tabela pricing_study_report ainda não está em types.ts (gerado): usa o cliente sem tipos, como em lib/comissoes.
@@ -46,7 +49,13 @@ export const Route = createFileRoute("/_authenticated/precificacao")({
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
-  beforeLoad: () => guardPricingPage(),
+  // ?aba= deixa a aba no link (dá para mandar o link e o voltar do navegador volta para a aba anterior).
+  validateSearch: (s: Record<string, unknown>): { aba?: Section } =>
+    typeof s["aba"] === "string" && (SECOES as readonly string[]).includes(s["aba"])
+      ? { aba: s["aba"] as Section }
+      : {},
+  // Só ao entrar na página: trocar de aba muda só o ?aba= ("stay") e não precisa refazer a checagem de acesso (até 3 consultas).
+  beforeLoad: ({ cause }) => (cause === "stay" ? undefined : guardPricingPage()),
   component: PricingHub,
 });
 
@@ -63,23 +72,27 @@ const SHOW_ESTUDO = false;
 // A aba "Ocupação esperada" está oculta por enquanto.
 const SHOW_OCUPACAO_ESPERADA = false;
 
-type Section =
-  | "prioridades"
-  | "ocupacao"
-  | "gestao"
-  | "faixa-preco"
-  | "mesa"
-  | "competitividade"
-  | "demanda"
-  | "estudo";
+const SECOES = [
+  "prioridades",
+  "resultados",
+  "ocupacao",
+  "gestao",
+  "faixa-preco",
+  "mesa",
+  "competitividade",
+  "demanda",
+  "estudo",
+] as const;
+type Section = (typeof SECOES)[number];
 const NAV: PricingNavItem<Section>[] = [
   { key: "prioridades", label: "Prioridades", icon: ListChecks },
+  { key: "resultados", label: "Resultados", icon: ClipboardCheck },
   ...(SHOW_OCUPACAO_ESPERADA
     ? [{ key: "ocupacao" as const, label: "Ocupação esperada", icon: CalendarRange }]
     : []),
   { key: "gestao", label: "Gestão de Ocupação", icon: CalendarDays },
   { key: "faixa-preco", label: "Faixa de preço", icon: DollarSign },
-  { key: "mesa", label: "Dinheiro na mesa", icon: Coins },
+  { key: "mesa", label: "Mesa e pátio", icon: Coins },
   { key: "competitividade", label: "Competitividade", icon: Swords },
   { key: "demanda", label: "Demanda & Preço", icon: TrendingUp },
   ...(SHOW_ESTUDO ? [{ key: "estudo" as const, label: "Estudo", icon: FileText }] : []),
@@ -173,10 +186,20 @@ export function PricingHubView({
   const [aba, setAba] = useState<string | null>(null);
   const ativa = aba ?? parsed?.tabs[0]?.id ?? "";
 
-  // Período de retirada compartilhado entre Gestão de Ocupação e Competitividade.
+  // Período de retirada compartilhado entre Prioridades e Gestão de Ocupação: abre na janela de ação (D-8 a D-60).
   const [range, setRange] = useState<Range>(() => defaultRange(todayIso()));
+  // A Competitividade lê o período como UMA locação (retirada → devolução): tem o seu, de 7 diárias.
+  const [rangeComp, setRangeComp] = useState<Range>(() => semanaRange(todayIso()));
   const ultimaAtualizacao = useUltimaAtualizacaoPrecificacao();
-  const [secao, setSecao] = useState<Section>("prioridades");
+  const { aba: abaUrl } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const secao: Section = abaUrl && NAV.some((n) => n.key === abaUrl) ? abaUrl : "prioridades";
+  // Cada troca de aba vira uma entrada no histórico do navegador.
+  const setSecao = (s: Section) => void navigate({ search: { aba: s } });
+  // Trocar de aba começa do topo (antes mantinha a rolagem da aba anterior).
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [secao]);
   // Link "Conferir já" da aba Dinheiro na mesa: abre a Prioridades nessa categoria e período.
   const [catPrioridades, setCatPrioridades] = useState<{ cat: string; n: number } | null>(null);
 
@@ -188,29 +211,37 @@ export function PricingHubView({
           className="flex flex-wrap items-end justify-between gap-4 border-b border-border px-4 py-4 sm:px-6 sm:py-5"
           style={{ background: "var(--gradient-brand)" }}
         >
-          <div>
-            <h1 className="text-xl font-semibold text-foreground">
-              Gestor de Precificação Dinâmico
-            </h1>
+          {/* min-w-0 + flex-1: subtítulo longo quebra a linha em vez de empurrar o Sincronizar para baixo. */}
+          <div className="min-w-0 flex-1 basis-80">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-semibold text-foreground">
+                Gestor de Precificação Dinâmico
+              </h1>
+              <ComoAvaliamos secao={secao} />
+            </div>
             <p className="text-sm text-foreground/70">
               {secao === "estudo" && data
                 ? `Estudo: período ${dataBR(data.period_start)} a ${dataBR(data.period_end)} · gerado em ${new Date(data.generated_at).toLocaleDateString("pt-BR")}.`
                 : secao === "demanda"
-                  ? "Orlando: demanda de brasileiros (NTTO) × nossas locações e preço, com alertas para abrir, fechar e precificar categorias."
+                  ? "Orlando: demanda de brasileiros (NTTO) × nossas locações e preço."
                   : secao === "prioridades"
                     ? "O que decidir hoje, cruzando ocupação, nosso histórico de preço e mercado."
-                    : secao === "mesa"
-                      ? "Onde vendemos barato e cedo demais no passado, e se isso está se repetindo agora."
-                      : secao === "faixa-preco"
-                        ? "Nossa diária por época: que faixa de preço rendeu mais faturamento por veículo."
-                        : secao === "competitividade"
-                          ? "Nossa tarifa de tabela contra os preços coletados dos concorrentes."
-                          : secao === "gestao"
-                            ? "Ocupação atual contra a esperada (média da janela de 7 dias do ano de referência), na antecedência escolhida."
-                            : "Ocupação atual e esperada por categoria, data a data."}
+                    : secao === "resultados"
+                      ? "O que aconteceu com a ocupação depois das sugestões da fila: seguidas × não seguidas."
+                      : secao === "mesa"
+                        ? "Os dois lados do erro de preço no passado (vender barato demais e ficar com carro parado) e se estão se repetindo agora."
+                        : secao === "faixa-preco"
+                          ? "Nossa diária por época: que faixa de preço rendeu mais faturamento por veículo."
+                          : secao === "competitividade"
+                            ? "Nossa tarifa de tabela contra os preços coletados dos concorrentes."
+                            : secao === "gestao"
+                              ? "Ocupação atual contra a esperada: o melhor dos 2 últimos anos na mesma semana e antecedência (meta, não previsão)."
+                              : "Ocupação atual e esperada por categoria, data a data."}
             </p>
           </div>
-          <SyncButton fn={syncPricing} ultimaAtualizacao={ultimaAtualizacao} />
+          <div className="shrink-0">
+            <SyncButton fn={syncPricing} ultimaAtualizacao={ultimaAtualizacao} />
+          </div>
         </header>
         <div className="mx-auto w-full max-w-6xl space-y-3 px-2 py-3 sm:space-y-4 sm:p-6">
           {secao === "prioridades" ? (
@@ -220,6 +251,8 @@ export function PricingHubView({
               onRangeChange={setRange}
               categoriaInicial={catPrioridades?.cat ?? null}
             />
+          ) : secao === "resultados" ? (
+            <ResultadoDecisoes />
           ) : secao === "ocupacao" ? (
             <OcupacaoEsperada />
           ) : secao === "gestao" ? (
@@ -235,7 +268,7 @@ export function PricingHubView({
               }}
             />
           ) : secao === "competitividade" ? (
-            <Competitividade range={range} onRangeChange={setRange} />
+            <Competitividade range={rangeComp} onRangeChange={setRangeComp} />
           ) : secao === "demanda" ? (
             <DemandaPreco onAbrirPrioridades={() => setSecao("prioridades")} />
           ) : (

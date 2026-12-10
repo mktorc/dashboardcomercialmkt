@@ -8,6 +8,7 @@ import {
   XAxis,
   YAxis,
   Legend,
+  ReferenceLine,
 } from "recharts";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -18,7 +19,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { usePace, type PacePayload } from "@/lib/occupancy-pace";
+import { addDays, usePace, type PacePayload } from "@/lib/occupancy-pace";
+import { useOurRates } from "@/lib/competitive-data";
 import { faixasPreco, pontosEpoca } from "@/lib/preco-analise";
 import { dataBR, pct, usd } from "@/lib/pricing-format";
 
@@ -37,13 +39,8 @@ const MESES = [
   "Novembro",
   "Dezembro",
 ];
-const CORES = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
-];
+// Um matiz bem diferente por ano (antes 2024 e 2025 eram dois verdes quase iguais).
+const CORES = ["#3b82f6", "#f97316", "#16a34a", "#a855f7", "#eab308"];
 
 function Campo({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -83,9 +80,23 @@ export function FaixaPrecoEpoca() {
 
 function Painel({ payload }: { payload: PacePayload }) {
   const [cat, setCat] = useState(ALL);
-  const [mes, setMes] = useState(ALL);
+  // Abre no mês da janela de ação (daqui a ~30 dias): comparar dentro da mesma época é o que dá sentido à faixa.
+  const [mes, setMes] = useState(() => String(Number(addDays(payload.hoje, 30).slice(5, 7))));
   const [saz, setSaz] = useState(ALL);
-  const [largura, setLargura] = useState(5);
+  const [largura, setLargura] = useState(10);
+  const rates = useOurRates();
+  // Nossa tarifa de hoje para as retiradas futuras do recorte (média), para ver em que faixa estamos.
+  const tarifaHoje = useMemo(() => {
+    const xs = (rates.data ?? []).filter(
+      (r) =>
+        r.pickupDate >= payload.hoje &&
+        (cat === ALL || r.category === cat) &&
+        (mes === ALL || Number(r.pickupDate.slice(5, 7)) === Number(mes)) &&
+        (saz === ALL || payload.cal[r.pickupDate]?.[0] === saz),
+    );
+    return xs.length ? xs.reduce((a, r) => a + r.dailyRate, 0) / xs.length : null;
+  }, [rates.data, payload, cat, mes, saz]);
+  const misturaEpocas = mes === ALL && saz === ALL;
   const [minDatas, setMinDatas] = useState(5);
   const sazonalidades = useMemo(
     () => [...new Set(Object.values(payload.cal).map((c) => c[0]))].sort(),
@@ -223,8 +234,22 @@ function Painel({ payload }: { payload: PacePayload }) {
                     labelFormatter={() => ""}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
+                  {tarifaHoje != null && cat !== ALL ? (
+                    <ReferenceLine
+                      x={tarifaHoje}
+                      stroke="currentColor"
+                      strokeDasharray="4 3"
+                      label={{
+                        value: `nossa tarifa hoje ${usd(tarifaHoje)}`,
+                        position: "insideTopRight",
+                        fontSize: 11,
+                        fill: "currentColor",
+                      }}
+                    />
+                  ) : null}
                   {anos.map((a, i) => (
-                    <Scatter isAnimationActive={false}
+                    <Scatter
+                      isAnimationActive={false}
                       key={a}
                       name={a}
                       data={pontos.filter((p) => p.ano === a)}
@@ -237,6 +262,23 @@ function Painel({ payload }: { payload: PacePayload }) {
           </Card>
           <Card className="space-y-2 p-4">
             <h2 className="font-semibold">Por faixa de diária</h2>
+            {misturaEpocas ? (
+              <p className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                Misturando épocas, a faixa mais cara quase sempre ganha: os dias de pico têm preço e
+                ocupação altos ao mesmo tempo. Escolha um mês ou uma sazonalidade para comparar o
+                preço dentro da mesma época.
+              </p>
+            ) : null}
+            {tarifaHoje != null && cat !== ALL ? (
+              <p className="text-sm">
+                Nossa tarifa de hoje para estas retiradas: <b>{usd(tarifaHoje)}</b> (média das datas
+                futuras do recorte).
+              </p>
+            ) : cat === ALL ? (
+              <p className="text-xs text-muted-foreground">
+                Escolha uma categoria para ver a nossa tarifa de hoje no gráfico.
+              </p>
+            ) : null}
             {destaque ? (
               <p className="text-sm">
                 Maior faturamento/veículo médio:{" "}
@@ -274,7 +316,17 @@ function Painel({ payload }: { payload: PacePayload }) {
                       <td className="px-2">{pct(f.occMedia)}</td>
                       <td className="px-2">{usd(f.revVeicMedio)}</td>
                       <td className="px-2 text-xs text-muted-foreground">
-                        {f.destaque ? "maior fat./veículo" : f.pequena ? "amostra pequena" : ""}
+                        {[
+                          f.destaque ? "maior fat./veículo" : f.pequena ? "amostra pequena" : "",
+                          cat !== ALL &&
+                          tarifaHoje != null &&
+                          tarifaHoje >= f.de &&
+                          tarifaHoje < f.ate
+                            ? "← nossa tarifa hoje"
+                            : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </td>
                     </tr>
                   ))}

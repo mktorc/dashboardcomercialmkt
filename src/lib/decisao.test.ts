@@ -491,6 +491,15 @@ describe("Decidir hoje", () => {
     expect(r.paraDecidirPor.baixar).toBe(4);
     expect(r.aindaCedo).toBe(1);
   });
+  it("Verificar dados não entra em Decidir hoje (fica no grupo próprio)", () => {
+    const v = decidir(
+      ent({ category: "V", tarifa: null, gapCarros: -6, captura: cap({ janela: "ultima" }) }),
+    )!;
+    expect(grupoDe(v.acao)).toBe("verificar");
+    const bs = agruparBlocos([v, decidir(ent({ category: "B", gapCarros: -3, captura: cap() }))!]);
+    expect(decidirHoje(bs).map((b) => b.category)).toEqual(["B"]);
+    expect(resumoDia(bs).paraDecidir).toBe(1);
+  });
   it("nada na janela: lista vazia e próxima abertura", () => {
     const bs = agruparBlocos([
       decidir(ent({ captura: cap({ janela: "cedo", abre: "2027-01-05" }) }))!,
@@ -833,6 +842,19 @@ describe("cartão de leitura rápida", () => {
       conclusao: "no esperado",
     });
   });
+  it("número e conclusão da ocupação vêm da mesma medida (a média do bloco)", () => {
+    const semDado = { tarifa: null, hist: { faixa: null, fonte: null } } as const;
+    // Data mais próxima acima do esperado (+1), a seguinte bem abaixo (−3): média −1 = abaixo, não "acima".
+    const [b] = agruparBlocos([
+      decidir(ent({ ...semDado, date: "2026-12-17", occ: "acima", gapCarros: 1 }))!,
+      decidir(ent({ ...semDado, date: "2026-12-18", lead: 31, occ: "abaixo", gapCarros: -3 }))!,
+    ]);
+    expect(b!.itens).toHaveLength(2);
+    expect(blocosPilares(b!)[0]).toMatchObject({
+      valor: "−1 carros/dia",
+      conclusao: "abaixo do esperado",
+    });
+  });
   it("etiqueta de cada ação", () => {
     const um = (o: Partial<DecisaoEntrada>) => agruparBlocos([decidir(ent(o))!])[0]!;
     expect(etiquetaAcao(um({}))).toMatchObject({ texto: "Baixar para US$ 93", icone: "baixar" });
@@ -1002,7 +1024,7 @@ describe("etiquetas de sustentação dos blocos", () => {
     expect(ETIQUETA_BLOCO.problema.cor).toContain("red");
     expect(ETIQUETA_BLOCO.favor.cor).toContain("emerald");
     expect(ETIQUETA_BLOCO.contra.cor).toContain("amber");
-    expect(ETIQUETA_BLOCO.neutro.texto).toBe("neutro");
+    expect(ETIQUETA_BLOCO.neutro.texto).toBe("não pesa na ação");
   });
 });
 

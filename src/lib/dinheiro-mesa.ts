@@ -25,6 +25,12 @@ export type MesaConfig = {
   diasUltimas: number;
   /** Primeira data analisada. */
   desde: string;
+  /** Só é "cedo" quem esgotou pelo menos tantos dias ANTES da janela normal de venda do período. */
+  margemJanela: number;
+  /** Datas que esgotaram (mesma categoria e mês) mínimas para usar a antecedência típica de esgotar como janela. */
+  minEsgotadas: number;
+  /** Sem datas esgotadas suficientes: janela = antecedência em que o período costuma ter esta fração das reservas. */
+  capturaJanela: number;
 };
 export const MESA_PADRAO: MesaConfig = {
   ocupLotou: 0.95,
@@ -33,6 +39,9 @@ export const MESA_PADRAO: MesaConfig = {
   fechouBem: 0.85,
   diasUltimas: 14,
   desde: "2024-01-01",
+  margemJanela: 7,
+  minEsgotadas: 3,
+  capturaJanela: 0.9,
 };
 
 /** Antecedências em que se compara a captura com a curva normal. */
@@ -89,19 +98,60 @@ export type DataLotou = {
   /** Diária média final paga. */
   diariaPaga: number | null;
   curva: Curva;
+  /** Janela normal de venda do período (antecedência em que costuma esgotar) e de onde veio; null = regra antiga. */
+  janela: JanelaVenda | null;
+};
+
+export type JanelaVenda = {
+  /** Antecedência (dias) em que o período costuma esgotar. */
+  dias: number;
+  /** "esgotadas": mediana das datas do mesmo mês que esgotaram; "curva": quando o período costuma ter `capturaJanela` das reservas. */
+  fonte: "esgotadas" | "curva";
+  /** Datas que entraram na mediana (fonte "esgotadas"). */
+  n: number;
+};
+
+const medianaNum = (xs: number[]) => {
+  const s2 = [...xs].sort((a, b) => a - b);
+  const m = s2.length >> 1;
+  return s2.length % 2 ? s2[m]! : (s2[m - 1]! + s2[m]!) / 2;
 };
 
 /**
- * "Lotou cedo": atingiu `ocupLotou` antes de D-`leadCedo` E, em alguma antecedência, a captura ficou `ppAcima` p.p. acima da curva
- * normal. Vendido em D-90/60/30 em ocupação da frota (atual) contra a ocupação normal (curva × ocupação final da data).
+ * Janela normal de venda de uma categoria × mês: a antecedência típica (mediana) em que as OUTRAS datas do mesmo mês esgotaram
+ * (todos os anos, sem eventos móveis). Com menos de `minEsgotadas`, a antecedência em que o período costuma ter `capturaJanela`
+ * das reservas (curva de captura). Esgotar dentro da janela é o normal; só antes dela é cedo.
+ */
+export function janelaVenda(
+  comparaveis: PaceRow[],
+  curva: Curva,
+  cfg: MesaConfig = MESA_PADRAO,
+): JanelaVenda {
+  const leads = comparaveis
+    .map((r) => antecedenciaLotou(r, cfg.ocupLotou))
+    .filter((l): l is number => l != null);
+  if (leads.length >= cfg.minEsgotadas)
+    return { dias: Math.round(medianaNum(leads)), fonte: "esgotadas", n: leads.length };
+  let dias = 0;
+  for (let L = 0; L <= 365; L++) if (capturaEm(curva, L) >= cfg.capturaJanela) dias = L;
+  return { dias, fonte: "curva", n: 0 };
+}
+
+/**
+ * "Lotou cedo": com a janela de venda do período, esgotou pelo menos `margemJanela` dias ANTES dela (janela de 30 dias e esgotou em
+ * D-45 = cedo; esgotou em D-30 = normal). Sem janela (chamada antiga): atingiu `ocupLotou` antes de D-`leadCedo` e, em alguma
+ * antecedência, a captura ficou `ppAcima` p.p. acima da curva normal. Vendido em D-90/60/30 em ocupação da frota (atual) contra a
+ * ocupação normal (curva × ocupação final da data).
  */
 export function detectarLotouCedo(
   row: PaceRow,
   curva: Curva,
   cfg: MesaConfig = MESA_PADRAO,
+  janela: JanelaVenda | null = null,
 ): DataLotou | null {
   const L = antecedenciaLotou(row, cfg.ocupLotou);
-  if (L == null || L < cfg.leadCedo) return null;
+  if (L == null) return null;
+  if (janela ? L < janela.dias + cfg.margemJanela : L < cfg.leadCedo) return null;
   let ppMax = -Infinity;
   let ppEm = 0;
   for (const l of LEADS_COMPARA) {
@@ -111,7 +161,7 @@ export function detectarLotouCedo(
       ppEm = l;
     }
   }
-  if (ppMax < cfg.ppAcima) return null;
+  if (!janela && ppMax < cfg.ppAcima) return null;
   const frota = histFleet(row);
   const fin = soldAt(row, 0);
   const comp = (l: number): Comparativo => ({
@@ -128,6 +178,7 @@ export function detectarLotouCedo(
     vendido: { 90: comp(90), 60: comp(60), 30: comp(30) },
     diariaPaga: diariaEntre(row, 0, null).media,
     curva,
+    janela,
   };
 }
 
@@ -250,6 +301,15 @@ export function analisarMesa(
 ): Perda[] {
   const curvas = new Map<string, Curva | null>();
   const parecidasCache = new Map<string, PaceRow[]>();
+  // Datas do mesmo mês e categoria (todos os anos, sem eventos móveis): base da janela de venda de cada data.
+  const doMes = new Map<string, PaceRow[]>();
+  for (const x of payload.linhas) {
+    if (x.d >= payload.hoje || payload.cal[x.d]?.[1]) continue;
+    const k = `${x.c}|${Number(x.d.slice(5, 7))}`;
+    const l = doMes.get(k);
+    if (l) l.push(x);
+    else doMes.set(k, [x]);
+  }
   const out: Perda[] = [];
   for (const r of payload.linhas) {
     if (r.d < cfg.desde || r.d >= payload.hoje) continue;
@@ -271,7 +331,8 @@ export function analisarMesa(
       curvas.set(ck, curva);
     }
     if (!curva) continue;
-    const det = detectarLotouCedo(r, curva, cfg);
+    const outros = (doMes.get(`${r.c}|${mes}`) ?? []).filter((x) => x.d !== r.d);
+    const det = detectarLotouCedo(r, curva, cfg, janelaVenda(outros, curva, cfg));
     if (!det) continue;
     const vc = vendidasCedo(r, curva, det.lotouEm);
     const pk = `${r.c}|${mes}`;
@@ -670,6 +731,8 @@ export type Licao = {
   adiantamentoPp: number | null;
   adiantamentoEm: number | null;
   esgotaEm: number | null;
+  /** Janela normal de venda do período (antecedência em que costuma esgotar): esgotar antes dela é que é cedo. */
+  janela: number | null;
   premio: number | null;
   perda: Faixa;
   /** Medianas absolutas (só para tooltip). */
@@ -696,6 +759,7 @@ export function licoes(perdas: Perda[]): Licao[] {
       adiantamentoPp: mediana(itens.map((p) => p.ppMax)),
       adiantamentoEm: mediana(itens.map((p) => p.ppEm)),
       esgotaEm: mediana(itens.map((p) => p.lotouEm)),
+      janela: mediana(itens.flatMap((p) => (p.janela ? [p.janela.dias] : []))),
       premio: mediana(num(itens.map((p) => p.premio))),
       perda: itens.reduce(
         (a, p) => ({ min: a.min + (p.perda?.min ?? 0), max: a.max + (p.perda?.max ?? 0) }),

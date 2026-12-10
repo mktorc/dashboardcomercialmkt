@@ -7,6 +7,7 @@ import {
   horaNY,
   indiceSazonal,
   pickup,
+  pickupSemanal,
   prepararReservas,
   preco,
   resumoProximos,
@@ -209,5 +210,42 @@ describe("exibição", () => {
     expect(nomeCategoria("Midsize Suv")).toBe("Midsize SUV");
     expect(nomeCategoria("SUV Executive 7 Seats")).toBe("SUV Executive 7 Seats");
     expect(nomeCategoria("Mini Van 8 Seats")).toBe("Mini Van 8 Seats");
+  });
+});
+
+describe("ritmo semanal e categorias fora", () => {
+  it("categoria Extra fica fora da análise", () => {
+    const rs = prepararReservas([
+      row({ pick_up_at: "2025-03-10T10:00:00+00:00", created_at: "2025-03-01T15:00:00Z" }),
+      row({
+        pick_up_at: "2025-03-10T10:00:00+00:00",
+        created_at: "2025-03-01T15:00:00Z",
+        car_category: "Extra",
+      }),
+    ]);
+    expect(rs.map((r) => r.categoria)).toEqual(["Midsize Suv"]);
+  });
+
+  it("compara a semana com a mesma semana de 364 dias antes, na mesma data", () => {
+    // hoje = quarta 10/12/2025; semana de 15/12 (seg) a 21/12; ano anterior = 16/12/2024 a 22/12/2024
+    const reservas = [
+      ...Array.from({ length: 6 }, () =>
+        row({ pick_up_at: "2025-12-16T10:00:00+00:00", created_at: "2025-11-01T15:00:00Z" }),
+      ),
+      ...Array.from({ length: 5 }, () =>
+        row({ pick_up_at: "2024-12-17T10:00:00+00:00", created_at: "2024-11-01T15:00:00Z" }),
+      ),
+      // feita no ano anterior DEPOIS da data equivalente: entra só no final
+      row({ pick_up_at: "2024-12-18T10:00:00+00:00", created_at: "2024-12-15T15:00:00Z" }),
+    ];
+    const sem = pickupSemanal(prepararReservas(reservas), "2025-12-10", TODAS, 2);
+    expect(sem[0]!.inicio).toBe("2025-12-08");
+    expect(sem[1]).toEqual({
+      inicio: "2025-12-15",
+      otb: 6,
+      otbAnoAnterior: 5,
+      finalAnoAnterior: 6,
+      variacao: 6 / 5 - 1,
+    });
   });
 });

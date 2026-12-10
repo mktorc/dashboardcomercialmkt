@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Curva } from "./captura-categoria";
+import { capturaEm, type Curva } from "./captura-categoria";
 import type { PaceCal, PaceRow } from "./occupancy-pace";
 import {
   agruparMesesVizinhos,
@@ -27,6 +27,7 @@ import {
   avisoMinimo,
   datasParecidas,
   detectarLotouCedo,
+  janelaVenda,
   diariaMediaDatas,
   perdaEstimada,
   precoMinimo,
@@ -83,6 +84,33 @@ describe("lotou cedo", () => {
     const normal = linha("x", "SUV", [70, 40, 35, 31, 30, 28, 25, 22, 21, 20]);
     expect(detectarLotouCedo(normal, CURVA, { ...configSemPp(), ppAcima: 60 })).toBeNull();
   });
+  it("com janela de venda: cedo só quem esgota 7+ dias antes da janela do período", () => {
+    // cedo esgota em D-35
+    const j = (dias: number) => ({ dias, fonte: "esgotadas" as const, n: 5 });
+    expect(detectarLotouCedo(cedo, CURVA, configSemPp(), j(35))).toBeNull(); // dentro da janela
+    expect(detectarLotouCedo(cedo, CURVA, configSemPp(), j(30))).toBeNull(); // só 5 dias antes
+    const d = detectarLotouCedo(cedo, CURVA, configSemPp(), j(28))!; // 7 dias antes
+    expect(d.lotouEm).toBe(35);
+    expect(d.janela).toEqual(j(28));
+    // com janela, a regra antiga dos 20 p.p. não vale mais
+    expect(detectarLotouCedo(cedo, CURVA, { ...configSemPp(), ppAcima: 99 }, j(20))).not.toBeNull();
+  });
+  it("janela = mediana de quando as outras datas do mês esgotaram; sem 3 esgotadas, pela curva", () => {
+    const esg = (n: number) =>
+      linha(
+        `x${n}`,
+        "SUV",
+        Array.from({ length: 10 }, () => n),
+      );
+    expect(janelaVenda([esg(20), esg(30), esg(40)], CURVA)).toEqual({
+      dias: 30,
+      fonte: "esgotadas",
+      n: 3,
+    });
+    const pela = janelaVenda([esg(20)], CURVA);
+    expect(pela.fonte).toBe("curva");
+    expect(capturaEm(CURVA, pela.dias)).toBeGreaterThanOrEqual(0.9);
+  });
   it("limites configuráveis", () => {
     expect(detectarLotouCedo(cedo, CURVA, { ...configSemPp(), leadCedo: 40 })).toBeNull();
   });
@@ -95,6 +123,9 @@ function configSemPp() {
     fechouBem: 0.85,
     diasUltimas: 14,
     desde: "2024-01-01",
+    margemJanela: 7,
+    minEsgotadas: 3,
+    capturaJanela: 0.9,
   };
 }
 

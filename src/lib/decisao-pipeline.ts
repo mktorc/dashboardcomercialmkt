@@ -1,0 +1,306 @@
+/**
+ * Monta a decisão de cada data × categoria a partir dos dados das abas (ocupação, histórico de preço, mercado, lição da Dinheiro
+ * na mesa e pickup da categoria). Função pura: a tela Prioridades e o registro diário das sugestões usam a MESMA conta.
+ */
+import { normCategoria, rateKey } from "./categoria";
+import { capturaDecisao, curvaCategoria, type Curva } from "./captura-categoria";
+import {
+  diffPct,
+  extrasCost,
+  latestExtrasByCompetitor,
+  marketOf,
+  priceLevel,
+  withKnownExtras,
+  type OurRate,
+} from "./competitiveness";
+import type { SnapshotRow } from "./competitive-data";
+import { ageDays } from "./competitiveness-view";
+import {
+  NA_JANELA,
+  RULE_VERSION,
+  decidir,
+  faixaOtima,
+  grupoDe,
+  sinalOcc,
+  type Decisao,
+  type HistEscolha,
+  type PickupCategoria,
+} from "./decisao";
+import { padraoParaData, type Previsao } from "./dinheiro-mesa";
+import { addDays, dayPace, windowAnalysis, type PaceModel } from "./occupancy-pace";
+import { TOL_PADRAO, pontosEpoca, quadranteDia, type PontoEpoca } from "./preco-analise";
+import {
+  DEFAULT_CRIT,
+  NO_PRICE,
+  priorityRows,
+  type PriceCtx,
+  type PriorityRow,
+} from "./prioridades";
+
+export type PrecoDe = (date: string, category: string) => PriceCtx;
+
+/** Nossa tarifa por data × categoria; com extras, soma 1 motorista adicional e 1 bebê conforto lidos no nosso site. */
+export function mapaNossas(rates: OurRate[], comExtras: boolean): Map<string, number> {
+  return new Map(
+    rates.map((r) => {
+      const dias = r.extras?.dias ?? 7;
+      const extra = comExtras && r.extras ? extrasCost(r.extras, dias) / dias : 0;
+      return [rateKey(r.pickupDate, r.category), r.dailyRate + extra] as [string, number];
+    }),
+  );
+}
+
+/** Coletas de concorrência por data × categoria (com extras, coleta sem leitura usa o último valor do mesmo concorrente). */
+export function agruparColetas(
+  snaps: SnapshotRow[],
+  comExtras: boolean,
+): Map<string, SnapshotRow[]> {
+  const efetivas = comExtras ? withKnownExtras(snaps, latestExtrasByCompetitor(snaps)) : snaps;
+  const g = new Map<string, SnapshotRow[]>();
+  for (const r of efetivas) {
+    if (!r.category) continue;
+    const k = rateKey(r.pickupAt.slice(0, 10), r.category);
+    const l = g.get(k);
+    if (l) l.push(r);
+    else g.set(k, [r]);
+  }
+  return g;
+}
+
+/** Posição de preço (nossa tarifa × mediana dos concorrentes) de cada data × categoria, com cache. */
+export function criarPrecoDe(o: {
+  ours: Map<string, number>;
+  groups: Map<string, SnapshotRow[]>;
+  now: string;
+  moeda: string;
+  comExtras: boolean;
+}): PrecoDe {
+  const cache = new Map<string, PriceCtx>();
+  return (date, category) => {
+    const k = rateKey(date, category);
+    const hit = cache.get(k);
+    if (hit) return hit;
+    const mine = o.ours.get(k) ?? null;
+    const m = marketOf(o.groups.get(k) ?? [], o.now, o.moeda, o.comExtras);
+    const pct = mine != null ? diffPct(mine, m.median) : null;
+    const ctx: PriceCtx =
+      mine == null || m.median == null
+        ? { ...NO_PRICE, ourRate: mine, currency: o.moeda, n: m.n }
+        : {
+            level: priceLevel(pct, m.n),
+            pct,
+            n: m.n,
+            median: m.median,
+            min: m.min,
+            max: m.max,
+            reliable: m.reliable,
+            partial: m.partial,
+            ourRate: mine,
+            currency: o.moeda,
+            lastCollectedAt: m.lastCollectedAt,
+          };
+    cache.set(k, ctx);
+    return ctx;
+  };
+}
+
+/** Linha da Prioridades (data × categoria, ver priorityRows): é o que a decisão lê. */
+export type LinhaDecisao = PriorityRow;
+
+/** Decisor com cache: ocupação da Gestão, faixa ótima da Faixa de preço, mercado da Competitividade, lição da Dinheiro na mesa. */
+export function criarDecisor(ctx: {
+  model: PaceModel;
+  base: string;
+  priceOf: PrecoDe;
+  now: string;
+  /** Lição da Dinheiro na mesa por `categoria|mês`. */
+  prevPorMes: Map<string, Previsao>;
+  /** Pickup da categoria no mês por `categoria normalizada|AAAA-MM`. */
+  pickupPorCatMes: Map<string, PickupCategoria>;
+}): (r: LinhaDecisao) => Decisao | null {
+  const { model, base, priceOf, now, prevPorMes, pickupPorCatMes } = ctx;
+  const payload = model.payload;
+  const cache = new Map<string, Decisao | null>();
+  const hist = new Map<string, HistEscolha>();
+  const pts = new Map<string, PontoEpoca[]>();
+  const curvas = new Map<string, Curva | null>();
+  const pontos = (k: string, f: Parameters<typeof pontosEpoca>[1]) => {
+    let v = pts.get(k);
+    if (!v) pts.set(k, (v = pontosEpoca(payload, f)));
+    return v;
+  };
+  return (r) => {
+    const k = `${r.date}|${r.category}`;
+    if (cache.has(k)) return cache.get(k)!;
+    let out: Decisao | null = null;
+    const pr = model.byKey.get(k);
+    if (pr && r.gap != null) {
+      const p = priceOf(r.date, r.category);
+      const q = quadranteDia(
+        r,
+        [pr],
+        windowAnalysis(model, [pr], r.date, base).janela,
+        payload.de,
+        TOL_PADRAO,
+        p.ourRate,
+      );
+      if (q) {
+        const mes = Number(r.date.slice(5, 7));
+        const saz = payload.cal[r.date]?.[0] ?? null;
+        const hk = `${r.category}|${mes}|${saz}`;
+        let h = hist.get(hk);
+        if (!h) {
+          h = faixaOtima(
+            pontos(`${r.category}|m${mes}`, { categoria: r.category, mes, sazonalidade: null }),
+            saz
+              ? pontos(`${r.category}|s${saz}`, {
+                  categoria: r.category,
+                  mes: null,
+                  sazonalidade: saz,
+                })
+              : [],
+          );
+          h = {
+            ...h,
+            rotulo:
+              h.fonte === "mes"
+                ? new Date(2000, mes - 1, 1).toLocaleDateString("pt-BR", { month: "long" })
+                : h.fonte === "sazonalidade" && saz
+                  ? `sazonalidade ${saz}`
+                  : undefined,
+          };
+          hist.set(hk, h);
+        }
+        let cv = curvas.get(hk);
+        if (cv === undefined) {
+          cv = curvaCategoria(payload.linhas, base, payload.de, payload.cal, r.category, mes, saz);
+          curvas.set(hk, cv);
+        }
+        out = decidir({
+          date: r.date,
+          category: r.category,
+          lead: r.lead,
+          frota: r.capacity,
+          vagos: r.vacant,
+          tarifa: p.ourRate,
+          occ: sinalOcc(q.ocupacao),
+          gapPp: r.gap,
+          gapCarros: q.gapCarros,
+          ritmo: q.ritmo,
+          ritmoAtual: q.ritmoAtual,
+          ritmoRef: q.ritmoRef,
+          ritmoAno: q.ano,
+          captura: cv ? capturaDecisao(cv, r.lead, base) : null,
+          padrao: padraoParaData(prevPorMes.get(`${r.category}|${mes}`), r.date),
+          pickupCat:
+            pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
+          hist: h,
+          evento: !!payload.cal[r.date]?.[1],
+          mercado: {
+            n: p.n,
+            pct: p.pct,
+            mediana: p.median,
+            idadeDias: p.lastCollectedAt ? ageDays(p.lastCollectedAt, now) : null,
+          },
+        });
+      }
+    }
+    cache.set(k, out);
+    return out;
+  };
+}
+
+/** Até quantos dias à frente o registro diário olha (além disso a fila não tem "Agora" nem "Última chance"). */
+export const HORIZONTE_REGISTRO = 180;
+
+/** Linha nova de pricing_suggestion_log. */
+export type RegistroSugestao = {
+  snapshot_date: string;
+  pickup_date: string;
+  category: string;
+  lead_days: number;
+  action: string;
+  action_group: "baixar" | "subir" | "acao-comercial";
+  capture_window: "agora" | "ultima";
+  confidence: string;
+  urgency: string;
+  gap_pp: number | null;
+  gap_cars: number | null;
+  current_rate: number | null;
+  rate_source: string | null;
+  /** Quando a tarifa registrada foi lida (a mais recente no dia da sugestão pode ser de dias antes). */
+  rate_collected_at: string | null;
+  suggested_min: number | null;
+  suggested_max: number | null;
+  market_pct: number | null;
+  rule_version: string;
+};
+
+/**
+ * Sugestões de "Decidir hoje" (Baixar, Subir ou Revisar canais, na janela Agora/Última chance) de todas as categorias e datas
+ * até HORIZONTE_REGISTRO, com a configuração padrão e sem filtros: o que fica gravado não depende de quem abriu a tela.
+ */
+export function sugestoesDoDia(o: {
+  model: PaceModel;
+  base: string;
+  decide: (r: LinhaDecisao) => Decisao | null;
+  fonteTarifa: (
+    date: string,
+    category: string,
+  ) => { source: string | null; collectedAt: string | null } | null;
+}): RegistroSugestao[] {
+  const rows = priorityRows(
+    o.model,
+    o.base,
+    {
+      from: o.base,
+      to: addDays(o.base, HORIZONTE_REGISTRO),
+      category: null,
+      minLead: 0,
+      maxLead: HORIZONTE_REGISTRO,
+    },
+    DEFAULT_CRIT,
+  );
+  const out: RegistroSugestao[] = [];
+  for (const r of rows) {
+    const d = o.decide(r);
+    if (!d) continue;
+    const g = grupoDe(d.acao);
+    const janela = d.captura?.janela ?? null;
+    if ((g !== "baixar" && g !== "subir" && g !== "acao-comercial") || !NA_JANELA(janela)) continue;
+    out.push({
+      snapshot_date: o.base,
+      pickup_date: d.date,
+      category: d.category,
+      lead_days: d.lead,
+      action: d.acao,
+      action_group: g,
+      capture_window: janela as "agora" | "ultima",
+      confidence: d.confianca.nivel,
+      urgency: d.urgencia,
+      gap_pp: d.gapPp,
+      gap_cars: d.gapCarros,
+      current_rate: d.tarifa,
+      rate_source: d.tarifa != null ? (o.fonteTarifa(d.date, d.category)?.source ?? null) : null,
+      rate_collected_at:
+        d.tarifa != null ? (o.fonteTarifa(d.date, d.category)?.collectedAt ?? null) : null,
+      suggested_min: d.sugerido?.min ?? null,
+      suggested_max: d.sugerido?.max ?? null,
+      market_pct: d.mercado.pct,
+      rule_version: RULE_VERSION,
+    });
+  }
+  return out;
+}
+
+/** Gap (p.p.) de uma data × categoria lido na data-base `base` (mesma conta da Prioridades). */
+export function gapNaBase(model: PaceModel, date: string, category: string, base: string) {
+  const r = model.byKey.get(`${date}|${category}`);
+  return r ? dayPace(model, [r], date, base).gap : null;
+}
+
+/** Ano de referência escolhido para a esperada na data-base `base`. */
+export function referenciaNaBase(model: PaceModel, date: string, category: string, base: string) {
+  const r = model.byKey.get(`${date}|${category}`);
+  return r ? (windowAnalysis(model, [r], date, base).janela.escolhido?.key ?? null) : null;
+}

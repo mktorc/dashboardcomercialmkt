@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ExternalLink, Plane } from "lucide-react";
@@ -32,12 +33,9 @@ const dataTxt = (iso: string) => {
 const reais = (v: number | null) =>
   v == null ? "—" : `R$ ${v.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}`;
 
-/**
- * Datas exatas de passagem em promoção para Orlando/Miami (Melhores Destinos, 1x/dia). A data de ida é,
- * aproximadamente, a de retirada do carro: datas com passagem barata tendem a ter mais procura.
- */
-export function PromocoesAereas({ periodo }: { periodo: { from: string; to: string } }) {
-  const q = useQuery({
+/** Datas de passagem em promoção com ida no período (compartilhado com a Fila de decisões, mesmo cache). */
+export function usePromocoesAereas(periodo: { from: string; to: string }) {
+  return useQuery({
     queryKey: ["promocoes-aereas-datas", periodo.from, periodo.to],
     staleTime: 30 * 60_000,
     queryFn: async () => {
@@ -52,6 +50,17 @@ export function PromocoesAereas({ periodo }: { periodo: { from: string; to: stri
       return (data ?? []) as DataPromo[];
     },
   });
+}
+
+/**
+ * Datas exatas de passagem em promoção para Orlando/Miami (Melhores Destinos, 1x/dia). A data de ida é,
+ * aproximadamente, a de retirada do carro: datas com passagem barata tendem a ter mais procura.
+ */
+export function PromocoesAereas({ periodo }: { periodo: { from: string; to: string } }) {
+  // A lista fica recolhida: a linha de resumo basta para saber se há datas com mais procura.
+  const [aberto, setAberto] = useState(false);
+  const q = usePromocoesAereas(periodo);
+
   if (q.isLoading) return null;
   if (q.error)
     return (
@@ -89,43 +98,55 @@ export function PromocoesAereas({ periodo }: { periodo: { from: string; to: stri
           </p>
         ) : (
           <>
-            <p className="rounded-md bg-primary/10 px-3 py-2 text-sm">
-              <b>Segurar preço:</b> {dias.length} {dias.length === 1 ? "data" : "datas"} de ida com
-              passagem em promoção no período. Espere mais procura nesses dias.
-            </p>
-            <ul className="max-h-80 divide-y divide-border overflow-y-auto text-sm">
-              {dias.map((d) => {
-                const destinos = [...new Set(d.itens.map((i) => DESTINO[i.destino]))].join(" e ");
-                const origens = [...new Set(d.itens.map((i) => i.origem_nome ?? i.origem_code))];
-                return (
-                  <li key={d.ida} className="flex items-center gap-3 py-1.5">
-                    <span className="w-20 shrink-0 text-xs font-medium">{dataTxt(d.ida)}</span>
-                    <span className="min-w-0 flex-1 truncate">
-                      <b>{destinos}</b> a partir de <b>{reais(d.min.preco)}</b>
-                      <span className="text-muted-foreground">
-                        {" "}
-                        · {d.min.origem_nome ?? d.min.origem_code}
-                        {d.min.cia && ` · ${d.min.cia}`} · volta {d.min.volta.slice(8, 10)}/
-                        {d.min.volta.slice(5, 7)}
+            <button
+              type="button"
+              onClick={() => setAberto((v) => !v)}
+              aria-expanded={aberto}
+              className="flex w-full items-center justify-between gap-2 rounded-md bg-primary/10 px-3 py-2 text-left text-sm hover:bg-primary/15"
+            >
+              <span>
+                <b>Segurar preço:</b> {dias.length} {dias.length === 1 ? "data" : "datas"} de ida
+                com passagem em promoção no período. Espere mais procura nesses dias.
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {aberto ? "recolher" : "ver datas"}
+              </span>
+            </button>
+            {aberto ? (
+              <ul className="max-h-80 divide-y divide-border overflow-y-auto text-sm">
+                {dias.map((d) => {
+                  const destinos = [...new Set(d.itens.map((i) => DESTINO[i.destino]))].join(" e ");
+                  const origens = [...new Set(d.itens.map((i) => i.origem_nome ?? i.origem_code))];
+                  return (
+                    <li key={d.ida} className="flex items-center gap-3 py-1.5">
+                      <span className="w-20 shrink-0 text-xs font-medium">{dataTxt(d.ida)}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        <b>{destinos}</b> a partir de <b>{reais(d.min.preco)}</b>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {d.min.origem_nome ?? d.min.origem_code}
+                          {d.min.cia && ` · ${d.min.cia}`} · volta {d.min.volta.slice(8, 10)}/
+                          {d.min.volta.slice(5, 7)}
+                        </span>
                       </span>
-                    </span>
-                    <InfoTip label="Origens">
-                      {origens.length} {origens.length === 1 ? "origem" : "origens"}:{" "}
-                      {origens.join(", ")}. {d.itens.length} combinações de ida e volta.
-                    </InfoTip>
-                    <a
-                      href={d.min.link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="shrink-0 text-muted-foreground hover:text-foreground"
-                      aria-label="Abrir matéria"
-                    >
-                      <ExternalLink className="size-3.5" />
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
+                      <InfoTip label="Origens">
+                        {origens.length} {origens.length === 1 ? "origem" : "origens"}:{" "}
+                        {origens.join(", ")}. {d.itens.length} combinações de ida e volta.
+                      </InfoTip>
+                      <a
+                        href={d.min.link}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 text-muted-foreground hover:text-foreground"
+                        aria-label="Abrir matéria"
+                      >
+                        <ExternalLink className="size-3.5" />
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
           </>
         )}
       </Card>
