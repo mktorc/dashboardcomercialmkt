@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import type { FocoDecisao } from "@/components/precificacao/foco";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, Info, SlidersHorizontal, X } from "lucide-react";
 import { coletarPeriodo } from "@/lib/coleta-periodo.functions";
@@ -157,16 +158,19 @@ export function Competitividade({
   range,
   onRangeChange,
   onAbrirPrioridades,
+  foco,
 }: {
   range: Range;
   onRangeChange: (r: Range) => void;
   /** "Ver nas Prioridades": categoria (null = todas) e período. */
   onAbrirPrioridades?: ((category: string | null, range: Range) => void) | undefined;
+  /** "Por quê?" do pilar Mercado: abre na categoria com a data selecionada. */
+  foco?: FocoDecisao | null | undefined;
 }) {
   const snaps = useCompetitorSnapshots();
   const pace = usePace();
   const rates = useOurRates();
-  const [cat, setCat] = useState(ALL);
+  const [cat, setCat] = useState(foco?.category ?? ALL);
   const [comp, setComp] = useState(ALL);
   const [sort, setSort] = useState<SortKey>("diferenca");
   const [bandsTela, setBands] = useState<ViewBands>(VIEW_BANDS);
@@ -176,7 +180,10 @@ export function Competitividade({
     [bandsTela.significant],
   );
   const [staleAfter, setStaleAfter] = useState(STALE_AFTER_DAYS);
-  const [selRaw, setSel] = useState<Sel>(null);
+  // Vindo de um "por quê?" do pilar Mercado: a data da decisão já selecionada.
+  const [selRaw, setSel] = useState<Sel>(
+    foco ? { date: foco.date, category: foco.category } : null,
+  );
   const coletar = useServerFn(coletarPeriodo);
   const [pedido, setPedido] = useState<string | null>(null);
   // Concorrentes ocultos na régua (clique na legenda); a mediana da régua é refeita sem eles.

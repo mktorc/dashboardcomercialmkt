@@ -32,6 +32,13 @@ import { DemandaPreco } from "@/components/precificacao/DemandaPreco";
 import { ResultadoDecisoes } from "@/components/precificacao/ResultadoDecisoes";
 import { ComoAvaliamos } from "@/components/precificacao/ComoAvaliamos";
 import {
+  ABA_DO_PILAR,
+  mesDaData,
+  type FocoDecisao,
+  type PilarNome,
+} from "@/components/precificacao/foco";
+import { addDays } from "@/lib/occupancy-pace";
+import {
   PrecificacaoSidebar,
   type PricingNavItem,
 } from "@/components/precificacao/PrecificacaoSidebar";
@@ -200,16 +207,59 @@ export function PricingHubView({
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [secao]);
-  // Link "Conferir já" da aba Dinheiro na mesa: abre a Prioridades nessa categoria e período.
-  const [catPrioridades, setCatPrioridades] = useState<{ cat: string | null; n: number } | null>(
-    null,
-  );
+  // Link "Conferir já" da aba Dinheiro na mesa: abre a Prioridades nessa categoria e período (e, na volta de um "por quê?",
+  // com o detalhe da data aberto).
+  const [catPrioridades, setCatPrioridades] = useState<{
+    cat: string | null;
+    n: number;
+    sel?: string;
+  } | null>(null);
+  // "Por quê?" de um pilar: a aba de apoio abre filtrada na data × categoria; `volta` guarda o período e a categoria da fila.
+  const [foco, setFoco] = useState<
+    (FocoDecisao & { n: number; volta: { range: Range; cat: string | null } }) | null
+  >(null);
   // Links "Ver nas Prioridades" das abas de apoio: período e categoria (null = todas).
   const abrirPrioridades = (cat: string | null, r: Range) => {
+    setFoco(null);
     setRange(r);
     setCatPrioridades((c) => ({ cat, n: (c?.n ?? 0) + 1 }));
     setSecao("prioridades");
   };
+  const abrirPorque = (
+    pilar: PilarNome,
+    d: { date: string; category: string },
+    cat: string | null,
+  ) => {
+    const alvo = ABA_DO_PILAR[pilar].secao as Section;
+    setFoco((f) => ({ ...d, pilar, n: (f?.n ?? 0) + 1, volta: { range, cat } }));
+    // A Gestão lê o período compartilhado com a fila: abre no mês da data (a volta devolve o período da fila).
+    if (alvo === "gestao") setRange(mesDaData(d.date, todayIso()));
+    if (alvo === "competitividade") setRangeComp({ from: d.date, to: addDays(d.date, 7) });
+    setSecao(alvo);
+  };
+  // Volta à fila como estava (período, categoria) com o detalhe da data aberto.
+  const restaurarFila = () => {
+    if (!foco) return;
+    setRange(foco.volta.range);
+    setCatPrioridades((c) => ({
+      cat: foco.volta.cat,
+      n: (c?.n ?? 0) + 1,
+      sel: `${foco.date}|${foco.category}`,
+    }));
+    setFoco(null);
+  };
+  const voltarDecisao = () => {
+    restaurarFila();
+    setSecao("prioridades");
+  };
+  // Botão voltar do navegador: chegar na fila com um "por quê?" aberto também restaura o detalhe.
+  useEffect(() => {
+    if (secao === "prioridades" && foco) restaurarFila();
+    // Saiu da aba do "por quê?" para outra (menu): o caminho de volta deixa de valer.
+    else if (foco && secao !== ABA_DO_PILAR[foco.pilar].secao) setFoco(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [secao]);
+  const focoAqui = foco && ABA_DO_PILAR[foco.pilar].secao === secao ? foco : null;
 
   return (
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
@@ -252,12 +302,26 @@ export function PricingHubView({
           </div>
         </header>
         <div className="mx-auto w-full max-w-6xl space-y-3 px-2 py-3 sm:space-y-4 sm:p-6">
+          {focoAqui ? (
+            <Card className="flex flex-wrap items-center justify-between gap-2 border-primary/40 bg-primary/5 p-3 text-sm">
+              <span>
+                Por quê? <b>{focoAqui.pilar}</b> da decisão de <b>{focoAqui.category}</b> em{" "}
+                <b>{focoAqui.date.split("-").reverse().join("/")}</b>: esta aba abriu nessa data e
+                categoria.
+              </span>
+              <Button size="sm" variant="outline" onClick={voltarDecisao}>
+                ← Voltar para a decisão
+              </Button>
+            </Card>
+          ) : null}
           {secao === "prioridades" ? (
             <Prioridades
               key={catPrioridades?.n ?? 0}
               range={range}
               onRangeChange={setRange}
               categoriaInicial={catPrioridades?.cat ?? null}
+              detalheInicial={catPrioridades?.sel ?? null}
+              onPorque={abrirPorque}
             />
           ) : secao === "resultados" ? (
             <ResultadoDecisoes />
@@ -265,22 +329,34 @@ export function PricingHubView({
             <OcupacaoEsperada />
           ) : secao === "gestao" ? (
             <GestaoOcupacao
+              key={focoAqui?.n ?? 0}
               range={range}
               onRangeChange={setRange}
               onAbrirPrioridades={abrirPrioridades}
+              foco={focoAqui}
             />
           ) : secao === "faixa-preco" ? (
-            <FaixaPrecoEpoca onAbrirPrioridades={abrirPrioridades} />
+            <FaixaPrecoEpoca
+              key={focoAqui?.n ?? 0}
+              onAbrirPrioridades={abrirPrioridades}
+              foco={focoAqui}
+            />
           ) : secao === "mesa" ? (
             <DinheiroNaMesa onAbrirPrioridades={abrirPrioridades} />
           ) : secao === "competitividade" ? (
             <Competitividade
+              key={focoAqui?.n ?? 0}
               range={rangeComp}
               onRangeChange={setRangeComp}
               onAbrirPrioridades={abrirPrioridades}
+              foco={focoAqui}
             />
           ) : secao === "demanda" ? (
-            <DemandaPreco onAbrirPrioridades={() => setSecao("prioridades")} />
+            <DemandaPreco
+              key={focoAqui?.n ?? 0}
+              onAbrirPrioridades={() => setSecao("prioridades")}
+              foco={focoAqui}
+            />
           ) : (
             <>
               {isLoading ? (

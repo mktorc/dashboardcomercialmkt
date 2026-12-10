@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import type { FocoDecisao } from "@/components/precificacao/foco";
 import {
   Bar,
   BarChart,
@@ -128,8 +129,17 @@ function corCelula(p: LinhaPickup | undefined): string {
   return v >= 0 ? `rgb(22 163 74 / ${a})` : `rgb(220 38 38 / ${a})`;
 }
 
-export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () => void }) {
+export function DemandaPreco({
+  onAbrirPrioridades,
+  foco,
+}: {
+  onAbrirPrioridades?: () => void;
+  /** "Por quê?" do pilar Demanda: destaca a célula da categoria no mês da data. */
+  foco?: FocoDecisao | null | undefined;
+}) {
   const q = useDemandaPreco();
+  // Rola até a célula do "por quê?" uma vez só (não a cada nova renderização).
+  const rolou = useRef(false);
   const { hoje, dados: m } = q;
   const pace = usePace();
   const quinzenas = useMemo(
@@ -301,6 +311,15 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
           ) : fila.carregando && pace.data ? (
             <p className="text-xs text-muted-foreground">Carregando a fila das Prioridades…</p>
           ) : null}
+          {foco ? (
+            <p className="rounded-md border border-primary/40 bg-primary/5 p-2 text-xs">
+              Destacado: <b>{foco.category}</b> em <b>{mesTxt(foco.date.slice(0, 7))}</b>, o mês da
+              decisão de {foco.date.split("-").reverse().join("/")}.
+              {efeito
+                ? ` ${efeitoPickupTxt(efeito.porMes.get(`${normCategoria(foco.category)}|${foco.date.slice(0, 7)}`))}`
+                : ""}
+            </p>
+          ) : null}
           <div className="overflow-x-auto">
             <div
               className="grid min-w-[520px] gap-1 text-xs"
@@ -321,11 +340,26 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
                   </div>
                   {mesesPk.map((mes) => {
                     const p = m.pk.find((x) => x.categoria === c && x.mes === mes);
+                    const alvo =
+                      !!foco &&
+                      c !== TODAS &&
+                      mes === foco.date.slice(0, 7) &&
+                      normCategoria(c) === normCategoria(foco.category);
                     return (
                       <Tooltip key={mes}>
                         <TooltipTrigger asChild>
                           <div
-                            className="flex h-8 cursor-default items-center justify-center rounded-md text-xs font-medium tabular-nums"
+                            ref={
+                              alvo
+                                ? (el) => {
+                                    if (el && !rolou.current) {
+                                      rolou.current = true;
+                                      el.scrollIntoView({ block: "center" });
+                                    }
+                                  }
+                                : undefined
+                            }
+                            className={`flex h-8 cursor-default items-center justify-center rounded-md text-xs font-medium tabular-nums ${alvo ? "outline outline-2 outline-offset-1 outline-foreground" : ""}`}
                             style={{ background: corCelula(p) }}
                             aria-label={`${nomeCategoria(c)} ${mesTxt(mes)}`}
                           >

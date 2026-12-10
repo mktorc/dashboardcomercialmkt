@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ABA_DO_PILAR, type AbrirPorque } from "@/components/precificacao/foco";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, ArrowDown, ArrowUp, Info, Megaphone, Minus, Plane } from "lucide-react";
@@ -571,7 +572,16 @@ const ICONE: Record<IconeAcao, typeof ArrowDown> = {
   manter: Minus,
 };
 
-function BlocoSinal({ p, detalheTooltip }: { p: BlocoPilar; detalheTooltip: string }) {
+function BlocoSinal({
+  p,
+  detalheTooltip,
+  onPorque,
+}: {
+  p: BlocoPilar;
+  detalheTooltip: string;
+  /** "Por quê?": abre a aba que sustenta o pilar, já na data × categoria. */
+  onPorque?: (() => void) | undefined;
+}) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -582,6 +592,19 @@ function BlocoSinal({ p, detalheTooltip }: { p: BlocoPilar; detalheTooltip: stri
           </div>
           <div className="text-base font-semibold tabular-nums leading-tight">{p.valor}</div>
           <div className="truncate text-xs text-muted-foreground">{p.conclusao}</div>
+          {onPorque ? (
+            <button
+              type="button"
+              className="text-[11px] font-medium text-primary hover:underline"
+              title={`Abrir ${ABA_DO_PILAR[p.nome].nome} nesta data e categoria`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onPorque();
+              }}
+            >
+              por quê? →
+            </button>
+          ) : null}
         </div>
       </TooltipTrigger>
       <TooltipContent className="max-w-xs text-xs">
@@ -618,7 +641,9 @@ function Cartao({
   leitura,
   promo,
   infoDia,
+  onPorque,
 }: {
+  onPorque?: AbrirPorque | undefined;
   infoDia?: ((category: string, date: string) => InfoDia | undefined) | undefined;
   /** Datas do bloco com passagem aérea em promoção (data de ida). */
   promo: string[];
@@ -739,9 +764,21 @@ function Cartao({
         </div>
       </div>
       <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg bg-muted/30 p-3">
-        <BlocoSinal p={po} detalheTooltip={`${detalheOcupacao(d)} ${totalTxt}`} />
-        <BlocoSinal p={pm} detalheTooltip={detalheMercado(d, moeda)} />
-        <BlocoSinal p={ph} detalheTooltip={detalheHistorico(d, moeda)} />
+        <BlocoSinal
+          p={po}
+          detalheTooltip={`${detalheOcupacao(d)} ${totalTxt}`}
+          onPorque={onPorque && (() => onPorque(po.nome, d))}
+        />
+        <BlocoSinal
+          p={pm}
+          detalheTooltip={detalheMercado(d, moeda)}
+          onPorque={onPorque && (() => onPorque(pm.nome, d))}
+        />
+        <BlocoSinal
+          p={ph}
+          detalheTooltip={detalheHistorico(d, moeda)}
+          onPorque={onPorque && (() => onPorque(ph.nome, d))}
+        />
       </div>
       {leitura || ajuste ? (
         <div className="mt-2 space-y-0.5 text-xs text-indigo-700 dark:text-indigo-300">
@@ -839,7 +876,15 @@ const OCC_VIZ: Record<string, string> = {
  * A decisão de uma data no detalhe: ação, nível, os 4 pilares, a confiança e a vizinhança.
  * Mesma conta e mesmos textos do cartão da fila (é a mesma Decisao, num bloco de um dia).
  */
-export function DecisaoDaData({ d, moeda }: { d: Decisao; moeda: string }) {
+export function DecisaoDaData({
+  d,
+  moeda,
+  onPorque,
+}: {
+  d: Decisao;
+  moeda: string;
+  onPorque?: AbrirPorque | undefined;
+}) {
   const b = agruparBlocos([d])[0]!;
   const acao = etiquetaAcao(b, moeda);
   const Icone = ICONE[acao.icone];
@@ -887,10 +932,19 @@ export function DecisaoDaData({ d, moeda }: { d: Decisao; moeda: string }) {
           <p className="text-xs text-muted-foreground">{motivoVerificar(b).oQueFazer}</p>
         ) : null}
         <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/30 p-3">
-          <BlocoSinal p={po} detalheTooltip={detalheOcupacao(d)} />
-          <BlocoSinal p={pm} detalheTooltip={detalheMercado(d, moeda)} />
-          <BlocoSinal p={ph} detalheTooltip={detalheHistorico(d, moeda)} />
-          <BlocoSinal p={pd} detalheTooltip={DICA_DEMANDA} />
+          {[
+            { p: po, t: detalheOcupacao(d) },
+            { p: pm, t: detalheMercado(d, moeda) },
+            { p: ph, t: detalheHistorico(d, moeda) },
+            { p: pd, t: DICA_DEMANDA },
+          ].map(({ p, t }) => (
+            <BlocoSinal
+              key={p.nome}
+              p={p}
+              detalheTooltip={t}
+              onPorque={onPorque && (() => onPorque(p.nome, d))}
+            />
+          ))}
         </div>
         <div className="space-y-0.5 text-xs">
           <p className="font-medium">{exp.resumo}</p>
@@ -1021,7 +1075,10 @@ export function FilaDecisoes({
   repetindo = [],
   promoDatas = new Set<string>(),
   infoDia,
+  onPorque,
 }: {
+  /** "Por quê?" de cada pilar do card: abre a aba de apoio filtrada. */
+  onPorque?: AbrirPorque | undefined;
   /** Nível e ocupação de cada data (Prioridades), para o "ver dia a dia". */
   infoDia?: ((category: string, date: string) => InfoDia | undefined) | undefined;
   /** Datas de ida com passagem aérea em promoção (Promoções aéreas). */
@@ -1078,6 +1135,7 @@ export function FilaDecisoes({
       repetindo={repetindo}
       promo={b.itens.map((x) => x.date).filter((x) => promoDatas.has(x))}
       infoDia={infoDia}
+      onPorque={onPorque}
     />
   );
   const compacta = (b: Bloco) => <LinhaCompacta key={b.key} b={b} onOpen={onOpen} />;

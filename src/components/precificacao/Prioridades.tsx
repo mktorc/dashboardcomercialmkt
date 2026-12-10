@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AbrirPorque, PilarNome } from "@/components/precificacao/foco";
 import { AlertTriangle, ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -158,11 +159,19 @@ export function Prioridades({
   range,
   onRangeChange,
   categoriaInicial,
+  detalheInicial,
+  onPorque,
 }: {
   range: Range;
   onRangeChange: (r: Range) => void;
   /** Abre já filtrada nesta categoria (link "Conferir já" da aba Dinheiro na mesa). */
   categoriaInicial?: string | null;
+  /** Abre já com o detalhe desta data × categoria (`data|categoria`), na volta de um "por quê?". */
+  detalheInicial?: string | null;
+  /** "Por quê?" de um pilar: a categoria filtrada agora (null = todas) vai junto para o caminho de volta. */
+  onPorque?:
+    | ((pilar: PilarNome, d: { date: string; category: string }, cat: string | null) => void)
+    | undefined;
 }) {
   const q = usePace();
   if (q.isLoading) return <Card className="p-6 text-sm text-muted-foreground">Carregando…</Card>;
@@ -180,6 +189,8 @@ export function Prioridades({
       range={range}
       onRangeChange={onRangeChange}
       categoriaInicial={categoriaInicial ?? null}
+      detalheInicial={detalheInicial ?? null}
+      onPorque={onPorque}
     />
   );
 }
@@ -190,12 +201,18 @@ function Painel({
   range,
   onRangeChange,
   categoriaInicial,
+  detalheInicial,
+  onPorque,
 }: {
   payload: NonNullable<ReturnType<typeof usePace>["data"]>["payload"];
   geradoEm: string;
   range: Range;
   onRangeChange: (r: Range) => void;
   categoriaInicial: string | null;
+  detalheInicial: string | null;
+  onPorque?:
+    | ((pilar: PilarNome, d: { date: string; category: string }, cat: string | null) => void)
+    | undefined;
 }) {
   const snaps = useCompetitorSnapshots();
   const rates = useOurRates();
@@ -229,7 +246,10 @@ function Painel({
   // Muda a cada filtro: os grupos do ranking voltam ao tamanho inicial.
   const [filtroVersao, setFiltroVersao] = useState(0);
   const setShown = (_: number) => setFiltroVersao((v) => v + 1);
-  const [selKey, setSelKey] = useState<string | null>(null);
+  const [selKey, setSelKey] = useState<string | null>(detalheInicial);
+  const porque: AbrirPorque | undefined = onPorque
+    ? (pilar, d) => onPorque(pilar, d, cat === ALL ? null : cat)
+    : undefined;
   const [month, setMonth] = useState<string | null>(null);
 
   // Antecedência atual: a data-base é sempre hoje (nunca se compara uma data em D-49 com a ocupação histórica de D-7).
@@ -578,6 +598,7 @@ function Painel({
             filtroAtivo={filtroTxt || null}
             onLimparFiltro={() => setFiltroDia(null)}
             infoDia={infoDia}
+            onPorque={porque}
           />
 
           <div>
@@ -640,6 +661,7 @@ function Painel({
         groups={groups}
         moeda={moeda}
         comExtras={comExtras}
+        onPorque={porque}
       />
     </div>
   );
@@ -1247,7 +1269,9 @@ function Detalhe({
   groups,
   moeda,
   comExtras,
+  onPorque,
 }: {
+  onPorque?: AbrirPorque | undefined;
   row: LinhaTela | null;
   /** A mesma decisão da fila (ação, nível, pilares). */
   decisao: Decisao | null;
@@ -1336,7 +1360,7 @@ function Detalhe({
 
               <TabsContent value="decisao" className="space-y-3">
                 {decisao ? (
-                  <DecisaoDaData d={decisao} moeda={moeda} />
+                  <DecisaoDaData d={decisao} moeda={moeda} onPorque={onPorque} />
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     {row.gap == null

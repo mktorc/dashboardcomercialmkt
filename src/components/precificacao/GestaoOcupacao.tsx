@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import type { FocoDecisao } from "@/components/precificacao/foco";
 import {
   CartesianGrid,
   Line,
@@ -109,10 +110,13 @@ export function GestaoOcupacao({
   range,
   onRangeChange,
   onAbrirPrioridades,
+  foco,
 }: {
   range: Range;
   onRangeChange: (r: Range) => void;
   onAbrirPrioridades?: AbrirPrioridades | undefined;
+  /** "Por quê?" do pilar Ocupação: abre com a categoria e o detalhe da data. */
+  foco?: FocoDecisao | null | undefined;
 }) {
   const q = usePace();
   if (q.isLoading)
@@ -142,6 +146,7 @@ export function GestaoOcupacao({
       range={range}
       onRangeChange={onRangeChange}
       onAbrirPrioridades={onAbrirPrioridades}
+      foco={foco}
     />
   );
 }
@@ -151,14 +156,18 @@ function Painel({
   range,
   onRangeChange,
   onAbrirPrioridades,
+  foco,
 }: {
   payload: PacePayload;
   range: Range;
   onRangeChange: (r: Range) => void;
   onAbrirPrioridades?: AbrirPrioridades | undefined;
+  foco?: FocoDecisao | null | undefined;
 }) {
   const { from, to } = range;
-  const [cat, setCat] = useState(ALL);
+  const [cat, setCat] = useState(
+    foco && payload.categorias.includes(foco.category) ? foco.category : ALL,
+  );
   const [base, setBaseRaw] = useState(payload.hoje);
   const [bands, setBands] = useState<GapBands>(DEFAULT_BANDS);
   const [tol, setTol] = useState<Tolerancias>(TOL_PADRAO);
@@ -173,7 +182,7 @@ function Painel({
     [rates.data],
   );
   const [filtroAcao, setFiltroAcao] = useState<GrupoAcao | "todos">("todos");
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(foco?.date ?? null);
 
   // Data-base: padrão hoje; nunca depois de hoje (o histórico do benchmark só vai até hoje) nem antes do início dos dados.
   const setBase = (v: string) =>

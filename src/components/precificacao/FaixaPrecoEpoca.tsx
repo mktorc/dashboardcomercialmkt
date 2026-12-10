@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import type { FocoDecisao } from "@/components/precificacao/foco";
 import {
   CartesianGrid,
   ResponsiveContainer,
@@ -74,8 +75,11 @@ function proximoMes(hoje: string, mes: number): Range {
 /** Análise separada: que faixa da NOSSA diária final rendeu mais faturamento por veículo em uma época (datas passadas, 2024 em diante). */
 export function FaixaPrecoEpoca({
   onAbrirPrioridades,
+  foco,
 }: {
   onAbrirPrioridades?: ((category: string | null, range: Range) => void) | undefined;
+  /** "Por quê?" do pilar Nosso histórico: abre na categoria e no mês da data. */
+  foco?: FocoDecisao | null | undefined;
 } = {}) {
   const q = usePace();
   if (q.isLoading)
@@ -99,19 +103,28 @@ export function FaixaPrecoEpoca({
         mais).
       </Card>
     );
-  return <Painel payload={q.data.payload} onAbrirPrioridades={onAbrirPrioridades} />;
+  return (
+    <Painel payload={q.data.payload} onAbrirPrioridades={onAbrirPrioridades} foco={foco ?? null} />
+  );
 }
 
 function Painel({
   payload,
   onAbrirPrioridades,
+  foco,
 }: {
   payload: PacePayload;
   onAbrirPrioridades?: ((category: string | null, range: Range) => void) | undefined;
+  foco: FocoDecisao | null;
 }) {
-  const [cat, setCat] = useState(ALL);
+  const [cat, setCat] = useState(
+    foco && payload.categorias.includes(foco.category) ? foco.category : ALL,
+  );
   // Abre no mês da janela de ação (daqui a ~30 dias): comparar dentro da mesma época é o que dá sentido à faixa.
-  const [mes, setMes] = useState(() => String(Number(addDays(payload.hoje, 30).slice(5, 7))));
+  // Vindo de um "por quê?", no mês da data da decisão.
+  const [mes, setMes] = useState(() =>
+    String(Number((foco?.date ?? addDays(payload.hoje, 30)).slice(5, 7))),
+  );
   const [saz, setSaz] = useState(ALL);
   // Abre com as mesmas faixas da decisão das Prioridades (US$ 5, ao menos 5 datas): a faixa destacada é a que a fila usa.
   const [largura, setLargura] = useState(DECISAO_PADRAO.histLargura);
