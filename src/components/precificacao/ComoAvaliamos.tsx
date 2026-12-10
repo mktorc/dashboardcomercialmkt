@@ -138,7 +138,7 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
         </AjudaItem>
         <AjudaItem nome="ADR">diária média paga, com desconto, sem taxas e extras.</AjudaItem>
         <AjudaItem nome="Procura × preço">
-          cada mês contra um mês médio do ano. Preço subindo menos que a procura no pico = espaço
+          cada mês contra a média dos 12 meses em volta dele (sem a distorção do crescimento). Preço subindo menos que a procura no pico = espaço
           para cobrar mais.
         </AjudaItem>
       </Ajuda>

@@ -105,14 +105,19 @@ export function PickupChart({
                   if (typeof v !== "number") return "—";
                   const c = item?.payload?.[`${item.dataKey}Carros`];
                   const cap = item?.payload?.["capacidade"];
-                  return typeof c === "number" && typeof cap === "number"
-                    ? `${v.toFixed(0)}% · ${c} de ${cap}`
-                    : `${v.toFixed(0)}%`;
+                  // Texto opcional por série (ex.: quais datas o ponto cobre).
+                  const txt = item?.payload?.[`${item.dataKey}Txt`];
+                  const base =
+                    typeof c === "number" && typeof cap === "number"
+                      ? `${v.toFixed(0)}% · ${c} de ${cap}`
+                      : `${v.toFixed(0)}%`;
+                  return typeof txt === "string" && txt ? `${base} · ${txt}` : base;
                 }}
                 contentStyle={{ fontSize: 12 }}
               />
               {(extras ?? []).map((e) => (
-                <Line isAnimationActive={false}
+                <Line
+                  isAnimationActive={false}
                   key={e.key}
                   type="monotone"
                   dataKey={e.key}
@@ -128,7 +133,8 @@ export function PickupChart({
                   connectNulls={false}
                 />
               ))}
-              <Line isAnimationActive={false}
+              <Line
+                isAnimationActive={false}
                 type="monotone"
                 dataKey="esperada"
                 name={esperadaNome}
@@ -138,7 +144,8 @@ export function PickupChart({
                 dot={{ r: 3 }}
                 connectNulls={false}
               />
-              <Line isAnimationActive={false}
+              <Line
+                isAnimationActive={false}
                 type="monotone"
                 dataKey="atual"
                 name="Atual"

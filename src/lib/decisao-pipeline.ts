@@ -17,15 +17,18 @@ import type { SnapshotRow } from "./competitive-data";
 import { ageDays } from "./competitiveness-view";
 import {
   NA_JANELA,
+  EPOCA_LOTA_MIN,
   RULE_VERSION,
   decidir,
   faixaOtima,
   grupoDe,
   sinalOcc,
   type Decisao,
+  type EpocaLota,
   type HistEscolha,
   type PickupCategoria,
 } from "./decisao";
+import { ocupacaoQuinzenal } from "./demanda-preco";
 import { padraoParaData, type Previsao } from "./dinheiro-mesa";
 import { addDays, dayPace, windowAnalysis, type PaceModel } from "./occupancy-pace";
 import { TOL_PADRAO, pontosEpoca, quadranteDia, type PontoEpoca } from "./preco-analise";
@@ -120,6 +123,14 @@ export function criarDecisor(ctx: {
 }): (r: LinhaDecisao) => Decisao | null {
   const { model, base, priceOf, now, prevPorMes, pickupPorCatMes } = ctx;
   const payload = model.payload;
+  // Quinzenas em que a frota inteira costuma lotar (anos anteriores, até hoje).
+  const quinzenas = ocupacaoQuinzenal(payload.linhas, now.slice(0, 10));
+  const epocaDe = (date: string): EpocaLota | null => {
+    const x = quinzenas[(Number(date.slice(5, 7)) - 1) * 2 + (Number(date.slice(8, 10)) > 15 ? 1 : 0)];
+    return x && x.ocupacao != null && x.ocupacao >= EPOCA_LOTA_MIN
+      ? { rotulo: x.rotulo, ocupacao: x.ocupacao, diasLotados: x.diasLotados, dias: x.dias }
+      : null;
+  };
   const cache = new Map<string, Decisao | null>();
   const hist = new Map<string, HistEscolha>();
   const pts = new Map<string, PontoEpoca[]>();
@@ -195,6 +206,7 @@ export function criarDecisor(ctx: {
           pickupCat:
             pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
           hist: h,
+          epoca: epocaDe(r.date),
           evento: !!payload.cal[r.date]?.[1],
           mercado: {
             n: p.n,

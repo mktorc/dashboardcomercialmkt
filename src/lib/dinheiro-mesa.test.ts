@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { capturaEm, type Curva } from "./captura-categoria";
 import type { PaceCal, PaceRow } from "./occupancy-pace";
 import {
+  coberturaTxt,
   agruparMesesVizinhos,
   ACAO_MESA_PADRAO,
   acaoMesa,
@@ -548,5 +549,15 @@ describe("célula do mapa do ano", () => {
       "Esgotou cedo em 3 anos, mas os últimos clientes pagaram o mesmo preço: sem sinal de que dava para cobrar mais",
     );
     expect(celulaMapa({ anos: [2025], datas: 1, min: 0.3, max: 0.4 }).tipo).toBe("sem-sinal"); // nunca "US$ 0"
+  });
+});
+
+describe("cobertura da curva atual", () => {
+  it("diz quais datas o ponto cobre", () => {
+    expect(coberturaTxt(["2027-01-09", "2027-01-01", "2027-01-05"], 31)).toBe(
+      "só 01/01–09/01 (3 de 31 datas)",
+    );
+    expect(coberturaTxt(["2027-01-01"], 31)).toBe("só 01/01 (1 de 31 datas)");
+    expect(coberturaTxt(["2027-01-01", "2027-01-02"], 2)).toBe("todas as 2 datas");
   });
 });

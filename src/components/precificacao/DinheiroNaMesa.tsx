@@ -25,6 +25,7 @@ import {
   mapaAno,
   faixaLeadDe,
   curvasComparacao,
+  mesHoje,
   datasAcima,
   previsoes,
   tarifaProximasDoMes,
@@ -576,12 +577,29 @@ function OndeRepete({
               ) : null}
               {escolhido && sel === k && x.curva && x.fin != null ? (
                 <div onClick={(e) => e.stopPropagation()}>
+                  {(() => {
+                    const mh = sit
+                      ? mesHoje(payload.linhas, sit.category, sit, x.curva, x.fin, hoje)
+                      : null;
+                    return mh ? (
+                      <p className="mb-2 text-xs">
+                        <b>Hoje, mês inteiro ({mh.datas} datas):</b> {Math.round(mh.atual * 100)}%
+                        vendido · ritmo normal nas mesmas antecedências:{" "}
+                        {Math.round(mh.normal * 100)}%.{" "}
+                        <span className="text-muted-foreground">
+                          É o número da Gestão da ocupação. Na curva abaixo, cada ponto só tem as
+                          datas que já chegaram àquela antecedência (passe o mouse para ver quais).
+                        </span>
+                      </p>
+                    ) : null;
+                  })()}
                   <PickupChart
                     title="Ocupação da frota por antecedência"
                     data={curvasComparacao(payload.linhas, l, x.curva, x.fin, sit, hoje).map(
                       (p) => ({
                         label: p.label,
                         atual: p.atual,
+                        atualTxt: p.atualTxt,
                         esperada: p.normal,
                         tipica: p.tipica,
                       }),
@@ -596,7 +614,7 @@ function OndeRepete({
                       },
                     ]}
                     yMax={100}
-                    note="Atual: % da frota já vendida nas próximas datas do mês. Ritmo normal: média de TODAS as datas do mês (as que lotam e as que não lotam), por isso termina abaixo de 100%. Anos que esgotaram cedo: a média só das datas que lotaram antes da hora."
+                    note="Atual: % da frota já vendida nas próximas datas do mês, cada ponto só com as datas que já chegaram àquela antecedência (em D-30, só as retiradas até 30 dias de hoje; o mês inteiro está na linha acima do gráfico). Ritmo normal: média de TODAS as datas do mês (as que lotam e as que não lotam), por isso termina abaixo de 100%. Anos que esgotaram cedo: a média só das datas que lotaram antes da hora."
                   />
                 </div>
               ) : null}

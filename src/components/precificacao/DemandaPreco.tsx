@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   LabelList,
   Legend,
   Line,
@@ -34,7 +35,9 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   CFG,
+  LOTADO,
   MIN_BASE_SEMANA,
+  ocupacaoQuinzenal,
   TODAS,
   adrAntecedencia,
   nomeCategoria,
@@ -42,6 +45,7 @@ import {
   type LinhaPickup,
 } from "@/lib/demanda-preco";
 import { useDemandaPreco } from "@/components/precificacao/useDemandaPreco";
+import { usePace } from "@/lib/occupancy-pace";
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const mesTxt = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`;
@@ -122,6 +126,11 @@ function corCelula(p: LinhaPickup | undefined): string {
 export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () => void }) {
   const q = useDemandaPreco();
   const { hoje, dados: m } = q;
+  const pace = usePace();
+  const quinzenas = useMemo(
+    () => (pace.data?.payload ? ocupacaoQuinzenal(pace.data.payload.linhas, hoje) : null),
+    [pace.data, hoje],
+  );
   const [catFaixa, setCatFaixa] = useState<string>(TODAS);
   const [catSemana, setCatSemana] = useState<string>(TODAS);
   const [verDados, setVerDados] = useState(false);
@@ -167,7 +176,6 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
   const dadosSaz = m.saz.map((s) => ({
     mes: MESES[s.mes - 1],
     "Procura de brasileiros": emPct(s.mercado),
-    "Nossas locações": emPct(s.locacoes),
     "Nosso preço (ADR)": emPct(s.adr),
   }));
   // O que o gráfico diz, em frases: meses de pico (procura 10%+ acima da média) e se o preço acompanhou.
@@ -380,12 +388,14 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
         <Card className="space-y-3 p-4">
           <Titulo
             texto="Procura × nosso preço ao longo do ano"
-            sub="Cada linha mostra quanto o mês fica acima ou abaixo de um mês médio (0%). Se a procura sobe e o nosso preço não sobe junto, estamos cobrando pouco no pico."
+            sub="Cada linha mostra quanto o mês costuma ficar acima ou abaixo de um mês normal (0%), já descontado o crescimento da empresa. Se a procura sobe e o nosso preço não sobe junto, estamos cobrando pouco no pico. A ocupação da frota está no gráfico abaixo, por quinzena."
             info={
               <>
                 Procura de brasileiros = chegadas de brasileiros pelo aeroporto de Orlando (NTTO,
-                2017–2019 e 2022 em diante). Nossas locações e nosso preço: anos completos desde
-                ago/2023. Exemplo: “+30%” em julho = julho costuma ter 30% mais que um mês médio.
+                2017–2019 e 2022 em diante). Nosso preço = diária média. Dados nossos desde
+                ago/2023. Cada mês é comparado com a média dos 12 meses em volta dele, para o
+                crescimento da empresa não parecer temporada. Exemplo: “+30%” em julho = julho
+                costuma ter 30% mais que um mês normal.
                 {m.ultimoNtto
                   ? ` Último mês do NTTO: ${mesTxt(m.ultimoNtto.mes)}${m.ultimoNtto.preliminar ? " (preliminar)" : ""}.`
                   : ""}
@@ -437,7 +447,6 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
                 {(
                   [
                     ["Procura de brasileiros", COR.mercado],
-                    ["Nossas locações", COR.locacoes],
                     ["Nosso preço (ADR)", COR.adr],
                   ] as const
                 ).map(([serie, cor]) => (
@@ -482,7 +491,7 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
                     <TableHead>Mês</TableHead>
                     <TableHead className="text-right">Procura (Orlando)</TableHead>
                     <TableHead className="text-right">Procura (Flórida)</TableHead>
-                    <TableHead className="text-right">Nossas locações</TableHead>
+                    <TableHead className="text-right">Frota ocupada</TableHead>
                     <TableHead className="text-right">Nossas diárias</TableHead>
                     <TableHead className="text-right">Nosso preço</TableHead>
                   </TableRow>
@@ -502,6 +511,131 @@ export function DemandaPreco({ onAbrirPrioridades }: { onAbrirPrioridades?: () =
               </Table>
             </div>
           ) : null}
+        </Card>
+
+        <Card className="space-y-3 p-4">
+          <Titulo
+            texto="Ocupação da frota ao longo do ano"
+            sub={`Quanto da frota fica alugada em cada quinzena (média dos anos desde fev/2024). Acima de ${Math.round(LOTADO * 100)}% a frota está lotada: a procura é maior do que conseguimos atender e o sinal aparece no preço, não aqui.`}
+            info={
+              <>
+                Ocupação = diárias vendidas ÷ carros da frota em cada dia, contando os carros que
+                existiam na época (inclusive os vendidos depois). Mesma base da Gestão de ocupação.
+                Por quinzena para não dividir picos curtos entre dois meses, como o fim de ano
+                (20/12 a 06/01). Passe o mouse numa barra para ver os dias lotados e a diária média.
+              </>
+            }
+          />
+          {pace.isLoading ? (
+            <p className="text-sm text-muted-foreground">Carregando ocupação…</p>
+          ) : !quinzenas || !quinzenas.some((x) => x.ocupacao != null) ? (
+            <p className="text-sm text-muted-foreground">Sem dados de ocupação.</p>
+          ) : (
+            <>
+              <div className="h-64 w-full">
+                <ResponsiveContainer>
+                  <BarChart
+                    data={quinzenas.map((x) => ({
+                      ...x,
+                      pct: x.ocupacao == null ? null : Math.round(x.ocupacao * 100),
+                    }))}
+                    margin={{ top: 8, right: 12, bottom: 0, left: -12 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                    <XAxis
+                      dataKey="rotulo"
+                      tick={{ fontSize: 10 }}
+                      interval={0}
+                      angle={-45}
+                      textAnchor="end"
+                      height={44}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 11 }}
+                      domain={[0, 100]}
+                      tickFormatter={(v: number) => `${v}%`}
+                    />
+                    <ReferenceLine
+                      y={Math.round(LOTADO * 100)}
+                      stroke="#dc2626"
+                      strokeDasharray="4 3"
+                      label={{
+                        value: "frota lotada",
+                        position: "insideTopLeft",
+                        fontSize: 10,
+                        fill: "#dc2626",
+                      }}
+                    />
+                    <ChartTooltip
+                      contentStyle={{ fontSize: 12 }}
+                      content={({ active, payload }) => {
+                        const x = active
+                          ? (payload?.[0]?.payload as (typeof quinzenas)[number] | undefined)
+                          : undefined;
+                        if (!x || x.ocupacao == null) return null;
+                        return (
+                          <div className="rounded-md border bg-background p-2 text-xs shadow-sm">
+                            <p className="font-medium">{x.rotulo}</p>
+                            <p>Ocupação: {Math.round(x.ocupacao * 100)}%</p>
+                            <p>
+                              Dias lotados: {x.diasLotados} de {x.dias}
+                            </p>
+                            <p>Diária média: {usd(x.adr)}</p>
+                          </div>
+                        );
+                      }}
+                    />
+                    <Bar dataKey="pct" isAnimationActive={false} radius={[3, 3, 0, 0]}>
+                      {quinzenas.map((x) => (
+                        <Cell
+                          key={x.q}
+                          fill={
+                            (x.ocupacao ?? 0) >= 0.9
+                              ? "#dc2626"
+                              : (x.ocupacao ?? 0) >= 0.8
+                                ? COR.adr
+                                : COR.locacoes
+                          }
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="space-y-1 rounded-md bg-muted/40 p-3 text-sm">
+                <p className="text-xs font-medium text-muted-foreground">O que o gráfico diz</p>
+                {quinzenas.filter((x) => (x.ocupacao ?? 0) >= 0.9).length ? (
+                  <p>
+                    <b>Frota cheia ou quase</b> (90%+):{" "}
+                    {quinzenas
+                      .filter((x) => (x.ocupacao ?? 0) >= 0.9)
+                      .map(
+                        (x) =>
+                          `${x.rotulo} (${Math.round(x.ocupacao! * 100)}%, ${x.diasLotados} de ${x.dias} dias lotados)`,
+                      )
+                      .join(", ")}
+                    <span className="text-amber-700 dark:text-amber-300">
+                      {" "}
+                      · a procura aqui é maior do que conseguimos atender: dá para subir o preço
+                    </span>
+                  </p>
+                ) : null}
+                {quinzenas.filter((x) => x.ocupacao != null && x.ocupacao < 0.7).length ? (
+                  <p>
+                    <b>Sobra carro</b> (abaixo de 70%):{" "}
+                    {quinzenas
+                      .filter((x) => x.ocupacao != null && x.ocupacao < 0.7)
+                      .map((x) => `${x.rotulo} (${Math.round(x.ocupacao! * 100)}%)`)
+                      .join(", ")}
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · época para promoção ou preço mais baixo
+                    </span>
+                  </p>
+                ) : null}
+              </div>
+            </>
+          )}
         </Card>
 
         <Card className="space-y-3 p-4">

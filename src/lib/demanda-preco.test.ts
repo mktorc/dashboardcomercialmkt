@@ -6,6 +6,8 @@ import {
   anoAntes,
   horaNY,
   indiceSazonal,
+  ocupacaoQuinzenal,
+  diariasRodando,
   pickup,
   pickupSemanal,
   prepararReservas,
@@ -92,18 +94,35 @@ describe("preparação", () => {
 });
 
 describe("sazonalidade", () => {
-  it("índice ignora anos excluídos e incompletos", () => {
+  it("índice desconta o crescimento e ignora anos excluídos", () => {
     const pontos = [];
-    for (const ano of [2019, 2020, 2021, 2022])
-      for (let m = 1; m <= 12; m++)
-        pontos.push({
-          mes: `${ano}-${String(m).padStart(2, "0")}-01`,
-          valor: ano === 2020 ? 1 : m === 12 ? 200 : 100,
-        });
-    const idx = indiceSazonal(
-      pontos.filter((p) => !(p.mes.startsWith("2022") && p.mes > "2022-06")),
-    );
-    expect(idx[11]).toBeCloseTo(200 / (1300 / 12));
+    // 2017–2019 crescendo 5% ao mês, com janeiro sempre 30% acima da tendência; 2020 excluído.
+    for (let t = 0; t < 48; t++) {
+      const ano = 2017 + Math.floor(t / 12);
+      const m = (t % 12) + 1;
+      pontos.push({
+        mes: `${ano}-${String(m).padStart(2, "0")}-01`,
+        valor: ano === 2020 ? 999 : 100 * 1.05 ** t * (m === 1 ? 1.3 : 1),
+      });
+    }
+    const idx = indiceSazonal(pontos);
+    expect(idx[0]!).toBeGreaterThan(1.2);
+    const resto = idx.slice(1).map((x) => x!);
+    expect(Math.max(...resto) - Math.min(...resto)).toBeLessThan(0.02);
+    expect(idx.reduce((a, b) => a! + b!, 0)! / 12).toBeCloseTo(1);
+  });
+
+  it("frota ocupada espalha a locação pelos meses", () => {
+    const rs = prepararReservas([
+      row({
+        pick_up_at: "2025-12-30T10:00:00+00:00",
+        created_at: "2025-11-01T12:00:00Z",
+        rental_days: 5,
+      }),
+    ]);
+    const d = diariasRodando(rs);
+    expect(d.get("2025-12")).toBe(2);
+    expect(d.get("2026-01")).toBe(3);
   });
 });
 
@@ -247,5 +266,23 @@ describe("ritmo semanal e categorias fora", () => {
       finalAnoAnterior: 6,
       variacao: 6 / 5 - 1,
     });
+  });
+});
+
+describe("ocupação por quinzena", () => {
+  it("separa as quinzenas, conta dias lotados e ignora o futuro", () => {
+    const linhas = [
+      { d: "2025-12-10", f: 10, a: Array(5).fill(3), m: Array(5).fill(100) },
+      { d: "2025-12-24", f: 10, g: 10, a: Array(10).fill(3), m: Array(10).fill(200) },
+      { d: "2025-12-25", f: 10, a: Array(9).fill(3) },
+      { d: "2026-12-30", f: 10, a: Array(10).fill(3) },
+    ];
+    const q = ocupacaoQuinzenal(linhas, "2026-12-10");
+    expect(q[22]!.ocupacao).toBeCloseTo(0.5);
+    expect(q[23]!.ocupacao).toBeCloseTo(0.95);
+    expect(q[23]!.diasLotados).toBe(1);
+    expect(q[23]!.dias).toBe(2);
+    expect(q[23]!.adr).toBe(200);
+    expect(q[23]!.rotulo).toBe("2ª dez");
   });
 });

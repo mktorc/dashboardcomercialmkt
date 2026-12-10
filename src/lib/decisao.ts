@@ -8,7 +8,7 @@ import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captur
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-11-23.1";
+export const RULE_VERSION = "2026-12-10.1";
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -330,6 +330,13 @@ export const TEXTO_PADRAO_SUBIR =
   "este mês está repetindo o padrão de esgotar cedo: no passado, os últimos clientes pagaram mais";
 
 /** Lição da aba Dinheiro na mesa aplicada à decisão (só meses que esgotaram cedo em 2+ anos). */
+/** Quinzena do ano em que a frota inteira costuma lotar (aba Demanda & Preço, ocupação por quinzena). */
+export type EpocaLota = { rotulo: string; ocupacao: number; diasLotados: number; dias: number };
+/** A partir desta ocupação média da quinzena (anos anteriores) a época conta como "lota". */
+export const EPOCA_LOTA_MIN = 0.9;
+export const epocaTxt = (x: EpocaLota) =>
+  `${x.rotulo} costuma lotar (${Math.round(x.ocupacao * 100)}% de ocupação, ${x.diasLotados} de ${x.dias} dias com a frota cheia nos anos anteriores)`;
+
 export type PadraoMesa = { tipo: "repetindo"; subirPct: number } | { tipo: "nao-baixar" };
 
 export const TEXTO_VERIFICAR_EQUIV =
@@ -499,6 +506,8 @@ export type DecisaoEntrada = {
   padrao?: PadraoMesa | null;
   /** Pickup da categoria no mês vs ano anterior (aba Demanda & Preço); null sem base suficiente. */
   pickupCat?: PickupCategoria | null;
+  /** Quinzena da data, quando a frota costuma lotar nela (ocupação média ≥ EPOCA_LOTA_MIN); null fora disso. */
+  epoca?: EpocaLota | null;
 };
 
 export type Decisao = DecisaoEntrada & {
@@ -513,6 +522,8 @@ export type Decisao = DecisaoEntrada & {
   manterMotivo: string | null;
   /** Texto quando a ação veio da lição do passado (mês repetindo o padrão de esgotar cedo). */
   padraoMotivo: string | null;
+  /** Texto quando a época que lota mudou a ação (Baixar → Manter, ou Manter → Subir pouco). */
+  epocaMotivo?: string | null;
   /** Ocupação dentro da esperada mas pendendo para baixo e muito acima do mercado (vira Baixar pouco ou Manter com alerta). */
   alertaDentro?: string | null;
   /** Pickup da categoria no mês (4º pilar): sinal e se sustenta ou contradiz a ação. */
@@ -646,6 +657,43 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       manterMotivo = TEXTO_PADRAO_NAO_BAIXAR;
     }
   }
+  // Época que lota (a frota inteira costuma ficar cheia nesta quinzena): não baixar; no esperado, pender para subir pouco.
+  let epocaMotivo: string | null = null;
+  if (e.epoca && e.epoca.ocupacao >= EPOCA_LOTA_MIN && e.tarifa != null && !verificarMotivo) {
+    const ge = grupoDe(regra.acao);
+    if (ge === "baixar" && !manterMotivo) {
+      regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
+      sugerido = null;
+      epocaMotivo = `${epocaTxt(e.epoca)}: não baixar, a ocupação ainda tende a subir`;
+      manterMotivo = epocaMotivo;
+    } else if (
+      regra.acao === "manter" &&
+      !manterMotivo &&
+      !padraoMotivo &&
+      e.occ === "dentro" &&
+      (e.gapCarros ?? 0) >= 0 &&
+      sinalMerc !== "acima" &&
+      sinalHist !== "acima"
+    ) {
+      const s2 = precoSugerido(
+        {
+          tarifa: e.tarifa,
+          acao: "subir-pouco",
+          lead: e.lead,
+          mediana: e.mercado.mediana,
+          faixa: e.hist.faixa,
+          confMercado,
+          confHist,
+        },
+        cfg,
+      );
+      if (s2 && Math.abs(s2.min - e.tarifa) >= cfg.minMudanca) {
+        regra = { acao: "subir-pouco", forca: "media", umPilar: regra.umPilar };
+        sugerido = s2;
+        epocaMotivo = `${epocaTxt(e.epoca)} e a ocupação está no esperado: dá para subir um pouco`;
+      }
+    }
+  }
   // Subir/Baixar sempre com preço: sem preço, ou mudança menor que minMudanca, vira Manter.
   const g2 = grupoDe(regra.acao);
   if (
@@ -664,7 +712,9 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       ? { nivel: "media", motivos: [manterMotivo] }
       : padraoMotivo
         ? { nivel: "media", motivos: [padraoMotivo] }
-        : confianca({ acao: regra.acao, occ: e.occ, sinalHist, sinalMerc });
+        : epocaMotivo
+          ? { nivel: "media", motivos: [epocaMotivo] }
+          : confianca({ acao: regra.acao, occ: e.occ, sinalHist, sinalMerc });
   if (alertaDentro)
     conf = {
       nivel: menorNivel(conf.nivel, "media"),
@@ -698,6 +748,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     verificarMotivo,
     manterMotivo,
     padraoMotivo,
+    epocaMotivo,
     alertaDentro,
     sinalPickup: sp,
     evPickup,

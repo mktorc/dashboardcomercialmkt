@@ -162,33 +162,60 @@ export function preco(rs: Reserva[]): Preco {
 
 // ---------------------------------------------------------------- sazonalidade
 
-/** Índice por mês do calendário = média, entre anos completos, de (mês ÷ média mensal do ano). */
+/**
+ * Índice por mês do calendário, sem a distorção do crescimento: cada mês é dividido pela média
+ * móvel centrada de 12 meses em volta dele (2×12: 13 meses, pontas com peso ½). A média dos
+ * quocientes por mês do calendário é normalizada para que os 12 índices tenham média 1.
+ * Antes dividia pela média do ano fechado: num ano de crescimento forte, janeiro parecia fraco.
+ */
 export function indiceSazonal(pontos: { mes: string; valor: number | null }[]): (number | null)[] {
-  const porAno = new Map<number, Map<number, number>>();
+  const serie = new Map<string, number>();
   for (const p of pontos) {
     if (p.valor == null || !Number.isFinite(p.valor)) continue;
-    const ano = Number(p.mes.slice(0, 4));
-    if ((CFG.anosExcluidos as readonly number[]).includes(ano)) continue;
-    const m = porAno.get(ano) ?? new Map<number, number>();
-    m.set(Number(p.mes.slice(5, 7)), p.valor);
-    porAno.set(ano, m);
+    if ((CFG.anosExcluidos as readonly number[]).includes(Number(p.mes.slice(0, 4)))) continue;
+    serie.set(p.mes.slice(0, 7), p.valor);
   }
   const soma = Array<number>(12).fill(0);
-  let anos = 0;
-  for (const meses of porAno.values()) {
-    if (meses.size !== 12) continue;
-    const media = [...meses.values()].reduce((a, b) => a + b, 0) / 12;
-    if (!media) continue;
-    anos += 1;
-    for (const [m, v] of meses) soma[m - 1]! += v / media;
+  const n = Array<number>(12).fill(0);
+  for (const [mes, v] of serie) {
+    let total = 0;
+    let ok = true;
+    for (let k = -6; k <= 6 && ok; k++) {
+      const x = serie.get(somaMes(mes, k).slice(0, 7));
+      if (x == null) ok = false;
+      else total += Math.abs(k) === 6 ? x / 2 : x;
+    }
+    const media = total / 12;
+    if (!ok || !media) continue;
+    const m = Number(mes.slice(5, 7)) - 1;
+    soma[m]! += v / media;
+    n[m]! += 1;
   }
-  return soma.map((s) => (anos ? s / anos : null));
+  const brutos = soma.map((s, i) => (n[i] ? s / n[i]! : null));
+  const validos = brutos.filter((x): x is number => x != null);
+  if (validos.length < 12) return brutos;
+  const fator = validos.reduce((a, b) => a + b, 0) / 12;
+  return brutos.map((x) => (x == null ? null : x / fator));
+}
+
+/** Diárias rodando em cada mês (frota ocupada): espalha os dias de cada locação pelos meses em que o carro esteve fora. */
+export function diariasRodando(rs: Reserva[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of rs) {
+    const ini = diaMs(r.retirada);
+    for (let d = 0; d < r.dias; d++) {
+      const mes = new Date(ini + d * DIA).toISOString().slice(0, 7);
+      out.set(mes, (out.get(mes) ?? 0) + 1);
+    }
+  }
+  return out;
 }
 
 export type LinhaSazonal = {
   mes: number;
   mercado: number | null;
   florida: number | null;
+  /** Frota ocupada: diárias rodando no mês (não retiradas). */
   locacoes: number | null;
   diarias: number | null;
   adr: number | null;
@@ -209,7 +236,8 @@ export function sazonalidade(rs: Reserva[], ntto: NttoRow[], hoje: string): Linh
   const meses = [...porMes(rs).entries()].filter(([m]) => realizado(m, hoje));
   const mercado = indiceSazonal(ntto.map((n) => ({ mes: n.mes, valor: n.orlando })));
   const florida = indiceSazonal(ntto.map((n) => ({ mes: n.mes, valor: n.florida })));
-  const loc = indiceSazonal(meses.map(([mes, x]) => ({ mes, valor: x.length })));
+  const rodando = diariasRodando(rs);
+  const loc = indiceSazonal(meses.map(([mes]) => ({ mes, valor: rodando.get(mes) ?? 0 })));
   const dia = indiceSazonal(
     meses.map(([mes, x]) => ({ mes, valor: x.reduce((a, r) => a + r.dias, 0) })),
   );
@@ -575,4 +603,82 @@ export function pickupSemanal(
     });
   }
   return out;
+}
+
+// ---------------------------------------------------------------- ocupação por quinzena
+
+export type LinhaQuinzena = {
+  /** 0–23: (mês − 1) × 2 + (0 = dias 1–15, 1 = dias 16 em diante). */
+  q: number;
+  rotulo: string;
+  ocupacao: number | null;
+  diasLotados: number;
+  dias: number;
+  adr: number | null;
+};
+
+/** Mínimo para considerar a frota lotada num dia. */
+export const LOTADO = 0.95;
+const MES_CURTO = [
+  "jan",
+  "fev",
+  "mar",
+  "abr",
+  "mai",
+  "jun",
+  "jul",
+  "ago",
+  "set",
+  "out",
+  "nov",
+  "dez",
+];
+
+/**
+ * Ocupação real da frota (diárias vendidas ÷ frota da época, com os carros depois vendidos) por quinzena do ano,
+ * somando todos os anos com dado (de `desde` até ontem). Mede o teto: num pico com frota cheia a ocupação para em ~100%.
+ */
+export function ocupacaoQuinzenal(
+  linhas: { d: string; f: number; g?: number; a: number[]; m?: number[] }[],
+  hoje: string,
+  desde = "2024-02-01",
+): LinhaQuinzena[] {
+  const porDia = new Map<string, { v: number; c: number; rev: number; pagas: number }>();
+  for (const r of linhas) {
+    if (r.d < desde || r.d >= hoje.slice(0, 10)) continue;
+    const x = porDia.get(r.d) ?? { v: 0, c: 0, rev: 0, pagas: 0 };
+    x.v += r.a.length;
+    x.c += r.g ?? r.f;
+    for (const p of r.m ?? [])
+      if (p > 0) {
+        x.rev += p;
+        x.pagas += 1;
+      }
+    porDia.set(r.d, x);
+  }
+  const out: LinhaQuinzena[] = Array.from({ length: 24 }, (_, q) => ({
+    q,
+    rotulo: `${q % 2 ? "2ª" : "1ª"} ${MES_CURTO[Math.floor(q / 2)]}`,
+    ocupacao: null,
+    diasLotados: 0,
+    dias: 0,
+    adr: null,
+  }));
+  const soma = out.map(() => ({ v: 0, c: 0, rev: 0, pagas: 0 }));
+  for (const [d, x] of porDia) {
+    if (!x.c) continue;
+    const q = (Number(d.slice(5, 7)) - 1) * 2 + (Number(d.slice(8, 10)) > 15 ? 1 : 0);
+    const s = soma[q]!;
+    s.v += x.v;
+    s.c += x.c;
+    s.rev += x.rev;
+    s.pagas += x.pagas;
+    out[q]!.dias += 1;
+    if (x.v / x.c >= LOTADO) out[q]!.diasLotados += 1;
+  }
+  return out.map((o, i) => ({
+    ...o,
+    ocupacao: soma[i]!.c ? soma[i]!.v / soma[i]!.c : null,
+    adr: soma[i]!.pagas ? soma[i]!.rev / soma[i]!.pagas : null,
+  }));
 }

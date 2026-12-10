@@ -929,14 +929,56 @@ export function curvasComparacao(
   const media = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
   return leads.map((L) => {
     const tip = media(passadas.map((r) => soldAt(r, L) / histFleet(r)));
-    const at = media(atuais.filter((r) => dias(r.d) <= L).map((r) => soldAt(r, L) / r.f));
+    // Cada ponto só tem as datas que já chegaram a D-L: em D-30, só as retiradas até 30 dias de hoje.
+    const cob = atuais.filter((r) => dias(r.d) <= L);
+    const at = media(cob.map((r) => soldAt(r, L) / r.f));
     return {
       label: `D-${L}`,
       tipica: tip != null ? Math.round(tip * 100) : null,
       normal: Math.round(capturaEm(curva, L) * fin * 100),
       atual: at != null ? Math.round(at * 100) : null,
+      atualTxt: cob.length
+        ? coberturaTxt(
+            cob.map((r) => r.d),
+            atuais.length,
+          )
+        : null,
     };
   });
+}
+
+const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+/** "só 01/01–09/01 (9 de 31 datas)" ou "todas as 31 datas". */
+export function coberturaTxt(datas: string[], total: number): string {
+  const xs = [...datas].sort();
+  if (xs.length >= total) return `todas as ${total} datas`;
+  const faixa = xs.length === 1 ? ddmm(xs[0]!) : `${ddmm(xs[0]!)}–${ddmm(xs[xs.length - 1]!)}`;
+  return `só ${faixa} (${xs.length} de ${total} datas)`;
+}
+
+/**
+ * Mês inteiro hoje: cada próxima data na sua própria antecedência (o mesmo número da Gestão da ocupação),
+ * contra o ritmo normal nas mesmas antecedências.
+ */
+export function mesHoje(
+  rows: PaceRow[],
+  category: string,
+  sit: Pick<Situacao, "datas"> | null,
+  curva: Pick<Curva, "pontos">,
+  fin: number,
+  hoje: string,
+): { atual: number; normal: number; datas: number } | null {
+  const xs = (sit?.datas ?? [])
+    .map((d) => rows.find((r) => r.d === d && r.c === category))
+    .filter((r): r is PaceRow => !!r && r.f > 0);
+  if (!xs.length) return null;
+  const dias = (d: string) => Math.round((Date.parse(d) - Date.parse(hoje)) / 86400000);
+  const frota = xs.reduce((a, r) => a + r.f, 0);
+  return {
+    atual: xs.reduce((a, r) => a + soldAt(r, dias(r.d)), 0) / frota,
+    normal: xs.reduce((a, r) => a + capturaEm(curva, dias(r.d)) * fin * r.f, 0) / frota,
+    datas: xs.length,
+  };
 }
 
 /** Aviso da Prioridades para uma categoria × mês "repetindo o padrão". */
