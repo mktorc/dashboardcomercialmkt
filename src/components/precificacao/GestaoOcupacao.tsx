@@ -57,6 +57,7 @@ import {
   dayPace,
   windowOccupancy,
   gapLevel,
+  revenueRow,
   rowsByDate,
   summarize,
   usePace,
@@ -817,16 +818,54 @@ function Pickup({
   const data = useMemo(() => {
     const dates: string[] = [];
     for (let d = from; d <= to; d = addDays(d, 1)) if (byDate.has(d)) dates.push(d);
-    return CURVE_LEADS.map((L) => {
+    // Faturamento e diárias com preço das datas `ds`, vendidas até a antecedência L (reserva feita em D-L ou antes).
+    const receita = (ds: DayPace[], L: number) => {
+      let v = 0;
+      let p = 0;
+      for (const d of ds)
+        for (const r of byDate.get(d.date) ?? []) {
+          const x = revenueRow(r, L);
+          if (x) {
+            v += x.v;
+            p += x.p;
+          }
+        }
+      return { v, p };
+    };
+    const usd = (n: number) => `US$ ${Math.round(n)}`;
+    return CURVE_LEADS.map((L, i) => {
       const ds = dates
         .map((d) => dayPace(model, byDate.get(d)!, d, base, L))
         .filter((d) => d.atual != null && d.esperada != null);
       const avg = (f: (d: DayPace) => number) =>
         ds.length ? Math.round((ds.reduce((x, d) => x + f(d), 0) / ds.length) * 1000) / 10 : null;
+      // Diária média do que já estava vendido em D-L; e a do que foi vendido no trecho desde a antecedência anterior (mesmas datas).
+      const ate = receita(ds, L);
+      const prev = i > 0 ? CURVE_LEADS[i - 1]! : null;
+      const antes = prev != null ? receita(ds, prev) : null;
+      const tv = antes ? ate.v - antes.v : 0;
+      const tp = antes ? ate.p - antes.p : 0;
+      const acum = ate.p
+        ? `já vendido até D-${L}: US$ ${Math.round(ate.v / ate.p)} (${ate.p} diárias)`
+        : "";
+      const trecho = antes
+        ? tp > 0
+          ? `${tp} diárias vendidas de D-${prev} a D-${L}`
+          : `nada vendido de D-${prev} a D-${L}`
+        : "vendido antes de D-90";
       return {
         label: `D-${L}`,
         atual: avg((d) => d.atual!),
         esperada: avg((d) => d.esperada!),
+        // Barra = diária do trecho (em D-90, de tudo vendido até ali).
+        diaria: antes
+          ? tp > 0
+            ? Math.round((tv / tp) * 100) / 100
+            : null
+          : ate.p
+            ? Math.round((ate.v / ate.p) * 100) / 100
+            : null,
+        diariaTxt: [trecho, acum].filter(Boolean).join(" · "),
         n: ds.length,
       };
     });
@@ -835,7 +874,8 @@ function Pickup({
     <PickupChart
       title="Curva de pickup do período"
       data={data}
-      note="Cada ponto usa só as datas do período que já alcançaram aquela antecedência na data-base; antecedências que ainda não chegaram ficam sem ocupação atual, sem previsão. A esperada de cada data é a do melhor dos 2 últimos anos (média da semana da data)."
+      diaria
+      note="Cada ponto usa só as datas do período que já alcançaram aquela antecedência na data-base; antecedências que ainda não chegaram ficam sem ocupação atual, sem previsão. A esperada de cada data é a do melhor dos 2 últimos anos (média da semana da data). Barras embaixo: diária média (preço pago) do que foi vendido em cada trecho, desde a antecedência anterior, para ver se a ocupação subiu com preço maior, igual ou menor."
     />
   );
 }

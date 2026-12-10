@@ -1,5 +1,8 @@
 import {
+  Bar,
+  BarChart,
   CartesianGrid,
+  LabelList,
   Line,
   LineChart,
   ReferenceDot,
@@ -30,7 +33,10 @@ export function PickupChart({
   marcas,
   hoje,
   yMax = 100,
+  diaria = false,
 }: {
+  /** Gráfico de barras alinhado embaixo (como a evolução do marketing): `diaria` = diária média do trecho (US$), `diariaTxt` no balão. */
+  diaria?: boolean;
   /** Topo do eixo Y em % (padrão 100). */
   yMax?: number;
   title: string;
@@ -52,6 +58,15 @@ export function PickupChart({
 }) {
   const has = data.some((d) => d.atual != null || d.esperada != null);
   const destaque = extras !== undefined;
+  // Eixo das barras justo na faixa dos valores (não a partir de 0), para a variação de preço aparecer; os valores vão escritos nas barras.
+  const dv = data.map((d) => d["diaria"]).filter((v): v is number => typeof v === "number");
+  const dMin = dv.length ? Math.min(...dv) : 0;
+  const dMax = dv.length ? Math.max(...dv) : 0;
+  const folga = Math.max(5, (dMax - dMin) * 0.25);
+  const dDomain: [number, number] = [
+    Math.max(0, Math.floor((dMin - folga) / 5) * 5),
+    Math.ceil((dMax + folga / 2) / 5) * 5,
+  ];
   return (
     <Card className="flex h-full flex-col gap-2 p-4">
       <div className="flex items-center gap-1.5">
@@ -78,10 +93,15 @@ export function PickupChart({
       ) : (
         <div className="h-64 w-full shrink-0">
           <ResponsiveContainer>
-            <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
+            <LineChart
+              data={data}
+              margin={{ top: 8, right: 12, bottom: 0, left: -8 }}
+              {...(diaria ? { syncId: "pickup-diaria" } : {})}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis dataKey="label" tick={{ fontSize: 11 }} />
               <YAxis unit="%" tick={{ fontSize: 11 }} domain={[0, yMax]} allowDecimals={false} />
+
               {hoje ? (
                 <ReferenceLine
                   x={hoje}
@@ -169,6 +189,61 @@ export function PickupChart({
           </ResponsiveContainer>
         </div>
       )}
+      {has && diaria ? (
+        <>
+          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="size-2 rounded-full bg-amber-500" />
+            Diária média do que foi vendido em cada trecho (US$, preço pago; o eixo não começa em
+            zero)
+          </p>
+          <div className="h-36 w-full shrink-0">
+            <ResponsiveContainer>
+              <BarChart
+                data={data}
+                syncId="pickup-diaria"
+                margin={{ top: 18, right: 12, bottom: 0, left: -8 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis
+                  tick={{ fontSize: 11 }}
+                  tickFormatter={(v: number) => `$${Math.round(v)}`}
+                  domain={dDomain}
+                  allowDecimals={false}
+                />
+                <ChartTooltip
+                  formatter={(
+                    v: number | string,
+                    _n: string,
+                    item: { payload?: Record<string, unknown> },
+                  ) => {
+                    if (typeof v !== "number") return "—";
+                    const t = item?.payload?.["diariaTxt"];
+                    return typeof t === "string" && t
+                      ? `US$ ${v.toFixed(0)} · ${t}`
+                      : `US$ ${v.toFixed(0)}`;
+                  }}
+                  contentStyle={{ fontSize: 12 }}
+                />
+                <Bar
+                  isAnimationActive={false}
+                  dataKey="diaria"
+                  name="Diária do trecho"
+                  fill="#f59e0b"
+                  radius={[4, 4, 0, 0]}
+                >
+                  <LabelList
+                    dataKey="diaria"
+                    position="top"
+                    fontSize={11}
+                    formatter={(v: number) => (typeof v === "number" ? `$${Math.round(v)}` : "")}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      ) : null}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>
           <span className="mr-1 inline-block h-0.5 w-4 bg-primary align-middle" />
