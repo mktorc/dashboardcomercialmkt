@@ -38,7 +38,7 @@ WORKFLOWS = {  # arquivo do workflow -> o que ele alimenta
     "coleta-concorrentes.yml": "preços de concorrentes e nossa tarifa",
 }
 # Validade das cotações por concorrente. A tela só usa coleta de até 9 dias (MAX_AGE_DAYS em src/lib/competitiveness.ts): aviso aos 7, falha aos 9.
-FONTES_PROPRIAS = ("UP Rent a Car", "Allycar", "Florida Rental Car", "National", "Alamo")  # coleta grátis, 2x ao dia; o resto vem do DiscoverCars (pago)
+FONTES_PROPRIAS = ("UP Rent a Car", "Allycar", "Florida Rental Car")  # coleta grátis, 2x ao dia; as grandes locadoras vêm da Rentcars (semanal, à mão)
 LIMITE_COTACAO_AVISO = timedelta(days=7)
 LIMITE_COTACAO_FALHA = timedelta(days=9)
 HORIZONTE_COTACAO_DIAS = 45
@@ -191,7 +191,7 @@ def checar_validade_cotacoes():
             reg(3, f"Validade: {nome}", "ok", f"{len(itens)} datas de retirada; a mais velha tem {txt(mais_velha)}")
             continue
         nivel = "falha" if propria and mais_velha > LIMITE_COTACAO_FALHA else "aviso"
-        origem = "" if propria else " (DiscoverCars: pago, coleta de 3 em 3 dias; só aviso)"
+        origem = "" if propria else (" (Rentcars: busca semanal no Chrome; só aviso)" if "(Rentcars)" in nome else " (fonte fora da coleta automática; só aviso)")
         reg(3, f"Validade: {nome}", nivel,
             f"{len(velhas)} de {len(itens)} datas com cotação acima de {txt(LIMITE_COTACAO_AVISO)}; a mais velha tem {txt(mais_velha)}{origem}")
         if propria:

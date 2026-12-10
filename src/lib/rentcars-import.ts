@@ -58,7 +58,7 @@ export function brNumber(s: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Pareamento pelo modelo do carro, a mesma regra do coletor (scripts/precificacao/coletor.py: categoria_por_modelo). */
+/** Pareamento pelo modelo do carro (base: coletor.py categoria_por_modelo), com uma diferença: minivan só a Pacifica. */
 export function categoriaPorModelo(nome: string, seats: number | null, classe = ""): string | null {
   const s = seats ?? 0;
   if (/sorento|highlander|palisade/i.test(nome)) return "Fullsize Suv";
@@ -69,10 +69,8 @@ export function categoriaPorModelo(nome: string, seats: number | null, classe = 
   if (/suburban/i.test(nome)) return s === 7 ? "SUV Executive 7 Seats" : "SUV Executive 8 Seats";
   if (s <= 12 && (/transit/i.test(nome) || (s === 12 && /van/i.test(`${classe} ${nome}`))))
     return "Van 12 Seats";
-  if (
-    /pacifica|caravan|voyager|carnival|odyssey|sienna|minivan|mini van/i.test(`${nome} ${classe}`)
-  )
-    return "Mini Van 8 Seats";
+  // Minivan na Rentcars: só a Pacifica (definido pelo usuário em 10/12/2026); as outras minivans ficam sem par.
+  if (/pacifica/i.test(nome)) return "Mini Van 8 Seats";
   return null;
 }
 

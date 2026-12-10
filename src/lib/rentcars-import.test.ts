@@ -101,7 +101,7 @@ describe("rentcars", () => {
     expect(r.map((x) => [x.locadora, x.modelo, x.total, x.categoria, x.motoristaIncluso])).toEqual([
       ["Europcar", "Volkswagen Taos", 410.64, null, false],
       ["Hertz", "Nissan Kicks", 1647.89, null, true],
-      ["Sixt", "Dodge Grand Caravan", 900, "Mini Van 8 Seats", false],
+      ["Sixt", "Dodge Grand Caravan", 900, null, false],
     ]);
     expect(r[0]!.lugares).toBe(5);
   });
@@ -119,5 +119,10 @@ describe("rentcars", () => {
     expect(categoriaPorModelo("Toyota Corolla", 5)).toBe("Midsize Sedan");
     expect(categoriaPorModelo("Chevrolet Express", 15, "Van")).toBeNull();
     expect(categoriaPorModelo("Chevrolet Suburban", 7)).toBe("SUV Executive 7 Seats");
+  });
+  it("minivan: só a Pacifica", () => {
+    expect(categoriaPorModelo("Chrysler Pacifica", 7)).toBe("Mini Van 8 Seats");
+    expect(categoriaPorModelo("Dodge Grand Caravan", 7, "Minivan")).toBeNull();
+    expect(categoriaPorModelo("Kia Carnival", 8, "Minivan")).toBeNull();
   });
 });

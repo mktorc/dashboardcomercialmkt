@@ -46,7 +46,10 @@ jobs:
       matrix:
        # Thrifty e Dollar ficam fora: lac.thrifty.com e lac.dollar.com bloqueiam os servidores do GitHub (devolvem página HTML em vez
        # dos preços; testado em 10/12/2026). No computador comum a coleta funciona: rode à mão com coletor.py thrifty|dollar --gravar.
-       fonte: [nosso, up, ally, florida, national, alamo, discovercars]
+       # National, Alamo e DiscoverCars saíram em 10/12/2026: a pedido do usuário, Alamo, Avis, Budget, Dollar, Enterprise, Europcar,
+       # Green Motion, Hertz, National, Sixt e Thrifty passam a vir só da Rentcars (busca semanal no Chrome do usuário, sem robô).
+       # O código das fontes continua no coletor (coletor.py national|alamo|discovercars) para rodar à mão se precisar.
+       fonte: [nosso, up, ally, florida]
     steps:
       # DiscoverCars é pago por busca (Apify): para caber nos US$ 5 grátis por mês, roda só de 3 em 3 dias no agendamento
       # (~10 x 26 datas x US$ 0,015 ≈ US$ 3,90/mês), nunca no push, e sempre que pedido à mão (workflow_dispatch),
