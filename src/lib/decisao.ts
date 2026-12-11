@@ -8,7 +8,7 @@ import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captur
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-11.3"; // 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-11.4"; // 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -31,6 +31,8 @@ export type DecisaoConfig = {
   baixarPoucoPct: number;
   /** Mudança mínima (US$) para Subir/Baixar; abaixo disso a decisão vira Manter. */
   minMudanca: number;
+  /** Mudança mínima (% da tarifa) para Subir/Baixar; abaixo disso vira Manter (substitui o mínimo em US$). */
+  minMudancaPct?: number;
   /** Qualidade dos dados: abaixo disso a confiança é baixa. */
   minConcorrentes: number;
   idadeMaxDias: number;
@@ -59,6 +61,7 @@ export const DECISAO_PADRAO: DecisaoConfig = {
   leadPerto: 15,
   baixarPoucoPct: 8,
   minMudanca: 5,
+  minMudancaPct: 5,
   minConcorrentes: 3,
   idadeMaxDias: 3,
   frotaMin: 30,
@@ -860,7 +863,9 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   if (
     (g2 === "baixar" || g2 === "subir") &&
     e.tarifa != null &&
-    (!sugerido || Math.abs(sugerido.min - e.tarifa) < cfg.minMudanca)
+    (!sugerido ||
+      (Math.abs(sugerido.min - e.tarifa) / e.tarifa) * 100 <
+        (cfg.minMudancaPct ?? DECISAO_PADRAO.minMudancaPct!) - 0.5)
   ) {
     regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
     sugerido = null;
@@ -1320,11 +1325,14 @@ export type Frases = { titulo: string; sinais: string; captura: string; confianc
 export function frases(b: Bloco, cur = "USD"): Frases {
   const d = b.itens.reduce((a, x) => (x.lead < a.lead ? x : a));
   const g = grupoDe(b.acao);
-  const hoje = b.tarifaMin != null ? ` (hoje ${faixaDin(b.tarifaMin, b.tarifaMax!, cur)})` : "";
-  const acao =
-    (g === "baixar" || g === "subir") && sugestaoTxt(b)
-      ? `${GRUPO_TXT[g]} ${sugestaoTxt(b)}`
-      : ACAO_TXT[b.acao];
+  const hojeDin = b.tarifaMin != null ? faixaDin(b.tarifaMin, b.tarifaMax!, cur) : null;
+  const p = movimentoPct(b);
+  const comPreco = (g === "baixar" || g === "subir") && b.sugMin != null && p != null;
+  // Com sugestão: "Baixar 10% (US$ 100 → US$ 90)"; sem: a ação e a tarifa de hoje.
+  const acao = comPreco
+    ? `${GRUPO_TXT[g]} ${Math.abs(Math.round(p))}% (${hojeDin ? `${hojeDin} → ` : ""}${faixaDin(b.sugMin!, b.sugMax ?? b.sugMin!, cur)})`
+    : ACAO_TXT[b.acao];
+  const hoje = !comPreco && hojeDin ? ` (hoje ${hojeDin})` : "";
   const titulo = `${b.category} · ${datasBR(b)} (${b.dias} ${b.dias === 1 ? "dia" : "dias"}) · faltam ${b.lead} dias → ${acao}${hoje}`;
 
   const partes: string[] = [];
@@ -1615,11 +1623,13 @@ export function movimentoPct(b: Bloco): number | null {
   return xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : null;
 }
 
-/** Sugestão sempre em percentual sobre a tarifa de hoje (decisão do usuário): "10%"; null sem sugestão. */
-export function sugestaoTxt(b: Bloco, _cur = "USD"): string | null {
+/** Sugestão em percentual sobre a tarifa de hoje, com o valor resultante entre parênteses: "15% (US$ 77)". */
+export function sugestaoTxt(b: Bloco, cur = "USD"): string | null {
   if (b.sugMin == null) return null;
   const p = movimentoPct(b);
-  return p == null ? null : `${Math.abs(Math.round(p))}%`;
+  if (p == null) return null;
+  const valor = faixaDin(b.sugMin, b.sugMax ?? b.sugMin, cur);
+  return `${Math.abs(Math.round(p))}% (${valor})`;
 }
 
 export function etiquetaAcao(b: Bloco, cur = "USD"): EtiquetaAcao {

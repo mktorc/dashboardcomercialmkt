@@ -601,7 +601,7 @@ describe("frases", () => {
     ]);
     const f = frases(b!);
     expect(f.titulo).toBe(
-      "SUV · 10/12 a 11/12 (2 dias) · faltam 23 dias → Baixar 10% (hoje US$ 100)",
+      "SUV · 10/12 a 11/12 (2 dias) · faltam 23 dias → Baixar 10% (US$ 100 → US$ 90)",
     );
     expect(f.sinais).toBe(
       "~5 carros/dia abaixo do esperado · nenhuma reserva nova em 14 dias; 2025 teve 2 no mesmo período · tarifa 12% acima do mercado, mediana US$ 89, 2 concorrentes · 18% acima da faixa que mais rendeu em dezembro, US$ 80–85",
@@ -899,7 +899,7 @@ describe("cartão de leitura rápida", () => {
   });
   it("etiqueta de cada ação", () => {
     const um = (o: Partial<DecisaoEntrada>) => agruparBlocos([decidir(ent(o))!])[0]!;
-    expect(etiquetaAcao(um({}))).toMatchObject({ texto: "Baixar 10%", icone: "baixar" });
+    expect(etiquetaAcao(um({}))).toMatchObject({ texto: "Baixar 10% (US$ 90)", icone: "baixar" });
     expect(
       etiquetaAcao(
         um({
@@ -910,7 +910,7 @@ describe("cartão de leitura rápida", () => {
           hist: { faixa: { de: 120, ate: 125, datas: 6, revVeic: 1 }, fonte: "mes" },
         }),
       ),
-    ).toMatchObject({ texto: "Subir 8%", icone: "subir" });
+    ).toMatchObject({ texto: "Subir 8% (US$ 108)", icone: "subir" });
     expect(
       etiquetaAcao(um({ tarifa: 82, mercado: { n: 4, idadeDias: 1, pct: 0, mediana: 82 } })),
     ).toMatchObject({
@@ -928,7 +928,7 @@ describe("cartão de leitura rápida", () => {
     ).toBe("Verificar: sem mercado e sem histórico");
     expect(
       etiquetaAcao(um({ tarifa: 84, mercado: { n: 1, idadeDias: 1, pct: 20, mediana: 70 } })).texto,
-    ).toBe("Baixar 10%"); // passo cheio: 84 → 76
+    ).toBe("Baixar 10% (US$ 76)"); // passo cheio: 84 → 76
     expect(etiquetaAcao(um({ occ: "dentro" })).texto).toBe("Manter");
   });
   it("cabeçalho e linha de contexto", () => {
@@ -1032,7 +1032,7 @@ describe("casos do print", () => {
     ])[0]!;
     expect(b.sugMin).not.toBe(b.sugMax);
     expect(movimentoPct(b)).toBeLessThan(0);
-    expect(etiquetaAcao(b).texto).toMatch(/^Baixar \d+%$/);
+    expect(etiquetaAcao(b).texto).toMatch(/^Baixar \d+% \(US\$ \d+–\d+\)$/);
   });
 });
 
@@ -1131,7 +1131,7 @@ describe("Subir/Baixar sempre com preço", () => {
         hist: { faixa: null, fonte: null },
         mercado: { n: 4, idadeDias: 1, pct: -6, mediana: 106 },
       }),
-      { ...C, minMudanca: 10 },
+      { ...C, minMudancaPct: 10 },
     )!;
     expect(d.acao).toBe("manter");
   });

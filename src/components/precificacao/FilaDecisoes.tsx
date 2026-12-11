@@ -171,6 +171,12 @@ const OCC_TXT = {
   acima: "acima da esperada",
 };
 
+/** Percentil histórico em linguagem simples: 0,91 → "melhor que 91% dos anos". */
+const histTxt = (p: number) => {
+  const v = Math.round(p * 100);
+  return v >= 50 ? `melhor que ${v}%` : `pior que ${100 - v}%`;
+};
+
 /** Leitura de uma data para o "ver dia a dia" do bloco: nível e vizinhança vêm da própria decisão; ocupação e percentil, da Gestão. */
 export type InfoDia = {
   atual: number | null;
@@ -217,8 +223,18 @@ function DiaADia({
               <th className="font-normal">Atual</th>
               <th className="font-normal">Esperada</th>
               <th className="font-normal">Gap</th>
-              <th className="font-normal">Histórico</th>
-              <th className="font-normal">Vizinhas abaixo</th>
+              <th
+                className="font-normal"
+                title="Comparado com a mesma época e antecedência dos anos anteriores"
+              >
+                Vs. anos anteriores
+              </th>
+              <th
+                className="font-normal"
+                title="Das datas ao redor (2 dias antes e 2 depois), quantas também estão vendendo abaixo do esperado"
+              >
+                Dias ao redor fracos
+              </th>
               <th className="font-normal">Nível</th>
             </tr>
           </thead>
@@ -241,7 +257,7 @@ function DiaADia({
                   <td className={x.occ === "abaixo" ? "text-red-600 dark:text-red-400" : ""}>
                     {i?.gap == null ? "—" : `${i.gap > 0 ? "+" : ""}${i.gap.toFixed(0)} p.p.`}
                   </td>
-                  <td>{i?.pctl == null ? "—" : `percentil ${Math.round(i.pctl * 100)}`}</td>
+                  <td>{i?.pctl == null ? "—" : histTxt(i.pctl)}</td>
                   <td>{x.viz == null ? "—" : `${x.viz.abaixo} de ${x.viz.n}`}</td>
                   <td className={nv.c}>
                     {nv.t}
@@ -970,13 +986,13 @@ export function DecisaoDaData({
               ))}
             <span className="text-muted-foreground">
               {" "}
-              p.p. ({d.viz.abaixo} de {d.viz.n} vizinhas abaixo
+              p.p. Dos {d.viz.n} dias ao redor, {d.viz.abaixo} também estão vendendo abaixo do
+              esperado
               {d.occ === "abaixo"
                 ? d.viz.ruim
-                  ? ": janela toda abaixo, pede ação"
-                  : ": dia isolado, não pede ação"
-                : ""}
-              ). Mesma régua da ação: ±5 p.p. ou ±1 carro.
+                  ? ": o período todo está fraco, por isso pede ação."
+                  : ": só este dia está fraco, então não vale mexer no preço por ele."
+                : "."}
             </span>
           </div>
         ) : null}

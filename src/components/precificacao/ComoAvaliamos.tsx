@@ -74,7 +74,7 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
           abaixo do esperado sozinho (as vizinhas no esperado): Manter, qualquer que seja o atraso.
         </AjudaItem>
         <AjudaItem nome="Mudança mínima">
-          Subir ou Baixar menos de US$ {d.minMudanca} vira Manter: não muda a venda.
+          Subir ou Baixar menos de {d.minMudancaPct}% vira Manter: não muda a venda.
         </AjudaItem>
         <AjudaItem nome="Subir">
           ocupação acima com tarifa abaixo do mercado (ou alinhada e não acima do histórico). Passo
