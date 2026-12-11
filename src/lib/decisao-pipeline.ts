@@ -23,6 +23,8 @@ import {
   RULE_VERSION,
   decidir,
   faixaOtima,
+  regrasDe,
+  type DecisaoConfig,
   grupoDe,
   sinalOcc,
   type Decisao,
@@ -33,7 +35,7 @@ import {
   type VizDecisao,
 } from "./decisao";
 import { ocupacaoQuinzenal } from "./demanda-preco";
-import { padraoParaData, type Previsao } from "./dinheiro-mesa";
+import { faixaLeadDe, padraoParaData, type MinimoLinha, type Previsao } from "./dinheiro-mesa";
 import { addDays, dayPace, windowAnalysis, type PaceModel } from "./occupancy-pace";
 import {
   TOL_PADRAO,
@@ -85,8 +87,31 @@ export function agruparColetas(
 }
 
 /** Posição de preço (nossa tarifa × mediana dos concorrentes) de cada data × categoria, com cache. */
+/** Piso da data: o maior entre o piso da categoria (aba Regras) e o mínimo histórico da época (Dinheiro na mesa). */
+export function pisoDe(
+  cfg: DecisaoConfig,
+  minimos: MinimoLinha[] | undefined,
+  category: string,
+  date: string,
+  lead: number,
+): { valor: number; fonte: string } | null {
+  const doCat = cfg.pisos?.[category] ?? null;
+  const linha = minimos?.find((t) => t.category === category && t.mes === Number(date.slice(5, 7)));
+  const hist = linha ? (linha.minimo[faixaLeadDe(lead).key] ?? null) : null;
+  if (doCat == null && hist == null) return null;
+  return (hist ?? -1) > (doCat ?? -1)
+    ? { valor: hist!, fonte: "mínimo histórico da época" }
+    : { valor: doCat!, fonte: "piso da categoria" };
+}
+
+/** Leitura da nossa tarifa por data × categoria (quando foi lida e mudança recente). */
+export function mapaMetaNossas(rates: OurRate[]): Map<string, OurRate> {
+  return new Map(rates.map((r) => [rateKey(r.pickupDate, r.category), r]));
+}
+
 export function criarPrecoDe(o: {
   ours: Map<string, number>;
+  meta?: Map<string, OurRate>;
   groups: Map<string, SnapshotRow[]>;
   now: string;
   moeda: string;
@@ -98,11 +123,17 @@ export function criarPrecoDe(o: {
     const hit = cache.get(k);
     if (hit) return hit;
     const mine = o.ours.get(k) ?? null;
+    const mt = o.meta?.get(k);
+    const lido = {
+      ourCollectedAt: mt?.collectedAt ?? null,
+      mudancaPct: mt?.mudancaPct ?? null,
+      mudancaEm: mt?.mudancaEm ?? null,
+    };
     const m = marketOf(o.groups.get(k) ?? [], o.now, o.moeda, o.comExtras);
     const pct = mine != null ? diffPct(mine, m.median) : null;
     const ctx: PriceCtx =
       mine == null || m.median == null
-        ? { ...NO_PRICE, ourRate: mine, currency: o.moeda, n: m.n }
+        ? { ...NO_PRICE, ourRate: mine, currency: o.moeda, n: m.n, ...lido }
         : {
             level: priceLevel(pct, m.n),
             pct,
@@ -115,6 +146,7 @@ export function criarPrecoDe(o: {
             ourRate: mine,
             currency: o.moeda,
             lastCollectedAt: m.lastCollectedAt,
+            ...lido,
           };
     cache.set(k, ctx);
     return ctx;
@@ -139,7 +171,12 @@ export function criarDecisor(ctx: {
   pickupPorCatMes: Map<string, PickupCategoria>;
   /** Vizinhança: dias para cada lado e fração das vizinhas abaixo que torna a janela ruim (padrão: DEFAULT_CRIT). */
   viz?: { raio: number; frac: number };
+  /** Regras gravadas (aba Regras); sem elas, o padrão do código. */
+  regras?: Partial<DecisaoConfig> | null | undefined;
+  /** Mínimo histórico por categoria × mês × antecedência (Dinheiro na mesa): piso do Baixar. */
+  minimos?: MinimoLinha[] | undefined;
 }): (r: LinhaDecisao) => Decisao | null {
+  const cfg = regrasDe(ctx.regras);
   const { model, base, priceOf, now, prevPorMes, pickupPorCatMes } = ctx;
   const vizCfg = ctx.viz ?? { raio: DEFAULT_CRIT.vizRaio, frac: DEFAULT_CRIT.vizFrac };
   const payload = model.payload;
@@ -252,35 +289,42 @@ export function criarDecisor(ctx: {
           cv = curvaCategoria(payload.linhas, base, payload.de, payload.cal, r.category, mes, saz);
           curvas.set(hk, cv);
         }
-        out = decidir({
-          date: r.date,
-          category: r.category,
-          lead: r.lead,
-          frota: r.capacity,
-          vagos: r.vacant,
-          tarifa: p.ourRate,
-          occ: sinalOcc(q.ocupacao),
-          gapPp: r.gap,
-          gapCarros: q.gapCarros,
-          ritmo: q.ritmo,
-          ritmoAtual: q.ritmoAtual,
-          ritmoRef: q.ritmoRef,
-          ritmoAno: q.ano,
-          captura: cv ? capturaDecisao(cv, r.lead, base) : null,
-          padrao: padraoParaData(prevPorMes.get(`${r.category}|${mes}`), r.date),
-          pickupCat:
-            pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
-          hist: h,
-          epoca: epocaDe(r.date, r.category),
-          viz: vizDe(r.date, r.category),
-          evento: !!payload.cal[r.date]?.[1],
-          mercado: {
-            n: p.n,
-            pct: p.pct,
-            mediana: p.median,
-            idadeDias: p.lastCollectedAt ? ageDays(p.lastCollectedAt, now) : null,
+        out = decidir(
+          {
+            date: r.date,
+            category: r.category,
+            lead: r.lead,
+            frota: r.capacity,
+            vagos: r.vacant,
+            tarifa: p.ourRate,
+            occ: sinalOcc(q.ocupacao),
+            gapPp: r.gap,
+            gapCarros: q.gapCarros,
+            ritmo: q.ritmo,
+            ritmoAtual: q.ritmoAtual,
+            ritmoRef: q.ritmoRef,
+            ritmoAno: q.ano,
+            captura: cv ? capturaDecisao(cv, r.lead, base) : null,
+            padrao: padraoParaData(prevPorMes.get(`${r.category}|${mes}`), r.date),
+            pickupCat:
+              pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
+            hist: h,
+            epoca: epocaDe(r.date, r.category),
+            viz: vizDe(r.date, r.category),
+            mudancaRecente:
+              p.mudancaPct != null ? { pct: p.mudancaPct, em: p.mudancaEm ?? null } : null,
+            tarifaIdadeDias: p.ourCollectedAt ? ageDays(p.ourCollectedAt, now) : null,
+            pisoPreco: pisoDe(cfg, ctx.minimos, r.category, r.date, r.lead),
+            evento: !!payload.cal[r.date]?.[1],
+            mercado: {
+              n: p.n,
+              pct: p.pct,
+              mediana: p.median,
+              idadeDias: p.lastCollectedAt ? ageDays(p.lastCollectedAt, now) : null,
+            },
           },
-        });
+          cfg,
+        );
       }
     }
     cache.set(k, out);
@@ -326,6 +370,8 @@ export function sugestoesDoDia(o: {
     date: string,
     category: string,
   ) => { source: string | null; collectedAt: string | null } | null;
+  /** Versão da regra gravada (a do código + marca das regras editadas). */
+  versao?: string;
 }): RegistroSugestao[] {
   const rows = priorityRows(
     o.model,
@@ -365,7 +411,7 @@ export function sugestoesDoDia(o: {
       suggested_min: d.sugerido?.min ?? null,
       suggested_max: d.sugerido?.max ?? null,
       market_pct: d.mercado.pct,
-      rule_version: RULE_VERSION,
+      rule_version: o.versao ?? RULE_VERSION,
     });
   }
   return out;

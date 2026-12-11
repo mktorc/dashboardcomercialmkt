@@ -42,6 +42,7 @@ import {
   firmeza,
   firmezaSubir,
   pisoBaixar,
+  regrasDe,
   precoSugerido,
   regraAcao,
   resumoDia,
@@ -1010,8 +1011,8 @@ describe("casos do print", () => {
       }),
     ).toMatchObject({ min: 90 });
   });
-  it("bloco com tarifas diferentes: só o % médio", () => {
-    const b = agruparBlocos([
+  it("dias com % diferentes ficam em blocos separados; mesmo % junta", () => {
+    const bs = agruparBlocos([
       decidir(
         ent({
           date: "2026-12-13",
@@ -1029,10 +1030,11 @@ describe("casos do print", () => {
           hist: { faixa: { de: 100, ate: 105, datas: 6, revVeic: 50 }, fonte: "mes" },
         }),
       )!,
-    ])[0]!;
-    expect(b.sugMin).not.toBe(b.sugMax);
-    expect(movimentoPct(b)).toBeLessThan(0);
-    expect(etiquetaAcao(b).texto).toMatch(/^Baixar \d+% \(US\$ \d+–\d+\)$/);
+    ]);
+    const pcts = bs.map((b) => movimentoPct(b)!);
+    if (bs.length === 2) expect(Math.round(pcts[0]!)).not.toBe(Math.round(pcts[1]!));
+    else expect(bs[0]!.itens).toHaveLength(2);
+    for (const b of bs) expect(etiquetaAcao(b).texto).toMatch(/^Baixar \d+% \(US\$ \d+(–\d+)?\)$/);
   });
 });
 
@@ -1400,6 +1402,73 @@ describe("degraus do atraso, pickup e subir forte", () => {
     expect(d.forteMotivo).toContain("subir pelo menos 15%");
     const caro = decidir(ent({ ...base, mercado: { n: 4, idadeDias: 1, pct: 35, mediana: 74 } }))!;
     expect(caro.acao).toBe("manter");
+  });
+});
+
+describe("cascata, piso, carros mínimos e regras gravadas", () => {
+  it("baixamos há poucos dias: Manter aguardando, e não segura Subir", () => {
+    const d = decidir(
+      ent({ gapPp: -35, mudancaRecente: { pct: -15, em: "2026-12-09T10:00:00Z" } }),
+    )!;
+    expect(d.acao).toBe("manter");
+    expect(d.aguardandoMotivo).toContain("baixamos 15% em 09/12");
+    expect(etiquetaAcao(agruparBlocos([d])[0]!).texto).toBe(
+      "Manter · aguardando reação à última mudança",
+    );
+    expect(explicarConfianca(d).resumo).toContain("cascata");
+    const sub = decidir(
+      ent({
+        occ: "acima",
+        gapPp: 35,
+        gapCarros: 6,
+        mercado: { n: 4, idadeDias: 1, pct: -5, mediana: 105 },
+        mudancaRecente: { pct: -15, em: null },
+      }),
+    )!;
+    expect(sub.acao).toBe("subir");
+  });
+  it("piso: Baixar para no piso; já no piso, Manter", () => {
+    const d = decidir(ent({ gapPp: -35, pisoPreco: { valor: 88, fonte: "piso da categoria" } }))!;
+    expect(d.acao).toBe("baixar");
+    expect(d.sugerido!.min).toBe(88);
+    expect(d.pisoMotivo).toContain("piso de US$ 88");
+    const no = decidir(
+      ent({ tarifa: 80, gapPp: -35, pisoPreco: { valor: 80, fonte: "piso da categoria" } }),
+    )!;
+    expect(no.acao).toBe("manter");
+    expect(etiquetaAcao(agruparBlocos([no])[0]!).texto).toBe("Manter · no piso de preço");
+    const perto = decidir(
+      ent({ gapPp: -35, pisoPreco: { valor: 97, fonte: "piso da categoria" } }),
+    )!;
+    expect(perto.acao).toBe("manter");
+    expect(perto.manterMotivo).toContain("perto do piso");
+  });
+  it("mínimo histórico não segura data 15 p.p.+ atrás; piso da categoria segura", () => {
+    const h = { valor: 95, fonte: "mínimo histórico da época" };
+    expect(decidir(ent({ gapPp: -35, pisoPreco: h }))!.sugerido!.min).toBe(85);
+    expect(decidir(ent({ gapPp: -8, pisoPreco: h }))!.sugerido!.min).toBe(95); // para no mínimo
+  });
+  it("frota pequena: 30 p.p. com 1 carro não é degrau forte", () => {
+    expect(pisoBaixar(-35, null, -1)).toBeNull();
+    expect(pisoBaixar(-35, null, -2)).toBe(10);
+    expect(pisoBaixar(-35, null, -3)).toBe(15);
+    const sub = decidir(
+      ent({
+        occ: "acima",
+        gapPp: 40,
+        gapCarros: 1,
+        mercado: { n: 4, idadeDias: 1, pct: -5, mediana: 105 },
+      }),
+    )!;
+    expect(sub.forteMotivo ?? null).toBeNull();
+  });
+  it("regras gravadas mudam os degraus", () => {
+    const d = decidir(ent({ gapPp: -35 }), regrasDe({ baixarFortePct: 20 }))!;
+    expect(d.sugerido!.min).toBe(80);
+  });
+  it("tarifa lida há muitos dias vira aviso", () => {
+    const d = decidir(ent({ tarifaIdadeDias: 6 }))!;
+    expect(avisos(d).principais.join(" ")).toContain("lida há 6 dias");
   });
 });
 

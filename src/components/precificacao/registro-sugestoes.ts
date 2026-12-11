@@ -10,10 +10,12 @@ import {
   agruparColetas,
   criarDecisor,
   criarPrecoDe,
+  mapaMetaNossas,
   mapaNossas,
   sugestoesDoDia,
 } from "@/lib/decisao-pipeline";
-import type { Previsao } from "@/lib/dinheiro-mesa";
+import type { MinimoLinha, Previsao } from "@/lib/dinheiro-mesa";
+import { versaoRegras, type RegrasPrecificacao } from "@/lib/regras-precificacao";
 import type { PaceModel } from "@/lib/occupancy-pace";
 
 // pricing_suggestion_log ainda não está nos tipos gerados (sql-para-gravar/pricing_suggestion_log.sql).
@@ -51,10 +53,12 @@ export function useRegistrarSugestoes(o: {
   snaps: SnapshotRow[] | undefined;
   prevPorMes: Map<string, Previsao>;
   pickupPorCatMes: Map<string, PickupCategoria>;
+  regras?: RegrasPrecificacao | null | undefined;
+  minimos?: MinimoLinha[] | undefined;
 }) {
   const ligado = useRegistroSugestoesLigado();
   const qc = useQueryClient();
-  const { pronto, model, base, rates, snaps, prevPorMes, pickupPorCatMes } = o;
+  const { pronto, model, base, rates, snaps, prevPorMes, pickupPorCatMes, regras, minimos } = o;
   useEffect(() => {
     if (!pronto || ligado.data !== true || !rates || !snaps || typeof window === "undefined")
       return;
@@ -67,12 +71,22 @@ export function useRegistrarSugestoes(o: {
       const moeda = rates[0]?.currency.toUpperCase() ?? "USD";
       const priceOf = criarPrecoDe({
         ours: mapaNossas(rates, false),
+        meta: mapaMetaNossas(rates),
         groups: agruparColetas(snaps, false),
         now,
         moeda,
         comExtras: false,
       });
-      const decide = criarDecisor({ model, base, priceOf, now, prevPorMes, pickupPorCatMes });
+      const decide = criarDecisor({
+        model,
+        base,
+        priceOf,
+        now,
+        prevPorMes,
+        pickupPorCatMes,
+        regras,
+        minimos,
+      });
       const fonte = new Map(
         rates.map((r) => [
           rateKey(r.pickupDate, r.category),
@@ -84,6 +98,7 @@ export function useRegistrarSugestoes(o: {
         base,
         decide,
         fonteTarifa: (d, c) => fonte.get(rateKey(d, c)) ?? null,
+        versao: versaoRegras(regras),
       });
       for (let i = 0; i < linhas.length; i += LOTE) {
         if (cancelado) return;
@@ -107,5 +122,17 @@ export function useRegistrarSugestoes(o: {
       if (temIdle) window.cancelIdleCallback(h);
       else window.clearTimeout(h);
     };
-  }, [pronto, ligado.data, model, base, rates, snaps, prevPorMes, pickupPorCatMes, qc]);
+  }, [
+    pronto,
+    ligado.data,
+    model,
+    base,
+    rates,
+    snaps,
+    prevPorMes,
+    pickupPorCatMes,
+    regras,
+    minimos,
+    qc,
+  ]);
 }

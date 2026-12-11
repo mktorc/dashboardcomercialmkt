@@ -89,6 +89,9 @@ export type OurRate = {
   /** Fonte da leitura (site_cotacao ou calendário do HQ) e quando foi lida. */
   source?: string;
   collectedAt?: string;
+  /** Mudança de 5% ou mais na nossa tarifa nos últimos dias (mesma fonte): % e quando a nova tarifa apareceu. */
+  mudancaPct?: number | null;
+  mudancaEm?: string | null;
 };
 
 /** Faixas (em %) da diferença entre nossa tarifa e a mediana. Configuráveis na tela. */

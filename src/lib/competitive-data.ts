@@ -157,10 +157,42 @@ export function useOurRates() {
           },
         });
       }
+      // Mudança recente: tarifa de hoje × a última leitura (mesma fonte) de antes da janela; a mudança aconteceu na primeira
+      // leitura da janela já com o valor novo. Evita sugerir outro corte enquanto o anterior não teve tempo de agir.
+      const desde = new Date(Date.now() - JANELA_MUDANCA_DIAS * 86400000).toISOString();
+      const hist = new Map<string, { rate: number; at: string }[]>();
+      for (const r of (data ?? []) as {
+        pickup_date: string;
+        category: string;
+        daily_rate: number;
+        source: string;
+        collected_at: string;
+      }[]) {
+        const b = best.get(rateKey(r.pickup_date, r.category));
+        if (!b || b.source !== r.source) continue;
+        const k = rateKey(r.pickup_date, r.category);
+        const l = hist.get(k) ?? [];
+        l.push({ rate: Number(r.daily_rate), at: r.collected_at });
+        hist.set(k, l);
+      }
+      for (const [k, b] of best) {
+        const l = hist.get(k) ?? []; // do mais novo para o mais antigo
+        const ref = l.find((x) => x.at < desde);
+        if (!ref || !(ref.rate > 0)) continue;
+        const pct = (b.rate.dailyRate / ref.rate - 1) * 100;
+        if (Math.abs(pct) < 5) continue;
+        const janela = l.filter((x) => x.at >= desde).reverse();
+        const em = janela.find((x) => Math.abs(x.rate / ref.rate - 1) * 100 >= 5)?.at ?? null;
+        b.rate.mudancaPct = pct;
+        b.rate.mudancaEm = em;
+      }
       return [...best.values()].map((b) => b.rate);
     },
   });
 }
+
+/** Dias que uma mudança de preço tem para agir antes de a fila sugerir outra no mesmo sentido. */
+export const JANELA_MUDANCA_DIAS = 5;
 
 /** Data da última coleta da nossa tarifa (para o painel de saúde dos dados). */
 export function useOurRateFreshness() {

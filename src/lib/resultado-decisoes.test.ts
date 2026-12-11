@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   avaliar,
+  calibrar,
+  type Avaliacao,
   montarSugestoes,
   precoDepois,
   resumir,
@@ -196,5 +198,29 @@ describe("resumir", () => {
     expect(b.naoSeguidas.n).toBe(1);
     expect(b.semLeitura).toBe(1);
     expect(b.aguardando).toBe(1);
+  });
+});
+
+describe("calibração do passo", () => {
+  it("separa as seguidas por tamanho da mudança aplicada", () => {
+    const av = (grupo: "baixar" | "subir", movPct: number, variacao: number) =>
+      ({
+        s: { grupo } as Avaliacao["s"],
+        status: "avaliada",
+        seguida: "sim",
+        movPct,
+        variacao,
+        resultado: variacao >= 3 ? "fechou" : "nao-fechou",
+      }) as Avaliacao;
+    const c = calibrar([
+      av("baixar", -5, 1),
+      av("baixar", -10, 4),
+      av("baixar", -15, 6),
+      av("subir", 9, 0),
+    ]);
+    const b = c.filter((l) => l.grupo === "baixar");
+    expect(b.map((l) => l.n)).toEqual([1, 1, 1]);
+    expect(b.map((l) => l.ok)).toEqual([0, 1, 1]);
+    expect(c.find((l) => l.grupo === "subir" && l.faixa === "8% a 12%")!.n).toBe(1);
   });
 });

@@ -45,7 +45,14 @@ import {
   ResumoDecisoes,
   type InfoDia,
 } from "@/components/precificacao/FilaDecisoes";
-import { agruparColetas, criarDecisor, criarPrecoDe, mapaNossas } from "@/lib/decisao-pipeline";
+import {
+  agruparColetas,
+  criarDecisor,
+  criarPrecoDe,
+  mapaMetaNossas,
+  mapaNossas,
+} from "@/lib/decisao-pipeline";
+import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
 import { useRegistrarSugestoes } from "@/components/precificacao/registro-sugestoes";
 import {
   agruparBlocos,
@@ -217,6 +224,7 @@ function Painel({
 }) {
   const snaps = useCompetitorSnapshots();
   const rates = useOurRates();
+  const regras = useRegrasPrecificacao();
   const nossaColeta = useOurRateFreshness();
   const [cat, setCat] = useState(categoriaInicial ?? ALL);
   // 4º pilar da decisão: pickup da categoria no mês vs ano anterior (mesma análise da aba Demanda & Preço).
@@ -335,8 +343,9 @@ function Painel({
     ];
   }, [snaps.data, nossaColeta.data]);
   const priceOf = useMemo(
-    () => criarPrecoDe({ ours, groups, now, moeda, comExtras }),
-    [ours, groups, now, moeda, comExtras],
+    () =>
+      criarPrecoDe({ ours, meta: mapaMetaNossas(rates.data ?? []), groups, now, moeda, comExtras }),
+    [ours, rates.data, groups, now, moeda, comExtras],
   );
 
   // Linhas do recorte (data × categoria) com ritmo, captura, histórico e preço para o detalhe. Nível e ação vêm só da decisão.
@@ -376,7 +385,9 @@ function Painel({
   const promoDatas = useMemo(() => new Set((promo.data ?? []).map((r) => r.ida)), [promo.data]);
   // Registro diário das sugestões (aba Resultados): mesma conta, configuração padrão, sem os filtros desta tela.
   useRegistrarSugestoes({
-    pronto: snaps.isSuccess && rates.isSuccess && !demanda.isLoading,
+    pronto: snaps.isSuccess && rates.isSuccess && !demanda.isLoading && !regras.isLoading,
+    regras: regras.data,
+    minimos,
     model,
     base,
     rates: rates.data,
@@ -407,8 +418,21 @@ function Painel({
         prevPorMes,
         pickupPorCatMes,
         viz: { raio: crit.vizRaio, frac: crit.vizFrac },
+        regras: regras.data,
+        minimos,
       }),
-    [model, base, priceOf, now, prevPorMes, pickupPorCatMes, crit.vizRaio, crit.vizFrac],
+    [
+      model,
+      base,
+      priceOf,
+      now,
+      prevPorMes,
+      pickupPorCatMes,
+      crit.vizRaio,
+      crit.vizFrac,
+      regras.data,
+      minimos,
+    ],
   );
   // Só para explicar um recorte vazio: quantas datas existem se a antecedência não filtrasse.
   const semFiltroAntecedencia = useMemo(

@@ -276,3 +276,39 @@ export function resumir(avs: Avaliacao[]): ResumoGrupo[] {
     };
   });
 }
+
+/** Faixas do tamanho da mudança aplicada (|%|), para calibrar os degraus da aba Regras. */
+export const FAIXAS_PASSO = [
+  { de: 0, ate: 7, rotulo: "até 7%" },
+  { de: 7, ate: 12, rotulo: "8% a 12%" },
+  { de: 12, ate: Infinity, rotulo: "13% ou mais" },
+] as const;
+
+export type LinhaCalibracao = {
+  grupo: "baixar" | "subir";
+  faixa: string;
+  n: number;
+  ok: number;
+  /** Variação média da ocupação contra a esperada (p.p.) depois da mudança. */
+  variacaoMedia: number | null;
+};
+
+/** Sugestões seguidas e avaliadas, por tamanho da mudança aplicada: quanto cada passo trouxe. */
+export function calibrar(avs: Avaliacao[]): LinhaCalibracao[] {
+  const out: LinhaCalibracao[] = [];
+  for (const grupo of ["baixar", "subir"] as const)
+    for (const f of FAIXAS_PASSO) {
+      const xs = avs.filter(
+        (a) =>
+          a.status === "avaliada" &&
+          a.seguida === "sim" &&
+          a.s.grupo === grupo &&
+          a.movPct != null &&
+          Math.abs(a.movPct) > f.de &&
+          Math.abs(a.movPct) <= f.ate,
+      );
+      const p = placar(xs);
+      out.push({ grupo, faixa: f.rotulo, n: p.n, ok: p.ok, variacaoMedia: p.variacaoMedia });
+    }
+  return out;
+}

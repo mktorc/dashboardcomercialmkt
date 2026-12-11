@@ -166,9 +166,9 @@ export function ResumoDecisoes({ r, moeda }: { r: ResumoDia; moeda: string }) {
 /* ───────────────────────── detalhes de tooltip ───────────────────────── */
 
 const OCC_TXT = {
-  abaixo: "abaixo da esperada",
-  dentro: "dentro da esperada",
-  acima: "acima da esperada",
+  abaixo: "abaixo da meta de hoje",
+  dentro: "na meta de hoje",
+  acima: "acima da meta de hoje",
 };
 
 /** Leitura de uma data para o "ver dia a dia" do bloco: nível e vizinhança vêm da própria decisão; ocupação e percentil, da Gestão. */
@@ -217,9 +217,16 @@ function DiaADia({
             <tr className="text-left">
               <th className="py-1 font-normal">Data</th>
               <th className="font-normal">Tarifa hoje</th>
-              <th className="font-normal">Atual</th>
-              <th className="font-normal">Esperada</th>
-              <th className="font-normal">Gap</th>
+              <th className="font-normal">Vendido hoje</th>
+              <th className="font-normal" title="Quanto costuma estar vendido nesta antecedência">
+                Meta hoje
+              </th>
+              <th
+                className="font-normal"
+                title="Carros vendidos a menos (−) ou a mais (+) que a meta de hoje"
+              >
+                Diferença
+              </th>
               <th
                 className="font-normal"
                 title="Carros vendidos nesta mesma data, com a mesma antecedência de hoje, em cada ano anterior"
@@ -261,7 +268,16 @@ function DiaADia({
                   </td>
                   <td>{pctTxt(i?.esperada ?? null)}</td>
                   <td className={x.occ === "abaixo" ? "text-red-600 dark:text-red-400" : ""}>
-                    {i?.gap == null ? "—" : `${i.gap > 0 ? "+" : ""}${i.gap.toFixed(0)} p.p.`}
+                    {x.gapCarros == null
+                      ? "—"
+                      : `${x.gapCarros > 0 ? "+" : ""}${Math.round(x.gapCarros)} ${Math.abs(Math.round(x.gapCarros)) === 1 ? "carro" : "carros"}`}
+                    {i?.gap == null ? null : (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        ({i.gap > 0 ? "+" : ""}
+                        {i.gap.toFixed(0)} p.p.)
+                      </span>
+                    )}
                   </td>
                   <td>
                     {i?.anos?.length

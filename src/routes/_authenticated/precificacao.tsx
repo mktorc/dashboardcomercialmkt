@@ -14,6 +14,7 @@ import {
   Swords,
   Coins,
   TrendingUp,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SyncButton } from "@/components/dashboard/SyncButton";
@@ -30,6 +31,7 @@ import { Prioridades } from "@/components/precificacao/Prioridades";
 import { OcupacaoEsperada } from "@/components/precificacao/OcupacaoEsperada";
 import { DemandaPreco } from "@/components/precificacao/DemandaPreco";
 import { ResultadoDecisoes } from "@/components/precificacao/ResultadoDecisoes";
+import { RegrasPrecificacao } from "@/components/precificacao/RegrasPrecificacao";
 import { ComoAvaliamos } from "@/components/precificacao/ComoAvaliamos";
 import {
   ABA_DO_PILAR,
@@ -88,6 +90,7 @@ const SECOES = [
   "mesa",
   "competitividade",
   "demanda",
+  "regras",
   "estudo",
 ] as const;
 type Section = (typeof SECOES)[number];
@@ -102,6 +105,7 @@ const NAV: PricingNavItem<Section>[] = [
   { key: "mesa", label: "Mesa e pátio", icon: Coins },
   { key: "competitividade", label: "Competitividade", icon: Swords },
   { key: "demanda", label: "Demanda & Preço", icon: TrendingUp },
+  { key: "regras", label: "Regras", icon: SlidersHorizontal },
   ...(SHOW_ESTUDO ? [{ key: "estudo" as const, label: "Estudo", icon: FileText }] : []),
 ];
 
@@ -284,17 +288,19 @@ export function PricingHubView({
                   ? "Orlando: demanda de brasileiros (NTTO) × nossas locações e preço."
                   : secao === "prioridades"
                     ? "O que decidir hoje, cruzando ocupação, nosso histórico de preço e mercado."
-                    : secao === "resultados"
-                      ? "O que aconteceu com a ocupação depois das sugestões da fila: seguidas × não seguidas."
-                      : secao === "mesa"
-                        ? "Os dois lados do erro de preço no passado (vender barato demais e ficar com carro parado) e se estão se repetindo agora."
-                        : secao === "faixa-preco"
-                          ? "Nossa diária por época: que faixa de preço rendeu mais faturamento por veículo."
-                          : secao === "competitividade"
-                            ? "Nossa tarifa de tabela contra os preços coletados dos concorrentes."
-                            : secao === "gestao"
-                              ? "Ocupação atual contra a esperada: o melhor dos 2 últimos anos na mesma semana e antecedência (meta, não previsão)."
-                              : "Ocupação atual e esperada por categoria, data a data."}
+                    : secao === "regras"
+                      ? "Os números que a decisão usa: degraus, mínimos e piso por categoria. Mudou aqui, muda em todas as abas."
+                      : secao === "resultados"
+                        ? "O que aconteceu com a ocupação depois das sugestões da fila: seguidas × não seguidas."
+                        : secao === "mesa"
+                          ? "Os dois lados do erro de preço no passado (vender barato demais e ficar com carro parado) e se estão se repetindo agora."
+                          : secao === "faixa-preco"
+                            ? "Nossa diária por época: que faixa de preço rendeu mais faturamento por veículo."
+                            : secao === "competitividade"
+                              ? "Nossa tarifa de tabela contra os preços coletados dos concorrentes."
+                              : secao === "gestao"
+                                ? "Ocupação atual contra a esperada: o melhor dos 2 últimos anos na mesma semana e antecedência (meta, não previsão)."
+                                : "Ocupação atual e esperada por categoria, data a data."}
             </p>
           </div>
           <div className="shrink-0">
@@ -325,6 +331,8 @@ export function PricingHubView({
             />
           ) : secao === "resultados" ? (
             <ResultadoDecisoes />
+          ) : secao === "regras" ? (
+            <RegrasPrecificacao />
           ) : secao === "ocupacao" ? (
             <OcupacaoEsperada />
           ) : secao === "gestao" ? (

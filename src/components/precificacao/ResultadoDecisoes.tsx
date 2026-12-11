@@ -18,7 +18,9 @@ import {
   avaliar,
   deuCerto,
   montarSugestoes,
+  calibrar,
   resumir,
+  type LinhaCalibracao,
   type Avaliacao,
   type GrupoSugestao,
   type LeituraTarifa,
@@ -143,6 +145,7 @@ export function ResultadoDecisoes() {
       );
   }, [model, hoje, dados.data]);
   const resumo = useMemo(() => resumir(avs), [avs]);
+  const calib = useMemo(() => calibrar(avs), [avs]);
 
   if (pace.isLoading || ligado.isLoading || dados.isLoading)
     return <Card className="p-6 text-sm text-muted-foreground">Carregando…</Card>;
@@ -182,6 +185,8 @@ export function ResultadoDecisoes() {
           <CartaoGrupo key={r.grupo} grupo={r.grupo} r={r} />
         ))}
       </div>
+
+      <Calibracao linhas={calib} />
 
       {avs.length === 0 ? (
         <Card className="p-6 text-sm text-muted-foreground">
@@ -336,5 +341,48 @@ function Status({ a }: { a: Avaliacao }) {
     >
       {RESULTADO_TXT[a.resultado!]}
     </span>
+  );
+}
+
+/** Quanto cada tamanho de mudança trouxe: base para ajustar os degraus na aba Regras. */
+function Calibracao({ linhas }: { linhas: LinhaCalibracao[] }) {
+  const total = linhas.reduce((a, l) => a + l.n, 0);
+  return (
+    <Card className="space-y-2 p-4 text-sm">
+      <div className="font-medium">Tamanho do passo × resultado</div>
+      <p className="text-xs text-muted-foreground">
+        Só sugestões seguidas e já avaliadas, pela mudança que de fato foi aplicada. Se cortes
+        maiores não fecham mais que os menores, o degrau pode descer na aba Regras (e vice-versa).
+        {total < 20
+          ? " Amostra ainda pequena: espere juntar umas 20 por linha antes de mexer."
+          : ""}
+      </p>
+      <table className="w-full text-xs tabular-nums">
+        <thead className="text-muted-foreground">
+          <tr className="text-left">
+            <th className="py-1 font-normal">Ação</th>
+            <th className="font-normal">Mudança aplicada</th>
+            <th className="font-normal">Decisões</th>
+            <th className="font-normal">Deram certo</th>
+            <th className="font-normal">Ocupação vs meta depois</th>
+          </tr>
+        </thead>
+        <tbody>
+          {linhas.map((l) => (
+            <tr key={`${l.grupo}|${l.faixa}`} className="border-t border-border">
+              <td className="py-1">{l.grupo === "baixar" ? "Baixar" : "Subir"}</td>
+              <td>{l.faixa}</td>
+              <td>{l.n}</td>
+              <td>{l.n ? `${Math.round((l.ok / l.n) * 100)}%` : "—"}</td>
+              <td>
+                {l.variacaoMedia == null
+                  ? "—"
+                  : `${l.variacaoMedia > 0 ? "+" : ""}${l.variacaoMedia.toFixed(1)} p.p.`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Card>
   );
 }

@@ -279,6 +279,10 @@ export type PriceCtx = {
   currency: string;
   /** Coleta mais recente de concorrente usada no posicionamento (ISO). */
   lastCollectedAt?: string | null;
+  /** Quando a nossa tarifa foi lida e se mudou 5%+ nos últimos dias. */
+  ourCollectedAt?: string | null;
+  mudancaPct?: number | null;
+  mudancaEm?: string | null;
 };
 
 export const NO_PRICE: PriceCtx = {
