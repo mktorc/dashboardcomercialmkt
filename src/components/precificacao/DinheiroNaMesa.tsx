@@ -414,8 +414,9 @@ const ORDEM_ACAO = {
   desacelerou: 1,
   acelerado: 2,
   risco: 3,
-  passou: 4,
-  "sem-padrao": 5,
+  atrasado: 4,
+  passou: 5,
+  "sem-padrao": 6,
 } as const;
 
 function OndeRepete({
@@ -651,7 +652,9 @@ function EtiquetaAcao({ acao, parou }: { acao: AcaoMesa; parou: boolean }) {
         ? ["Segurar: desacelerou", "border-amber-500/70 text-amber-700 dark:text-amber-300"]
         : acao.tipo === "acelerado" || acao.tipo === "risco"
           ? ["Não baixar", "border-amber-500/70 text-amber-700 dark:text-amber-300"]
-          : ["Janela passou", "border-border text-muted-foreground"];
+          : acao.tipo === "atrasado"
+            ? ["Atrás do ritmo: trava solta", "border-red-500/70 text-red-600 dark:text-red-400"]
+            : ["Janela passou", "border-border text-muted-foreground"];
   return <span className={`rounded border px-1.5 py-0.5 text-xs font-medium ${cls}`}>{txt}</span>;
 }
 

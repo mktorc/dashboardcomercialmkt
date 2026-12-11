@@ -1202,7 +1202,7 @@ describe("lição do Dinheiro na mesa entra na decisão", () => {
     expect(c.acao).toBe("manter");
   });
   it("mês que já esgotou cedo (no ritmo) só bloqueia Baixar", () => {
-    expect(decidir(ent({ padrao: { tipo: "nao-baixar" } }))!.acao).toBe("manter");
+    expect(decidir(ent({ gapPp: -5, padrao: { tipo: "nao-baixar" } }))!.acao).toBe("manter");
     expect(decidir(ent({ occ: "dentro", padrao: { tipo: "nao-baixar" } }))!.acao).toBe("manter");
     const rev = decidir(
       ent({
@@ -1281,7 +1281,7 @@ describe("época que lota entra na decisão", () => {
   const epoca = { rotulo: "2ª dez", ocupacao: 0.92, diasLotados: 15, dias: 32 };
   it("bloqueia Baixar", () => {
     expect(decidir(ent({}))!.acao).toBe("baixar");
-    const d = decidir(ent({ epoca }))!;
+    const d = decidir(ent({ gapPp: -5, epoca }))!;
     expect(d.acao).toBe("manter");
     expect(d.epocaMotivo).toContain("2ª dez costuma lotar");
     expect(d.manterMotivo).toBe(d.epocaMotivo);
@@ -1310,10 +1310,31 @@ describe("época que lota entra na decisão", () => {
   });
 });
 
+describe("muito abaixo do esperado solta as travas do passado", () => {
+  const epoca = { rotulo: "1ª fev", ocupacao: 0.95, diasLotados: 14, dias: 28 };
+  it("já esgotou cedo: a 15 p.p. ou mais abaixo, Baixar volta", () => {
+    const d = decidir(ent({ gapPp: -30, padrao: { tipo: "nao-baixar" } }))!;
+    expect(d.acao).toBe("baixar");
+    expect(d.manterMotivo).toBeNull();
+    expect(d.confianca.motivos.join(" ")).toContain("trava de não baixar foi liberada");
+    expect(decidir(ent({ gapPp: -14, padrao: { tipo: "nao-baixar" } }))!.acao).toBe("manter");
+  });
+  it("época que lota: idem", () => {
+    const d = decidir(ent({ gapPp: -20, epoca }))!;
+    expect(d.acao).toBe("baixar");
+    expect(d.epocaMotivo).toBeNull();
+    expect(d.confianca.motivos.join(" ")).toContain("1ª fev");
+  });
+  it("repetindo (vendendo acima) continua bloqueando Baixar", () => {
+    const d = decidir(ent({ gapPp: -30, padrao: { tipo: "repetindo", subirPct: 10 } }))!;
+    expect(d.acao).toBe("manter");
+  });
+});
+
 describe("época que lota na tela", () => {
   it("etiqueta e explicação", () => {
     const d = decidir(
-      ent({ epoca: { rotulo: "2ª dez", ocupacao: 0.92, diasLotados: 15, dias: 32 } }),
+      ent({ gapPp: -5, epoca: { rotulo: "2ª dez", ocupacao: 0.92, diasLotados: 15, dias: 32 } }),
     )!;
     expect(etiquetaAcao(agruparBlocos([d])[0]!).texto).toBe("Manter · época que lota: não baixar");
     expect(explicarConfianca(d).resumo).toContain("época do ano");

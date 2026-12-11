@@ -465,6 +465,8 @@ describe("lição do passado e situação atual", () => {
     expect(acaoMesa(l([2024, 2025], 0.024), s(15))).toEqual({ tipo: "acelerado" });
     expect(acaoMesa(l([2024, 2025], 0.03), s(15))).toEqual({ tipo: "repetindo", subirPct: 3 });
     expect(acaoMesa(l([2024, 2025], 0.12), s(9))).toEqual({ tipo: "risco" });
+    expect(acaoMesa(l([2024, 2025], 0.12), s(-14))).toEqual({ tipo: "risco" });
+    expect(acaoMesa(l([2024, 2025], 0.12), s(-15))).toEqual({ tipo: "atrasado" }); // não repete: sem trava
     expect(acaoMesa(l([2024, 2025], 0.12), s(30, true))).toEqual({ tipo: "passou" });
     expect(acaoMesa(l([2025], 0.12), s(30))).toEqual({ tipo: "sem-padrao" });
     expect(acaoMesa(l([2024, 2025], 0.12), null)).toEqual({ tipo: "sem-padrao" });

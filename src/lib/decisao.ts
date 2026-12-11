@@ -8,7 +8,7 @@ import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captur
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-10.3"; // .3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-11.1"; // 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -334,6 +334,10 @@ export const TEXTO_PADRAO_SUBIR =
 export type EpocaLota = { rotulo: string; ocupacao: number; diasLotados: number; dias: number };
 /** A partir desta ocupação média da quinzena (anos anteriores) a época conta como "lota". */
 export const EPOCA_LOTA_MIN = 0.9;
+/** Data tantos p.p. abaixo do esperado: as travas do passado ("já esgotou cedo", "época que lota") não seguram Baixar. */
+export const TRAVA_ATRASO_PP = 15;
+export const textoTravaLiberada = (gapPp: number, motivo: string) =>
+  `${motivo}, mas hoje está ${Math.abs(Math.round(gapPp))} p.p. abaixo do esperado: a trava de não baixar foi liberada`;
 export const epocaTxt = (x: EpocaLota) =>
   `${x.rotulo} costuma lotar (${Math.round(x.ocupacao * 100)}% de ocupação, ${x.diasLotados} de ${x.dias} dias com a frota cheia nos anos anteriores)`;
 
@@ -672,6 +676,9 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   // Lição do passado (aba Dinheiro na mesa): as duas abas não podem se contradizer.
   let manterMotivo: string | null = null;
   let padraoMotivo: string | null = null;
+  // Muito atrás do esperado: o passado não segura o preço (vale para "já esgotou cedo" e "época que lota").
+  const atrasado = e.gapPp != null && e.gapPp <= -TRAVA_ATRASO_PP;
+  let travaLiberada: string | null = null;
   const gp = grupoDe(regra.acao);
   if (e.padrao && e.tarifa != null && !verificarMotivo) {
     const t = e.tarifa;
@@ -698,6 +705,8 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
         sugerido = null;
         manterMotivo = TEXTO_PADRAO_NAO_BAIXAR;
       }
+    } else if (gp === "baixar" && atrasado) {
+      travaLiberada = textoTravaLiberada(e.gapPp!, "este mês já esgotou cedo em anos anteriores");
     } else if (gp === "baixar") {
       // Mês que já esgotou cedo (no ritmo ou acelerado sem prêmio): não baixar.
       regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
@@ -709,7 +718,9 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   let epocaMotivo: string | null = null;
   if (e.epoca && e.epoca.ocupacao >= EPOCA_LOTA_MIN && e.tarifa != null && !verificarMotivo) {
     const ge = grupoDe(regra.acao);
-    if (ge === "baixar" && !manterMotivo) {
+    if (ge === "baixar" && !manterMotivo && atrasado) {
+      travaLiberada ??= textoTravaLiberada(e.gapPp!, epocaTxt(e.epoca));
+    } else if (ge === "baixar" && !manterMotivo) {
       regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
       sugerido = null;
       epocaMotivo = `${epocaTxt(e.epoca)}: não baixar, a ocupação ainda tende a subir`;
@@ -774,6 +785,8 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
         : epocaMotivo
           ? { nivel: "media", motivos: [epocaMotivo] }
           : confianca({ acao: regra.acao, occ: e.occ, sinalHist, sinalMerc });
+  if (travaLiberada && grupoDe(regra.acao) === "baixar")
+    conf = { nivel: conf.nivel, motivos: [...conf.motivos, travaLiberada] };
   if (alertaDentro)
     conf = {
       nivel: menorNivel(conf.nivel, "media"),

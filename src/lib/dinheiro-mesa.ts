@@ -871,6 +871,8 @@ export type AcaoMesaConfig = {
   premioMinPct: number;
   /** Ritmo dos últimos 14 dias "igual ou acima" do normal: pelo menos esta fração do normal. */
   ritmoMin: number;
+  /** Tantos p.p. abaixo do ritmo normal: o padrão de esgotar cedo não segura o preço. */
+  ppAtrasado: number;
 };
 export const ACAO_MESA_PADRAO: AcaoMesaConfig = {
   minAnos: 2,
@@ -878,6 +880,7 @@ export const ACAO_MESA_PADRAO: AcaoMesaConfig = {
   passoMaxPct: 10,
   premioMinPct: 3,
   ritmoMin: 0.9,
+  ppAtrasado: 15,
 };
 
 export type AcaoMesa =
@@ -888,6 +891,8 @@ export type AcaoMesa =
   /** Vendeu cedo, mas o ritmo dos últimos 14 dias está abaixo do normal: segurar, não subir. */
   | { tipo: "desacelerou" }
   | { tipo: "passou" }
+  /** Muito abaixo do ritmo normal: o passado não vale como trava; seguem as regras normais (pode baixar). */
+  | { tipo: "atrasado" }
   | { tipo: "sem-padrao" };
 
 /** Classificação: sem recorrência → sem padrão; janela passou; captura ≥ ppRepetindo acima do normal → subir o prêmio (limitado). */
@@ -905,6 +910,7 @@ export function acaoMesa(
     const pct = Math.min(cfg.passoMaxPct, Math.round((licao.premio ?? 0) * 100));
     return pct >= cfg.premioMinPct ? { tipo: "repetindo", subirPct: pct } : { tipo: "acelerado" };
   }
+  if (sit.pp <= -(cfg.ppAtrasado ?? ACAO_MESA_PADRAO.ppAtrasado)) return { tipo: "atrasado" };
   return { tipo: "risco" };
 }
 
@@ -1011,6 +1017,8 @@ export function porqueMesa(
       return `Vendeu cedo (${pp} p.p. acima do normal), mas as reservas dos últimos 14 dias estão abaixo do ritmo normal. Segure o preço: não suba agora, e não baixe.`;
     case "risco":
       return `Hoje está no ritmo normal (${pp >= 0 ? "+" : ""}${pp} p.p.). Como este mês já esgotou cedo em ${n} anos, não vale baixar o preço. Se o ritmo acelerar, a recomendação passa a ser subir.`;
+    case "atrasado":
+      return `Está ${Math.abs(pp)} p.p. abaixo do ritmo normal. Mesmo tendo esgotado cedo em ${n} anos, este ano não está repetindo: a trava de não baixar fica desligada e valem as regras normais de preço.`;
     case "passou":
       return "Quase todas as reservas destas datas já entraram: mudar o preço agora quase não altera o resultado.";
     default:
@@ -1033,7 +1041,13 @@ export function padraoParaData(
   date: string,
   ppMin = ACAO_MESA_PADRAO.ppRepetindo,
 ): { tipo: "repetindo"; subirPct: number } | { tipo: "nao-baixar" } | null {
-  if (!prev || prev.acao.tipo === "sem-padrao" || prev.acao.tipo === "passou") return null;
+  if (
+    !prev ||
+    prev.acao.tipo === "sem-padrao" ||
+    prev.acao.tipo === "passou" ||
+    prev.acao.tipo === "atrasado"
+  )
+    return null;
   if (prev.acao.tipo === "repetindo" && datasAcima(prev.sit, ppMin).includes(date))
     return { tipo: "repetindo", subirPct: prev.acao.subirPct };
   return { tipo: "nao-baixar" };
