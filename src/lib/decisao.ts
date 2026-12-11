@@ -8,7 +8,7 @@ import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captur
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-11.1"; // 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-11.2"; // 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -336,6 +336,11 @@ export type EpocaLota = { rotulo: string; ocupacao: number; diasLotados: number;
 export const EPOCA_LOTA_MIN = 0.9;
 /** Data tantos p.p. abaixo do esperado: as travas do passado ("já esgotou cedo", "época que lota") não seguram Baixar. */
 export const TRAVA_ATRASO_PP = 15;
+/** Data tantos p.p. abaixo do esperado: Baixar forte (mesmo já abaixo do mercado), pelo menos BAIXAR_FORTE_PCT. */
+export const BAIXAR_FORTE_PP = 30;
+export const BAIXAR_FORTE_PCT = 15;
+export const textoBaixarForte = (gapPp: number) =>
+  `${Math.abs(Math.round(gapPp))} p.p. abaixo do esperado: baixar pelo menos ${BAIXAR_FORTE_PCT}%, um passo pequeno não muda a venda`;
 export const textoTravaLiberada = (gapPp: number, motivo: string) =>
   `${motivo}, mas hoje está ${Math.abs(Math.round(gapPp))} p.p. abaixo do esperado: a trava de não baixar foi liberada`;
 export const epocaTxt = (x: EpocaLota) =>
@@ -764,6 +769,24 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     epocaMotivo = null;
     isolado = true;
   }
+  // Muito atrás (30 p.p.+): Revisar canais vira Baixar e o passo é de pelo menos BAIXAR_FORTE_PCT.
+  let forteMotivo: string | null = null;
+  const gf = grupoDe(regra.acao);
+  if (
+    e.gapPp != null &&
+    e.gapPp <= -BAIXAR_FORTE_PP &&
+    e.tarifa != null &&
+    !verificarMotivo &&
+    !isolado &&
+    (gf === "baixar" || regra.acao === "acao-comercial")
+  ) {
+    const v = Math.round(e.tarifa * (1 - BAIXAR_FORTE_PCT / 100));
+    const min = sugerido && gf === "baixar" ? Math.min(sugerido.min, v) : v;
+    const pct = Math.round((1 - min / e.tarifa) * 100);
+    regra = { acao: "baixar", forca: "media", umPilar: regra.umPilar };
+    sugerido = { min, max: min, alvo: { de: min, ate: min }, centro: min, passoPct: pct };
+    forteMotivo = textoBaixarForte(e.gapPp);
+  }
   // Subir/Baixar sempre com preço: sem preço, ou mudança menor que minMudanca, vira Manter.
   const g2 = grupoDe(regra.acao);
   if (
@@ -785,6 +808,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
         : epocaMotivo
           ? { nivel: "media", motivos: [epocaMotivo] }
           : confianca({ acao: regra.acao, occ: e.occ, sinalHist, sinalMerc });
+  if (forteMotivo) conf = { nivel: conf.nivel, motivos: [...conf.motivos, forteMotivo] };
   if (travaLiberada && grupoDe(regra.acao) === "baixar")
     conf = { nivel: conf.nivel, motivos: [...conf.motivos, travaLiberada] };
   if (alertaDentro)

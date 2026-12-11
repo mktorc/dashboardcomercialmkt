@@ -1331,6 +1331,27 @@ describe("muito abaixo do esperado solta as travas do passado", () => {
   });
 });
 
+describe("30 p.p. abaixo: Baixar forte", () => {
+  it("Revisar canais vira Baixar 15%", () => {
+    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+    const antes = decidir(ent({ tarifa: 90, gapPp: -20, mercado: m }))!;
+    expect(antes.acao).toBe("acao-comercial");
+    const d = decidir(ent({ tarifa: 90, gapPp: -35, mercado: m }))!;
+    expect(d.acao).toBe("baixar");
+    expect(d.sugerido!.min).toBe(77);
+    expect(d.confianca.motivos.join(" ")).toContain("pelo menos 15%");
+  });
+  it("Baixar com passo pequeno vai a pelo menos 15%", () => {
+    const d = decidir(ent({ tarifa: 100, gapPp: -30 }))!;
+    expect(d.acao).toBe("baixar");
+    expect(d.sugerido!.min).toBeLessThanOrEqual(85);
+  });
+  it("dia isolado continua Manter", () => {
+    const viz = { raio: 2, n: 4, abaixo: 0, ruim: false, datas: [] };
+    expect(decidir(ent({ tarifa: 100, gapPp: -40, viz }))!.acao).toBe("manter");
+  });
+});
+
 describe("época que lota na tela", () => {
   it("etiqueta e explicação", () => {
     const d = decidir(
