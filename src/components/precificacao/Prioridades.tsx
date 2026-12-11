@@ -327,7 +327,8 @@ function Painel({
       ...FONTES_AUTOMATICAS.map((n) => ({ nome: n, iso: ult.get(n) ?? null, automatica: true })),
       { nome: "Nosso site", iso: nossaColeta.data ?? null, automatica: true },
       ...[...ult]
-        .filter(([n]) => !auto.has(n))
+        // Fora as automáticas, só as da Rentcars (DiscoverCars e coletas diretas antigas não aparecem).
+        .filter(([n]) => !auto.has(n) && /\(rentcars\)/i.test(n))
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([nome, iso]) => ({ nome, iso, automatica: false })),
     ];
@@ -675,10 +676,6 @@ const FONTES_AUTOMATICAS = [
   "UP Rent a Car",
   "Allycar",
   "Florida Rental Car",
-  "National",
-  "Alamo",
-  "Thrifty",
-  "Dollar",
 ] as const;
 
 /** Idade de um dado: até 26 h em dia; até 50 h atrasado; acima, parado. */
@@ -791,8 +788,8 @@ function StatusDados({
                 </span>
               ))}
             {fontes.some((f) => !f.automatica) ? (
-              <span title="Sem coleta automática (DiscoverCars, que é pago, ou coleta manual): não gera alerta.">
-                Manuais:{" "}
+              <span title="Rentcars (busca manual no navegador): não gera alerta.">
+                Rentcars:{" "}
                 {fontes
                   .filter((f) => !f.automatica)
                   .map((f) => `${f.nome} ${f.iso ? txtIdade(f.iso) : "—"}`)
