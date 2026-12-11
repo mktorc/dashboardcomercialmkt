@@ -81,6 +81,7 @@ import {
   usePace,
   type PaceModel,
   type PaceRow,
+  anosAnteriores,
 } from "@/lib/occupancy-pace";
 import { captureCurve, captureInfo, type CaptureInfo } from "@/lib/capture";
 import { formatLastUpdate } from "@/lib/pricing-forecast";
@@ -459,10 +460,19 @@ function Painel({
     (category: string, date: string): InfoDia | undefined => {
       const r = infoPorDia.get(`${category}|${date}`);
       return r
-        ? { atual: r.atual, esperada: r.esperada, gap: r.gap, pctl: r.hist?.pctl ?? null }
+        ? {
+            atual: r.atual,
+            esperada: r.esperada,
+            gap: r.gap,
+            hoje:
+              r.atual != null && r.capacity
+                ? { vendidos: Math.round(r.atual * r.capacity), frota: r.capacity }
+                : null,
+            anos: anosAnteriores(model, date, category, base),
+          }
         : undefined;
     },
-    [infoPorDia],
+    [infoPorDia, model, base],
   );
   const blocos = useMemo(
     () =>
@@ -672,11 +682,7 @@ function Painel({
  * Concorrentes da coleta automática (2x ao dia: .github/workflows/coleta-concorrentes.yml, FONTES_PROPRIAS do monitor.py).
  * Os demais (DiscoverCars, que é pago, e coletas manuais) aparecem só como informação, sem alerta.
  */
-const FONTES_AUTOMATICAS = [
-  "UP Rent a Car",
-  "Allycar",
-  "Florida Rental Car",
-] as const;
+const FONTES_AUTOMATICAS = ["UP Rent a Car", "Allycar", "Florida Rental Car"] as const;
 
 /** Idade de um dado: até 26 h em dia; até 50 h atrasado; acima, parado. */
 function nivelIdade(iso: string | null): "ok" | "atrasado" | "parado" {

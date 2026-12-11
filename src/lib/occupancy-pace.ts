@@ -900,3 +900,23 @@ export function windowOccupancy(
     if (l.d >= from && l.d <= to && (categoria == null || l.c === categoria)) capacity += l.f;
   return capacity ? { rate: carDays / capacity, carDays, capacity } : null;
 }
+
+/** Mesma data (364 e 728 dias antes) na mesma antecedência: carros vendidos × frota em cada ano anterior. */
+export function anosAnteriores(
+  model: PaceModel,
+  date: string,
+  category: string,
+  base: string,
+): { ano: string; vendidos: number; frota: number }[] {
+  const { lead, closed } = leadOf(date, base);
+  if (closed) return [];
+  const out: { ano: string; vendidos: number; frota: number }[] = [];
+  for (const n of PERIODOS_ANTERIORES) {
+    const h = model.byKey.get(`${addDays(date, -n)}|${category}`);
+    if (!h || !histFleet(h) || h.d >= base) continue;
+    // Antes do início da base as vendas daquela antecedência estariam truncadas.
+    if (addDays(h.d, -lead) < model.payload.de) continue;
+    out.push({ ano: h.d.slice(0, 4), vendidos: Math.round(soldAt(h, lead)), frota: histFleet(h) });
+  }
+  return out;
+}

@@ -171,18 +171,14 @@ const OCC_TXT = {
   acima: "acima da esperada",
 };
 
-/** Percentil histórico em linguagem simples: 0,91 → "melhor que 91% dos anos". */
-const histTxt = (p: number) => {
-  const v = Math.round(p * 100);
-  return v >= 50 ? `melhor que ${v}%` : `pior que ${100 - v}%`;
-};
-
 /** Leitura de uma data para o "ver dia a dia" do bloco: nível e vizinhança vêm da própria decisão; ocupação e percentil, da Gestão. */
 export type InfoDia = {
   atual: number | null;
   esperada: number | null;
   gap: number | null;
-  pctl: number | null;
+  /** Carros vendidos × frota hoje e na mesma data/antecedência dos anos anteriores. */
+  hoje?: { vendidos: number; frota: number } | null;
+  anos?: { ano: string; vendidos: number; frota: number }[];
 };
 
 const NIVEL_TXT: Record<string, { t: string; c: string }> = {
@@ -220,14 +216,15 @@ function DiaADia({
           <thead className="text-muted-foreground">
             <tr className="text-left">
               <th className="py-1 font-normal">Data</th>
+              <th className="font-normal">Tarifa hoje</th>
               <th className="font-normal">Atual</th>
               <th className="font-normal">Esperada</th>
               <th className="font-normal">Gap</th>
               <th
                 className="font-normal"
-                title="Comparado com a mesma época e antecedência dos anos anteriores"
+                title="Carros vendidos nesta mesma data, com a mesma antecedência de hoje, em cada ano anterior"
               >
-                Vs. anos anteriores
+                Anos anteriores (vendidos)
               </th>
               <th
                 className="font-normal"
@@ -252,12 +249,25 @@ function DiaADia({
                     {x.date.slice(8, 10)}/{x.date.slice(5, 7)}{" "}
                     <span className="text-muted-foreground">D-{x.lead}</span>
                   </td>
-                  <td>{pctTxt(i?.atual ?? null)}</td>
+                  <td>{x.tarifa == null ? "—" : dinheiro(x.tarifa)}</td>
+                  <td>
+                    {pctTxt(i?.atual ?? null)}
+                    {i?.hoje ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        ({i.hoje.vendidos}/{i.hoje.frota})
+                      </span>
+                    ) : null}
+                  </td>
                   <td>{pctTxt(i?.esperada ?? null)}</td>
                   <td className={x.occ === "abaixo" ? "text-red-600 dark:text-red-400" : ""}>
                     {i?.gap == null ? "—" : `${i.gap > 0 ? "+" : ""}${i.gap.toFixed(0)} p.p.`}
                   </td>
-                  <td>{i?.pctl == null ? "—" : histTxt(i.pctl)}</td>
+                  <td>
+                    {i?.anos?.length
+                      ? i.anos.map((a) => `${a.ano}: ${a.vendidos}/${a.frota}`).join(" · ")
+                      : "—"}
+                  </td>
                   <td>{x.viz == null ? "—" : `${x.viz.abaixo} de ${x.viz.n}`}</td>
                   <td className={nv.c}>
                     {nv.t}
