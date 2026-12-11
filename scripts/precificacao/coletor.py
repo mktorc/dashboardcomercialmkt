@@ -737,7 +737,7 @@ def categoria_por_modelo(o):
     """Pareamento definido pelo usuário (2026-11-17): pelo MODELO do carro, igual à nossa frota; nada parecido = None."""
     nome, seats = (o.get("car_name") or ""), int(o.get("seats") or 0)
     acriss, classe = (o.get("acriss") or "").upper(), (o.get("car_class") or "")
-    if re.search(r"sorento|highlander|palisade", nome, re.I):
+    if re.search(r"sorento|highlander|palisade|traverse|acadia", nome, re.I):
         return "Fullsize Suv"
     if re.search(r"corolla", nome, re.I):
         return "Midsize Sedan"

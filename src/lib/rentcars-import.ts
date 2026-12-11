@@ -61,7 +61,7 @@ export function brNumber(s: string): number | null {
 /** Pareamento pelo modelo do carro (base: coletor.py categoria_por_modelo), com uma diferença: minivan só a Pacifica. */
 export function categoriaPorModelo(nome: string, seats: number | null, classe = ""): string | null {
   const s = seats ?? 0;
-  if (/sorento|highlander|palisade/i.test(nome)) return "Fullsize Suv";
+  if (/sorento|highlander|palisade|traverse|acadia/i.test(nome)) return "Fullsize Suv";
   if (/corolla/i.test(nome)) return "Midsize Sedan";
   if (/sportage|tucson|rav ?4/i.test(nome)) return "Midsize Suv";
   if (/escalade/i.test(nome)) return "Luxury";
