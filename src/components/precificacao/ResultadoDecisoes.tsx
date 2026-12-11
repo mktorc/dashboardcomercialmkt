@@ -62,7 +62,7 @@ function useDados(ligado: boolean | undefined) {
           supabase
             .from(TABELA_REGISTRO)
             .select(
-              "snapshot_date,pickup_date,category,action_group,current_rate,rate_source,rate_collected_at",
+              "snapshot_date,pickup_date,category,action_group,current_rate,rate_source,rate_collected_at,action,capture_window,gap_pp,market_pct,suggested_min,suggested_max",
             )
             .order("snapshot_date")
             .order("id")

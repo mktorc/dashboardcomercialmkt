@@ -6,14 +6,8 @@ import { rateKey } from "@/lib/categoria";
 import type { SnapshotRow } from "@/lib/competitive-data";
 import type { OurRate } from "@/lib/competitiveness";
 import type { PickupCategoria } from "@/lib/decisao";
-import {
-  agruparColetas,
-  criarDecisor,
-  criarPrecoDe,
-  mapaMetaNossas,
-  mapaNossas,
-  sugestoesDoDia,
-} from "@/lib/decisao-pipeline";
+import { sugestoesDoDia } from "@/lib/decisao-pipeline";
+import { montarDecisorPadrao } from "@/lib/decisor-dados";
 import type { MinimoLinha, Previsao } from "@/lib/dinheiro-mesa";
 import { versaoRegras, type RegrasPrecificacao } from "@/lib/regras-precificacao";
 import type { PaceModel } from "@/lib/occupancy-pace";
@@ -23,6 +17,8 @@ const supabase = typedClient as unknown as SupabaseClient;
 export const TABELA_REGISTRO = "pricing_suggestion_log";
 export const CHAVE_REGISTRO = ["pricing-suggestion-log"] as const;
 const LOTE = 500;
+/** Hora (UTC) a partir da qual o navegador grava, como reserva do job diário (13:47 UTC). */
+export const HORA_RESERVA_UTC = 15;
 
 /** A tabela do registro existe e é legível? Sem ela (SQL ainda não rodado), nada é gravado e a aba Resultados avisa. */
 export function useRegistroSugestoesLigado() {
@@ -64,28 +60,22 @@ export function useRegistrarSugestoes(o: {
       return;
     const chave = `registro-sugestoes:${base}`;
     if (window.localStorage.getItem(chave)) return;
+    // Quem grava primeiro no dia vence: o registro principal é o do GitHub Actions (registro-sugestoes.yml, 13:47 UTC), com os
+    // dados da coleta da manhã. O navegador só grava depois disso, como reserva se o job falhar (uma aba aberta cedo, ou com o
+    // painel antigo em cache, gravaria sugestões de antes da coleta).
+    if (new Date().getUTCHours() < HORA_RESERVA_UTC) return;
     let cancelado = false;
     const rodar = async () => {
       if (cancelado) return;
-      const now = new Date().toISOString();
-      const moeda = rates[0]?.currency.toUpperCase() ?? "USD";
-      const priceOf = criarPrecoDe({
-        ours: mapaNossas(rates, false),
-        meta: mapaMetaNossas(rates),
-        groups: agruparColetas(snaps, false),
-        now,
-        moeda,
-        comExtras: false,
-      });
-      const decide = criarDecisor({
+      const { decide } = montarDecisorPadrao({
+        payload: model.payload,
         model,
-        base,
-        priceOf,
-        now,
-        prevPorMes,
+        rates,
+        snaps,
         pickupPorCatMes,
         regras,
-        minimos,
+        prevPorMes,
+        ...(minimos ? { minimos } : {}),
       });
       const fonte = new Map(
         rates.map((r) => [

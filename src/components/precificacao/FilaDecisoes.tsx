@@ -12,6 +12,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { avisoMinimo, type MinimoLinha } from "@/lib/dinheiro-mesa";
 import {
   ajustarBloco,
+  construirPerfil,
+  type DecisaoRegistrada,
   lerPadrao,
   ordenarPorPadrao,
   tipoDoBloco,
@@ -35,6 +37,7 @@ import {
   type CapturaDecisao,
 } from "@/lib/captura-categoria";
 import {
+  sugestaoTxt,
   DECISAO_PADRAO,
   DICA_REVISAR,
   GRUPOS,
@@ -314,6 +317,10 @@ function detalheHistorico(d: Decisao, cur: string) {
       : pct === 0
         ? " Sua tarifa de hoje está dentro dessa faixa: o histórico não pede para mexer."
         : ` Sua tarifa de hoje está ${Math.abs(Math.round(pct))}% ${pct > 0 ? "acima" : "abaixo"} dessa faixa.`;
+  const fp = d.hist.faixaPaga;
+  const fator = d.hist.fator;
+  if (fp && fator)
+    return `Nos dias de ${ep} de anos anteriores, quando a diária paga ficou entre ${dinheiro(fp.de, cur)} e ${Math.round(fp.ate)}, cada carro faturou mais no dia (${dinheiro(f.revVeic, cur)} por carro, em ${f.datas} dias). Hoje o cliente paga em média ${Math.round(fator * 100)}% da tarifa do site (descontos e canais), então essa faixa equivale a uma tarifa de ${dinheiro(f.de, cur)} a ${Math.round(f.ate)}.${pos} "Dentro" aceita 5% de folga.`;
   return `Nos dias de ${ep} de anos anteriores, quando a diária paga ficou entre ${dinheiro(f.de, cur)} e ${Math.round(f.ate)}, cada carro faturou mais no dia (${dinheiro(f.revVeic, cur)} por carro, em ${f.datas} dias).${pos} Compara a tarifa de tabela de hoje com a diária efetivamente paga no passado; "dentro" aceita 5% de folga.`;
 }
 function detalheMercado(d: Decisao, cur: string) {
@@ -827,7 +834,14 @@ function Cartao({
               Seu padrão: {leitura.texto}
             </p>
           ) : null}
-          {ajuste ? <p>{ajuste.texto}</p> : null}
+          {ajuste ? (
+            <p>
+              {ajuste.texto}
+              {sugestaoTxt(original, moeda)
+                ? ` Sugestão da regra (a que as outras abas mostram): ${sugestaoTxt(original, moeda)}.`
+                : ""}
+            </p>
+          ) : null}
         </div>
       ) : null}
       {b.captura ? (
@@ -1116,7 +1130,10 @@ export function FilaDecisoes({
   promoDatas = new Set<string>(),
   infoDia,
   onPorque,
+  inferidos = [],
 }: {
+  /** Decisões inferidas da tarifa (aba Resultados): o padrão aprende também sem clique. */
+  inferidos?: DecisaoRegistrada[];
   /** "Por quê?" de cada pilar do card: abre a aba de apoio filtrada. */
   onPorque?: AbrirPorque | undefined;
   /** Nível e ocupação de cada data (Prioridades), para o "ver dia a dia". */
@@ -1138,7 +1155,12 @@ export function FilaDecisoes({
   const [nHoje, setNHoje] = useState(10);
   const pad = usePadraoAceite();
   const recarregarPadrao = useRecarregarPadrao();
-  const perfil = pad.data?.perfil ?? null;
+  // Cliques + o que a tarifa mostrou que foi seguido ou não (sem clique nenhum o padrão também aprende).
+  const perfil = pad.data
+    ? inferidos.length
+      ? construirPerfil([...pad.data.registros, ...inferidos], pad.data.config)
+      : pad.data.perfil
+    : null;
   // Preço sugerido ajustado pelo padrão aprendido (o original fica guardado para o registro).
   const ajustados = new Map(
     blocos.map((b) => [b.key, perfil ? ajustarBloco(b, perfil) : { bloco: b, ajuste: null }]),
@@ -1269,7 +1291,8 @@ export function FilaDecisoes({
         {pad.data && REGISTRO_DECISOES_ATIVO ? (
           <SeuPadrao
             key={JSON.stringify(pad.data.config)}
-            perfil={pad.data.perfil}
+            perfil={perfil ?? pad.data.perfil}
+            inferidos={inferidos.length}
             config={pad.data.config}
             podeSalvar={pad.data.podeSalvar}
           />
@@ -1285,8 +1308,9 @@ export function FilaDecisoes({
                 <div>
                   <h3 className="text-sm font-semibold">Decidir hoje</h3>
                   <p className="text-xs text-muted-foreground">
-                    Decisões em que o preço ainda tem mais efeito agora, pelo perfil de compra de
-                    cada categoria
+                    Na ordem do nível (Crítica antes de Atenção; sinais que se contradizem descem um
+                    degrau). No mesmo nível, primeiro a receita por dia que o preço ainda mexe nos
+                    próximos 14 dias, pelo perfil de compra de cada categoria
                   </p>
                 </div>
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">

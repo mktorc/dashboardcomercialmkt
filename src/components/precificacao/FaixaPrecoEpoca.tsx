@@ -27,6 +27,8 @@ import { dataBR, pct, usd } from "@/lib/pricing-format";
 import type { Range } from "@/lib/pricing-range";
 import { Button } from "@/components/ui/button";
 import { useDecisorPadrao } from "@/components/precificacao/decisor-padrao";
+import { fatoresPago } from "@/lib/decisao-pipeline";
+import { rateKey } from "@/lib/categoria";
 import {
   DECISAO_PADRAO,
   GRUPOS,
@@ -140,6 +142,15 @@ function Painel({
     );
     return xs.length ? xs.reduce((a, r) => a + r.dailyRate, 0) / xs.length : null;
   }, [rates.data, payload, cat, mes, saz]);
+  // A tabela e o gráfico são de diária PAGA; a tarifa do site fica acima dela (descontos, canais). Mesmo fator da decisão.
+  const fator = useMemo(() => {
+    if (cat === ALL || !rates.data) return null;
+    const m = new Map(rates.data.map((r) => [rateKey(r.pickupDate, r.category), r.dailyRate]));
+    const f = fatoresPago(payload, payload.hoje, (d, c) => m.get(rateKey(d, c)) ?? null);
+    return f.porCat.get(cat) ?? f.geral;
+  }, [rates.data, payload, cat]);
+  // Nossa tarifa de hoje na régua da tabela (diária paga esperada).
+  const pagoHoje = tarifaHoje != null ? tarifaHoje * (fator ?? 1) : null;
   const misturaEpocas = mes === ALL && saz === ALL;
   const [minDatas, setMinDatas] = useState(DECISAO_PADRAO.histMinDatas);
   const sazonalidades = useMemo(
@@ -362,13 +373,15 @@ function Painel({
                     labelFormatter={() => ""}
                   />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  {tarifaHoje != null && cat !== ALL ? (
+                  {tarifaHoje != null && pagoHoje != null && cat !== ALL ? (
                     <ReferenceLine
-                      x={tarifaHoje}
+                      x={pagoHoje}
                       stroke="currentColor"
                       strokeDasharray="4 3"
                       label={{
-                        value: `nossa tarifa hoje ${usd(tarifaHoje)}`,
+                        value: fator
+                          ? `nossa tarifa hoje ${usd(tarifaHoje)} ≈ ${usd(pagoHoje)} pago`
+                          : `nossa tarifa hoje ${usd(tarifaHoje)}`,
                         position: "insideTopRight",
                         fontSize: 11,
                         fill: "currentColor",
@@ -401,6 +414,15 @@ function Painel({
               <p className="text-sm">
                 Nossa tarifa de hoje para estas retiradas: <b>{usd(tarifaHoje)}</b> (média das datas
                 futuras do recorte).
+                {fator && pagoHoje != null ? (
+                  <>
+                    {" "}
+                    O cliente paga em média {Math.round(fator * 100)}% da tarifa do site (descontos
+                    e canais, medido nas reservas já feitas para datas futuras), então ela equivale
+                    a <b>{usd(pagoHoje)}</b> de diária paga, a medida desta tabela. A decisão das
+                    Prioridades faz a mesma conversão.
+                  </>
+                ) : null}
               </p>
             ) : cat === ALL ? (
               <p className="text-xs text-muted-foreground">
@@ -423,7 +445,7 @@ function Painel({
             {faixaDecisao ? (
               <p className="text-xs text-muted-foreground">
                 {fd
-                  ? `Usada na decisão das Prioridades: ${usd(fd.de)} a ${usd(fd.ate)} (faixas de US$ ${DECISAO_PADRAO.histLargura}, ao menos ${DECISAO_PADRAO.histMinDatas} datas, só ${MESES[Number(mes) - 1]!.toLowerCase()}, todas as sazonalidades). Cada data da fila compara a sua tarifa com essa faixa, aceitando ${DECISAO_PADRAO.histMargemPct}% de folga nas bordas.${!faixas.some(ehDaDecisao) ? " Com os filtros de agora a tabela não tem essa faixa: volte para US$ 5, 5 datas e todas as sazonalidades para vê-la marcada." : ""}`
+                  ? `Usada na decisão das Prioridades: ${usd(fd.de)} a ${usd(fd.ate)} de diária paga${fator ? ` (≈ tarifa de ${usd(fd.de / fator)} a ${usd(fd.ate / fator)})` : ""} (faixas de US$ ${DECISAO_PADRAO.histLargura}, ao menos ${DECISAO_PADRAO.histMinDatas} datas, só ${MESES[Number(mes) - 1]!.toLowerCase()}, todas as sazonalidades). Cada data da fila compara a sua tarifa com essa faixa, aceitando ${DECISAO_PADRAO.histMargemPct}% de folga nas bordas.${!faixas.some(ehDaDecisao) ? " Com os filtros de agora a tabela não tem essa faixa: volte para US$ 5, 5 datas e todas as sazonalidades para vê-la marcada." : ""}`
                   : `Sem faixa com ${DECISAO_PADRAO.histMinDatas} datas neste mês: a decisão das Prioridades usa a faixa da sazonalidade de cada data.`}
               </p>
             ) : null}
@@ -454,10 +476,7 @@ function Painel({
                         {[
                           f.destaque ? "maior fat./veículo" : f.pequena ? "amostra pequena" : "",
                           ehDaDecisao(f) ? "usada na decisão" : "",
-                          cat !== ALL &&
-                          tarifaHoje != null &&
-                          tarifaHoje >= f.de &&
-                          tarifaHoje < f.ate
+                          cat !== ALL && pagoHoje != null && pagoHoje >= f.de && pagoHoje < f.ate
                             ? "← nossa tarifa hoje"
                             : "",
                         ]

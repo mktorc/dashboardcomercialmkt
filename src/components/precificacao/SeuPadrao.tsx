@@ -99,10 +99,13 @@ export function SeuPadrao({
   perfil,
   config,
   podeSalvar,
+  inferidos = 0,
 }: {
   perfil: Perfil;
   config: ConfigPadrao;
   podeSalvar: boolean;
+  /** Quantas das decisões vieram da tarifa (sem clique). */
+  inferidos?: number;
 }) {
   const [aberto, setAberto] = useState(false);
   const [rasc, setRasc] = useState<ConfigPadrao>(config);
@@ -153,6 +156,7 @@ export function SeuPadrao({
         <span className="font-normal text-muted-foreground">
           {" "}
           · aprendido de {perfil.total} decis{perfil.total === 1 ? "ão" : "ões"}
+          {inferidos ? ` (${inferidos} pela tarifa, sem clique)` : ""}
           {config.zeradoEm
             ? ` desde ${config.zeradoEm.slice(8, 10)}/${config.zeradoEm.slice(5, 7)}`
             : ""}
@@ -161,11 +165,13 @@ export function SeuPadrao({
       {aberto ? (
         <div className="mt-3 space-y-4">
           <p className="text-xs text-muted-foreground">
-            Cada "Vou aplicar", "Outro preço" e "Não vou mexer" ensina o modelo. Com pelo menos{" "}
-            {config.minDecisoes} decisões num tipo de sugestão, ele reordena a fila (o que você
-            costuma aceitar sobe, o que costuma ignorar desce e ganha um aviso) e ajusta o preço
-            sugerido quando você sempre aplica outro valor. Decisões recentes pesam mais. Nada
-            altera tarifa.
+            Cada "Vou aplicar", "Outro preço" e "Não vou mexer" ensina o modelo. Sem clique, ele
+            aprende pela tarifa (a mesma leitura da aba Resultados): a tarifa mexeu na direção
+            sugerida = aceitou (ou outro preço, se ficou longe do sugerido); não mexeu em 3 dias =
+            não mexeu. Com pelo menos {config.minDecisoes} decisões num tipo de sugestão, ele
+            reordena a fila (o que você costuma aceitar sobe, o que costuma ignorar desce e ganha um
+            aviso) e ajusta o preço sugerido quando você sempre aplica outro valor. Decisões
+            recentes pesam mais. Nada altera tarifa.
           </p>
           {!podeSalvar ? (
             <p className="text-xs text-amber-600 dark:text-amber-400">

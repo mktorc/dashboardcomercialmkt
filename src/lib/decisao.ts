@@ -8,7 +8,7 @@ import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captur
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-11.5"; // 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-11.6"; // 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -129,6 +129,12 @@ export type HistEscolha = {
   fonte: "mes" | "sazonalidade" | null;
   /** Época usada na frase ("janeiro", "sazonalidade Alta"). */
   rotulo?: string | undefined;
+  /**
+   * Diária paga ÷ tarifa do site da categoria (datas futuras já vendidas). A faixa histórica é de diária PAGA; `faixa` já vem
+   * dividida por este fator (na mesma base da tarifa) e `faixaPaga` guarda a original, a que a aba Faixa de preço mostra.
+   */
+  fator?: number | undefined;
+  faixaPaga?: FaixaOtima | undefined;
 };
 
 /** Faixa ótima (maior fat./veículo médio, com amostra mínima): primeiro no mês da retirada; senão, na sazonalidade. */
@@ -417,6 +423,8 @@ export const textoBaixarForte = (
   cfg0: Partial<DecisaoConfig> = DECISAO_PADRAO,
 ) =>
   `${Math.abs(Math.round(gapPp))} p.p. abaixo do esperado${pickup && pickup.razao <= regrasDe(cfg0).pickupMuitoAtras ? ` e a categoria ${Math.round((1 - pickup.razao) * 100)}% atrás do ano anterior no mês` : ""}: baixar pelo menos ${pct}%, um passo pequeno não muda a venda`;
+export const textoAbaixoMercado = (gapPp: number, mercadoPct: number) =>
+  `${Math.round(Math.abs(gapPp))} p.p. abaixo do esperado, mas já estamos ${Math.abs(Math.round(mercadoPct))}% abaixo do mercado: o preço não parece ser o problema, baixar mais tende a só perder receita`;
 export const textoSubirForte = (gapPp: number, pct = SUBIR_FORTE_PCT) =>
   `${Math.round(gapPp)} p.p. acima do esperado: subir pelo menos ${pct}%, um passo pequeno deixa dinheiro na mesa`;
 export const textoAguardando = (pct: number, em: string | null) =>
@@ -703,7 +711,7 @@ export const NIVEL_DECISAO_TXT: Record<NivelDecisao, string> = {
 };
 export const NIVEL_DECISAO_DICA: Record<NivelDecisao, string> = {
   critica:
-    "Ação de preço ou de canais com urgência alta: pouca antecedência e vários carros em jogo.",
+    "Ação de preço ou de canais com urgência alta: pouca antecedência, vários carros em jogo e os sinais de acordo com a ação.",
   atencao: "Ação de preço ou de canais para decidir na janela de captura.",
   monitorar:
     "Sem ação agora: ainda cedo para agir, janela de captura já passou, dados para conferir, ou ocupação abaixo que não pede mexer no preço (dia isolado, mês que esgota cedo, época que lota).",
@@ -894,7 +902,11 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   // Degraus do atraso: 15 p.p.+ abaixo (ou pickup da categoria muito atrás) dá piso ao Baixar, e Revisar canais vira Baixar;
   // 30 p.p.+ acima dá piso ao Subir. Dia isolado e Verificar dados ficam como estão.
   let forteMotivo: string | null = null;
+  let abaixoMercadoMotivo: string | null = null;
   const gf = grupoDe(regra.acao);
+  // Já mais baratos que o mercado (dado confiável): o atraso não vem do preço. Baixar mais só perde receita; fica Revisar canais.
+  const jaAbaixoMercado =
+    sinalMerc === "abaixo" && e.mercado.pct != null && !problemasMercado(e.mercado, cfg).length;
   const piso =
     e.occ === "abaixo"
       ? pisoBaixar(e.gapPp, e.pickupCat?.razao ?? null, e.gapCarros ?? null, cfg)
@@ -905,6 +917,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     e.tarifa != null &&
     !verificarMotivo &&
     !isolado &&
+    !jaAbaixoMercado &&
     (gf === "baixar" || regra.acao === "acao-comercial")
   ) {
     const v = Math.round(e.tarifa * (1 - piso / 100));
@@ -913,6 +926,15 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     regra = { acao: "baixar", forca: "media", umPilar: regra.umPilar };
     sugerido = { min, max: min, alvo: { de: min, ate: min }, centro: min, passoPct: pct };
     forteMotivo = textoBaixarForte(e.gapPp, piso, e.pickupCat ?? null, cfg);
+  } else if (
+    piso != null &&
+    e.gapPp != null &&
+    jaAbaixoMercado &&
+    !verificarMotivo &&
+    !isolado &&
+    regra.acao === "acao-comercial"
+  ) {
+    abaixoMercadoMotivo = textoAbaixoMercado(e.gapPp, e.mercado.pct!);
   }
   const gs = grupoDe(regra.acao);
   if (
@@ -1004,6 +1026,8 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
           ? { nivel: "media", motivos: [epocaMotivo] }
           : confianca({ acao: regra.acao, occ: e.occ, sinalHist, sinalMerc });
   if (forteMotivo) conf = { nivel: conf.nivel, motivos: [...conf.motivos, forteMotivo] };
+  if (abaixoMercadoMotivo && regra.acao === "acao-comercial")
+    conf = { nivel: conf.nivel, motivos: [...conf.motivos, abaixoMercadoMotivo] };
   if (pisoMotivo) conf = { nivel: conf.nivel, motivos: [...conf.motivos, pisoMotivo] };
   if (travaLiberada && grupoDe(regra.acao) === "baixar")
     conf = { nivel: conf.nivel, motivos: [...conf.motivos, travaLiberada] };
@@ -1054,8 +1078,9 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     receitaRisco: rc.risco,
     receitaPotencial: rc.potencial,
     receita,
+    // Confiança baixa (algum sinal contradiz a ação, inclusive o pickup) desce um nível: Crítica só com os sinais de acordo.
     urgencia:
-      evPickup === "contra" && grupoDe(regra.acao) !== "subir"
+      conf.nivel === "baixa"
         ? baixarNivel(
             urgencia({ lead: e.lead, carros, receita, acao: regra.acao, ritmo: e.ritmo }, cfg),
           )
@@ -1261,8 +1286,18 @@ export function impacto(b: Bloco): number {
 }
 const tarifaMedia = (b: Bloco) =>
   b.tarifaMin != null && b.tarifaMax != null ? (b.tarifaMin + b.tarifaMax) / 2 : 0;
+/** Receita por dia que o preço ainda mexe nos próximos 14 dias (US$): impacto × tarifa. Ordena dentro do mesmo nível. */
+export const valorEmJogo = (b: Bloco) => impacto(b) * tarifaMedia(b);
+/**
+ * Ordem única da fila: urgência (a mesma que dá Crítica/Atenção no cartão), depois o valor em jogo, depois a data mais perto.
+ * Assim o que está no topo nunca tem nível menor que o de baixo.
+ */
+export const porPrioridade = (a: Bloco, b: Bloco) =>
+  NIVEIS.indexOf(b.urgencia) - NIVEIS.indexOf(a.urgencia) ||
+  valorEmJogo(b) - valorEmJogo(a) ||
+  a.lead - b.lead;
 
-/** As `n` decisões de maior impacto em Agora/Última chance (sem Manter); desempate pela tarifa. */
+/** As `n` decisões de maior prioridade em Agora/Última chance (sem Manter): nível, valor em jogo, data mais perto. */
 /**
  * Lista "Decidir hoje": só Baixar, Subir e Revisar canais na janela de ação (os mesmos que o resumo "Para decidir agora" conta).
  * Verificar dados fica no grupo próprio: sem tarifa, mercado ou histórico não há o que seguir.
@@ -1270,7 +1305,7 @@ const tarifaMedia = (b: Bloco) =>
 export function decidirHoje(blocos: Bloco[], n = 10): Bloco[] {
   return blocos
     .filter((b) => COM_ACAO(b.acao) && NA_JANELA(b.janela))
-    .sort((a, b) => impacto(b) - impacto(a) || tarifaMedia(b) - tarifaMedia(a))
+    .sort(porPrioridade)
     .slice(0, Math.max(0, n));
 }
 
@@ -1500,7 +1535,7 @@ export function frases(b: Bloco, cur = "USD"): Frases {
   else {
     const dif = difFaixaPct(d.tarifa, f);
     const ep = d.hist.rotulo ? ` em ${d.hist.rotulo}` : "";
-    const faixa = `${dinheiro(f.de, cur)}–${Math.round(f.ate)}`;
+    const faixa = `${dinheiro(f.de, cur)}–${Math.round(f.ate)}${d.hist.fator ? " em tarifa" : ""}`;
     partes.push(
       dif === 0
         ? `dentro da faixa que mais rendeu${ep}, ${faixa}`
@@ -1697,7 +1732,9 @@ export function blocosPilares(b: Bloco, cur = "USD"): [BlocoPilar, BlocoPilar, B
               : d.sinalHist === "abaixo"
                 ? "abaixo da faixa que mais rende"
                 : "dentro da faixa que mais rende",
-          detalhe: `mais rendeu: ${dinheiro(f.de, cur)}–${Math.round(f.ate)} (${d.hist.rotulo ?? "época"})`,
+          detalhe: d.hist.faixaPaga
+            ? `mais rendeu: pago ${dinheiro(d.hist.faixaPaga.de, cur)}–${Math.round(d.hist.faixaPaga.ate)} ≈ tarifa ${dinheiro(f.de, cur)}–${Math.round(f.ate)} (${d.hist.rotulo ?? "época"})`
+            : `mais rendeu: ${dinheiro(f.de, cur)}–${Math.round(f.ate)} (${d.hist.rotulo ?? "época"})`,
           tom: tomDe(ev.historico),
         };
   return [ocupacao, mercado, historico];

@@ -153,6 +153,57 @@ export function criarPrecoDe(o: {
   };
 }
 
+/** Mínimo de datas futuras já vendidas para medir o fator da categoria; abaixo disso vale o fator geral. */
+const FATOR_MIN_DATAS = 15;
+const FATOR_LIMITES = [0.6, 1.1] as const;
+
+/**
+ * Diária PAGA ÷ tarifa do site, por categoria: mediana nas datas futuras que já têm reserva com preço (mesma data, mesma
+ * categoria). O histórico de preço (faixa que mais rendeu) é de diária paga, que fica abaixo da tarifa (descontos, canais); sem
+ * esse fator, a tarifa de hoje sai "acima do histórico" em quase todas as datas. null sem amostra suficiente em lugar nenhum.
+ */
+export function fatoresPago(
+  payload: PaceModel["payload"],
+  base: string,
+  tarifaDe: (date: string, category: string) => number | null,
+): { porCat: Map<string, number>; geral: number | null } {
+  const razoes = new Map<string, number[]>();
+  const todas: number[] = [];
+  for (const r of payload.linhas) {
+    if (r.d < base || !r.m) continue;
+    const ms = r.m.filter((x) => x > 0);
+    const t = ms.length ? tarifaDe(r.d, r.c) : null;
+    if (!t || t <= 0) continue;
+    const x = ms.reduce((a, b) => a + b, 0) / ms.length / t;
+    if (!Number.isFinite(x)) continue;
+    const l = razoes.get(r.c) ?? [];
+    l.push(x);
+    razoes.set(r.c, l);
+    todas.push(x);
+  }
+  const mediana = (xs: number[]) => {
+    const o = [...xs].sort((a, b) => a - b);
+    const m = Math.floor(o.length / 2);
+    return o.length % 2 ? o[m]! : (o[m - 1]! + o[m]!) / 2;
+  };
+  const lim = (x: number) => Math.min(FATOR_LIMITES[1], Math.max(FATOR_LIMITES[0], x));
+  const porCat = new Map<string, number>();
+  for (const [c, xs] of razoes) if (xs.length >= FATOR_MIN_DATAS) porCat.set(c, lim(mediana(xs)));
+  return { porCat, geral: todas.length >= FATOR_MIN_DATAS ? lim(mediana(todas)) : null };
+}
+
+/** Faixa histórica (diária paga) levada para a base da tarifa do site. */
+export function histNaTarifa(h: HistEscolha, fator: number | null): HistEscolha {
+  if (!h.faixa || fator == null || fator <= 0) return h;
+  const f = h.faixa;
+  return {
+    ...h,
+    fator,
+    faixaPaga: f,
+    faixa: { ...f, de: Math.round(f.de / fator), ate: Math.round(f.ate / fator) },
+  };
+}
+
 /** Linha da Prioridades (data × categoria, ver priorityRows): é o que a decisão lê. */
 export type LinhaDecisao = PriorityRow;
 
@@ -233,6 +284,12 @@ export function criarDecisor(ctx: {
       ? { rotulo: x.rotulo, ocupacao: x.ocupacao, diasLotados: x.diasLotados, dias: x.dias }
       : null;
   };
+  // Fator pago ÷ tarifa (calculado uma vez, na primeira decisão).
+  let fatores: ReturnType<typeof fatoresPago> | null = null;
+  const fatorDe = (category: string) => {
+    fatores ??= fatoresPago(payload, base, (d, c) => priceOf(d, c).ourRate);
+    return fatores.porCat.get(category) ?? fatores.geral;
+  };
   const cache = new Map<string, Decisao | null>();
   const hist = new Map<string, HistEscolha>();
   const pts = new Map<string, PontoEpoca[]>();
@@ -273,6 +330,7 @@ export function criarDecisor(ctx: {
                 })
               : [],
           );
+          h = histNaTarifa(h, fatorDe(r.category));
           h = {
             ...h,
             rotulo:

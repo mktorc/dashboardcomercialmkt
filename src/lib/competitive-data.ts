@@ -57,137 +57,139 @@ export const JANELA_COLETAS_DIAS = MAX_AGE_DAYS + 1;
 // Coleta roda 2x/dia: não precisa baixar tudo de novo a cada troca de aba.
 const CACHE_MS = 5 * 60_000;
 
+export async function carregarColetas(db: SupabaseClient = supabase): Promise<SnapshotRow[]> {
+  const desde = new Date(Date.now() - JANELA_COLETAS_DIAS * 86400000).toISOString();
+  const { data, error } = await fetchAll((from, to) =>
+    db
+      .from("competitor_price_snapshots")
+      .select(
+        "id,source,source_url,location,normalized_category,source_category,collected_at,pickup_at,return_at,total_price,daily_price,currency,available,equivalence,protections,mileage,cancellation_policy,equivalence_notes,taxes_included,competitors(name)",
+      )
+      .gte("collected_at", desde)
+      // Sem categoria nossa a coleta não entra em tela nenhuma (~80% das linhas, quase tudo DiscoverCars sem par):
+      // trazê-las deixava a leitura em ~84 páginas e o Mercado ficava "sem cotação" enquanto carregava.
+      .not("normalized_category", "is", null)
+      .order("collected_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  if (error) throw error;
+  return ((data ?? []) as unknown as RawSnapshot[]).map((r) => ({
+    id: r.id,
+    competitor: r.competitors?.name ?? "—",
+    sourceCategory: r.source_category,
+    category: overrideCategory(
+      r.competitors?.name ?? "—",
+      r.source_category,
+      r.normalized_category,
+    ), // só categorias nossas: coleta sem categoria mapeada fica sem categoria e não entra na tela
+    location: r.location,
+    collectedAt: r.collected_at,
+    pickupAt: r.pickup_at,
+    returnAt: r.return_at,
+    totalPrice: r.total_price == null ? null : Number(r.total_price),
+    dailyPrice: r.daily_price == null ? null : Number(r.daily_price),
+    currency: r.currency,
+    available: r.available,
+    equivalence: r.equivalence,
+    source: r.source,
+    sourceUrl: r.source_url,
+    protections: r.protections,
+    mileage: r.mileage,
+    cancellation: r.cancellation_policy,
+    notes: r.equivalence_notes ?? null,
+    // coletas são imutáveis: as da Florida gravadas em 29/11 antes da coluna ser preenchida só têm a nota
+    taxesIncluded:
+      r.taxes_included === true ||
+      /o site (não mostra sem taxas|só mostra o valor com taxas)/.test(r.equivalence_notes ?? ""),
+  }));
+}
+
 export function useCompetitorSnapshots() {
   return useQuery({
     queryKey: ["competitor-snapshots"],
     staleTime: CACHE_MS,
-    queryFn: async (): Promise<SnapshotRow[]> => {
-      const desde = new Date(Date.now() - JANELA_COLETAS_DIAS * 86400000).toISOString();
-      const { data, error } = await fetchAll((from, to) =>
-        supabase
-          .from("competitor_price_snapshots")
-          .select(
-            "id,source,source_url,location,normalized_category,source_category,collected_at,pickup_at,return_at,total_price,daily_price,currency,available,equivalence,protections,mileage,cancellation_policy,equivalence_notes,taxes_included,competitors(name)",
-          )
-          .gte("collected_at", desde)
-          // Sem categoria nossa a coleta não entra em tela nenhuma (~80% das linhas, quase tudo DiscoverCars sem par):
-          // trazê-las deixava a leitura em ~84 páginas e o Mercado ficava "sem cotação" enquanto carregava.
-          .not("normalized_category", "is", null)
-          .order("collected_at", { ascending: false })
-          .order("id")
-          .range(from, to),
-      );
-      if (error) throw error;
-      return ((data ?? []) as unknown as RawSnapshot[]).map((r) => ({
-        id: r.id,
-        competitor: r.competitors?.name ?? "—",
-        sourceCategory: r.source_category,
-        category: overrideCategory(
-          r.competitors?.name ?? "—",
-          r.source_category,
-          r.normalized_category,
-        ), // só categorias nossas: coleta sem categoria mapeada fica sem categoria e não entra na tela
-        location: r.location,
-        collectedAt: r.collected_at,
-        pickupAt: r.pickup_at,
-        returnAt: r.return_at,
-        totalPrice: r.total_price == null ? null : Number(r.total_price),
-        dailyPrice: r.daily_price == null ? null : Number(r.daily_price),
-        currency: r.currency,
-        available: r.available,
-        equivalence: r.equivalence,
-        source: r.source,
-        sourceUrl: r.source_url,
-        protections: r.protections,
-        mileage: r.mileage,
-        cancellation: r.cancellation_policy,
-        notes: r.equivalence_notes ?? null,
-        // coletas são imutáveis: as da Florida gravadas em 29/11 antes da coluna ser preenchida só têm a nota
-        taxesIncluded:
-          r.taxes_included === true ||
-          /o site (não mostra sem taxas|só mostra o valor com taxas)/.test(
-            r.equivalence_notes ?? "",
-          ),
-      }));
-    },
+    queryFn: () => carregarColetas(),
   });
 }
 
 /** Nossa tarifa de tabela: a publicação mais recente de cada data e categoria. */
+export async function carregarNossas(db: SupabaseClient = supabase): Promise<OurRate[]> {
+  const { data, error } = await fetchAll((from, to) =>
+    db
+      .from("our_rate_snapshots")
+      .select("pickup_date,category,daily_rate,currency,source,collected_at,season")
+      .order("collected_at", { ascending: false })
+      .order("id")
+      .range(from, to),
+  );
+  if (error) throw error;
+  // Por data e categoria vale a cotação do nosso site (mesma base dos concorrentes: N diárias, sem taxas e seguros); sem ela,
+  // a tarifa do calendário do HQ. Dentro da mesma fonte, a mais recente (a lista já vem do mais novo para o mais antigo).
+  const prefer = (source: string) => (source === "site_cotacao" ? 1 : 0);
+  const best = new Map<string, { rate: OurRate; source: string }>();
+  for (const r of (data ?? []) as {
+    pickup_date: string;
+    category: string;
+    daily_rate: number;
+    currency: string;
+    source: string;
+    season: string | null;
+    collected_at: string;
+  }[]) {
+    const k = rateKey(r.pickup_date, r.category);
+    const cur = best.get(k);
+    if (cur && prefer(cur.source) >= prefer(r.source)) continue;
+    best.set(k, {
+      source: r.source,
+      rate: {
+        pickupDate: r.pickup_date,
+        category: r.category,
+        dailyRate: Number(r.daily_rate),
+        currency: r.currency,
+        extras: parseExtras(r.season),
+        source: r.source,
+        collectedAt: r.collected_at,
+      },
+    });
+  }
+  // Mudança recente: tarifa de hoje × a última leitura (mesma fonte) de antes da janela; a mudança aconteceu na primeira
+  // leitura da janela já com o valor novo. Evita sugerir outro corte enquanto o anterior não teve tempo de agir.
+  const desde = new Date(Date.now() - JANELA_MUDANCA_DIAS * 86400000).toISOString();
+  const hist = new Map<string, { rate: number; at: string }[]>();
+  for (const r of (data ?? []) as {
+    pickup_date: string;
+    category: string;
+    daily_rate: number;
+    source: string;
+    collected_at: string;
+  }[]) {
+    const b = best.get(rateKey(r.pickup_date, r.category));
+    if (!b || b.source !== r.source) continue;
+    const k = rateKey(r.pickup_date, r.category);
+    const l = hist.get(k) ?? [];
+    l.push({ rate: Number(r.daily_rate), at: r.collected_at });
+    hist.set(k, l);
+  }
+  for (const [k, b] of best) {
+    const l = hist.get(k) ?? []; // do mais novo para o mais antigo
+    const ref = l.find((x) => x.at < desde);
+    if (!ref || !(ref.rate > 0)) continue;
+    const pct = (b.rate.dailyRate / ref.rate - 1) * 100;
+    if (Math.abs(pct) < 5) continue;
+    const janela = l.filter((x) => x.at >= desde).reverse();
+    const em = janela.find((x) => Math.abs(x.rate / ref.rate - 1) * 100 >= 5)?.at ?? null;
+    b.rate.mudancaPct = pct;
+    b.rate.mudancaEm = em;
+  }
+  return [...best.values()].map((b) => b.rate);
+}
+
 export function useOurRates() {
   return useQuery({
     queryKey: ["our-rate-snapshots"],
     staleTime: CACHE_MS,
-    queryFn: async (): Promise<OurRate[]> => {
-      const { data, error } = await fetchAll((from, to) =>
-        supabase
-          .from("our_rate_snapshots")
-          .select("pickup_date,category,daily_rate,currency,source,collected_at,season")
-          .order("collected_at", { ascending: false })
-          .order("id")
-          .range(from, to),
-      );
-      if (error) throw error;
-      // Por data e categoria vale a cotação do nosso site (mesma base dos concorrentes: N diárias, sem taxas e seguros); sem ela,
-      // a tarifa do calendário do HQ. Dentro da mesma fonte, a mais recente (a lista já vem do mais novo para o mais antigo).
-      const prefer = (source: string) => (source === "site_cotacao" ? 1 : 0);
-      const best = new Map<string, { rate: OurRate; source: string }>();
-      for (const r of (data ?? []) as {
-        pickup_date: string;
-        category: string;
-        daily_rate: number;
-        currency: string;
-        source: string;
-        season: string | null;
-        collected_at: string;
-      }[]) {
-        const k = rateKey(r.pickup_date, r.category);
-        const cur = best.get(k);
-        if (cur && prefer(cur.source) >= prefer(r.source)) continue;
-        best.set(k, {
-          source: r.source,
-          rate: {
-            pickupDate: r.pickup_date,
-            category: r.category,
-            dailyRate: Number(r.daily_rate),
-            currency: r.currency,
-            extras: parseExtras(r.season),
-            source: r.source,
-            collectedAt: r.collected_at,
-          },
-        });
-      }
-      // Mudança recente: tarifa de hoje × a última leitura (mesma fonte) de antes da janela; a mudança aconteceu na primeira
-      // leitura da janela já com o valor novo. Evita sugerir outro corte enquanto o anterior não teve tempo de agir.
-      const desde = new Date(Date.now() - JANELA_MUDANCA_DIAS * 86400000).toISOString();
-      const hist = new Map<string, { rate: number; at: string }[]>();
-      for (const r of (data ?? []) as {
-        pickup_date: string;
-        category: string;
-        daily_rate: number;
-        source: string;
-        collected_at: string;
-      }[]) {
-        const b = best.get(rateKey(r.pickup_date, r.category));
-        if (!b || b.source !== r.source) continue;
-        const k = rateKey(r.pickup_date, r.category);
-        const l = hist.get(k) ?? [];
-        l.push({ rate: Number(r.daily_rate), at: r.collected_at });
-        hist.set(k, l);
-      }
-      for (const [k, b] of best) {
-        const l = hist.get(k) ?? []; // do mais novo para o mais antigo
-        const ref = l.find((x) => x.at < desde);
-        if (!ref || !(ref.rate > 0)) continue;
-        const pct = (b.rate.dailyRate / ref.rate - 1) * 100;
-        if (Math.abs(pct) < 5) continue;
-        const janela = l.filter((x) => x.at >= desde).reverse();
-        const em = janela.find((x) => Math.abs(x.rate / ref.rate - 1) * 100 >= 5)?.at ?? null;
-        b.rate.mudancaPct = pct;
-        b.rate.mudancaEm = em;
-      }
-      return [...best.values()].map((b) => b.rate);
-    },
+    queryFn: () => carregarNossas(),
   });
 }
 

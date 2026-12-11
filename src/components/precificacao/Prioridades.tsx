@@ -55,6 +55,7 @@ import {
 import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
 import { sugerirAjustes } from "@/lib/ajustes-regras";
 import { calibrar } from "@/lib/resultado-decisoes";
+import { registrosInferidos } from "@/lib/padrao-aceite";
 import { useAvaliacoes } from "@/components/precificacao/ResultadoDecisoes";
 import { Link } from "@tanstack/react-router";
 import { useRegistrarSugestoes } from "@/components/precificacao/registro-sugestoes";
@@ -514,6 +515,8 @@ function Painel({
   const resumoDecisoes = useMemo(() => resumoDia(blocos), [blocos]);
   // Sugestões de ajuste das regras (aba Regras): só aviso, nada muda sem o clique lá.
   const { avs: avaliacoes } = useAvaliacoes();
+  // O padrão de aceite aprende também pelo que a tarifa mostrou (seguida ou não), sem depender de clique.
+  const inferidos = useMemo(() => registrosInferidos(avaliacoes, base), [avaliacoes, base]);
   const ajustesRegras = useMemo(
     () => sugerirAjustes(calibrar(avaliacoes), regras.data, regras.data?._ignoradas ?? {}),
     [avaliacoes, regras.data],
@@ -656,6 +659,7 @@ function Painel({
             onLimparFiltro={() => setFiltroDia(null)}
             infoDia={infoDia}
             onPorque={porque}
+            inferidos={inferidos}
           />
 
           <div>

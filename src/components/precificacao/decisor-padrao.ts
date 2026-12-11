@@ -1,17 +1,8 @@
 import { useMemo } from "react";
-import { normCategoria } from "@/lib/categoria";
 import { useCompetitorSnapshots, useOurRates } from "@/lib/competitive-data";
-import type { Decisao, PickupCategoria } from "@/lib/decisao";
-import {
-  agruparColetas,
-  criarDecisor,
-  criarPrecoDe,
-  mapaMetaNossas,
-  mapaNossas,
-  type LinhaDecisao,
-} from "@/lib/decisao-pipeline";
-import { TODAS } from "@/lib/demanda-preco";
-import { analisarMesa, precoMinimo, previsoes, type Previsao } from "@/lib/dinheiro-mesa";
+import type { Decisao } from "@/lib/decisao";
+import type { LinhaDecisao } from "@/lib/decisao-pipeline";
+import { licoesMesa, montarDecisorPadrao, pickupPorCategoriaMes } from "@/lib/decisor-dados";
 import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
 import {
   ESPERADA_ESTATISTICA,
@@ -37,62 +28,22 @@ export function useDecisorPadrao(payload: PacePayload | null): DecisorPadrao | D
     [payload],
   );
   const regras = useRegrasPrecificacao();
-  const mesa = useMemo(() => (payload ? analisarMesa(payload) : null), [payload]);
-  const minimos = useMemo(
-    () => (payload && mesa ? precoMinimo(mesa, payload) : []),
-    [payload, mesa],
-  );
-  const prevPorMes = useMemo(() => {
-    if (!payload || !mesa) return new Map<string, Previsao>();
-    const prev = previsoes(mesa, payload);
-    return new Map(prev.map((x) => [`${x.licao.category}|${x.licao.mes}`, x]));
-  }, [payload, mesa]);
-  const pickupPorCatMes = useMemo(() => {
-    const m = new Map<string, PickupCategoria>();
-    for (const p of demanda.dados?.pk ?? [])
-      if (p.categoria !== TODAS && p.razao != null && p.otbAnoAnterior != null)
-        m.set(`${normCategoria(p.categoria)}|${p.mes}`, {
-          razao: p.razao,
-          otb: p.otb,
-          otbAnoAnterior: p.otbAnoAnterior,
-        });
-    return m;
-  }, [demanda.dados]);
+  const lic = useMemo(() => (payload ? licoesMesa(payload) : null), [payload]);
+  const pickupPorCatMes = useMemo(() => pickupPorCategoriaMes(demanda.dados?.pk), [demanda.dados]);
   const pronto = snaps.isSuccess && rates.isSuccess && !demanda.isLoading && !regras.isLoading;
   const decide = useMemo(() => {
-    if (!pronto || !model || !payload) return null;
-    const now = new Date().toISOString();
-    const r = rates.data ?? [];
-    const moeda = r[0]?.currency.toUpperCase() ?? "USD";
-    const priceOf = criarPrecoDe({
-      ours: mapaNossas(r, false),
-      meta: mapaMetaNossas(r),
-      groups: agruparColetas(snaps.data ?? [], false),
-      now,
-      moeda,
-      comExtras: false,
-    });
-    return criarDecisor({
+    if (!pronto || !model || !payload || !lic) return null;
+    return montarDecisorPadrao({
+      payload,
       model,
-      base: payload.hoje,
-      priceOf,
-      now,
-      prevPorMes,
+      rates: rates.data ?? [],
+      snaps: snaps.data ?? [],
       pickupPorCatMes,
       regras: regras.data,
-      minimos,
-    });
-  }, [
-    pronto,
-    rates.data,
-    snaps.data,
-    model,
-    payload,
-    prevPorMes,
-    pickupPorCatMes,
-    regras.data,
-    minimos,
-  ]);
+      minimos: lic.minimos,
+      prevPorMes: lic.prevPorMes,
+    }).decide;
+  }, [pronto, rates.data, snaps.data, model, payload, lic, pickupPorCatMes, regras.data]);
   const moeda = (rates.data ?? [])[0]?.currency.toUpperCase() ?? "USD";
   return { model, decide, moeda, carregando: !pronto || !payload } as DecisorPadrao | DecisorSem;
 }

@@ -4,7 +4,8 @@
  * (1) reordenar a fila, (2) marcar tipos que ele costuma ignorar e (3) ajustar o preço sugerido
  * quando ele sempre aplica um preço diferente do sugerido. Nada aqui altera tarifa.
  */
-import { grupoDe, type Bloco, type GrupoAcao } from "./decisao";
+import { grupoDe, sinalMercado, type Bloco, type GrupoAcao } from "./decisao";
+import type { Avaliacao } from "./resultado-decisoes";
 
 export type Tomada = "aceitou" | "ajustou" | "ignorou";
 
@@ -257,16 +258,20 @@ export function ajustarBloco(
   return { bloco: { ...b, sugMin: f(b.sugMin), sugMax: f(b.sugMax) }, ajuste: aj };
 }
 
-/** Reordena (ordem estável) pela posição original ponderada pelo fator do padrão. */
+/**
+ * Reordena (ordem estável) pela posição original ponderada pelo fator do padrão, só DENTRO da mesma urgência: o padrão nunca põe
+ * uma Atenção acima de uma Crítica (a ordem tem de bater com o nível do cartão).
+ */
 export function ordenarPorPadrao(lista: Bloco[], perfil: Perfil): Bloco[] {
   if (!perfil.config.pesoOrdem) return lista;
   const n = lista.length;
+  const NV = { alta: 2, media: 1, baixa: 0 } as const;
   return lista
     .map((b, i) => {
       const l = lerPadrao(perfil, tipoDoBloco(b));
       return { b, i, s: ((n - i) / n) * (l?.fator ?? 1) };
     })
-    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .sort((a, b) => NV[b.b.urgencia] - NV[a.b.urgencia] || b.s - a.s || a.i - b.i)
     .map((x) => x.b);
 }
 
@@ -301,3 +306,61 @@ export const TIPO_TXT = {
 };
 export const tipoTexto = (t: TipoPartes) =>
   `${TIPO_TXT.grupo[t.grupo] ?? t.grupo} · ${TIPO_TXT.janela[t.janela] ?? t.janela} · ${TIPO_TXT.occ[t.occ] ?? t.occ} · ${TIPO_TXT.merc[t.merc] ?? t.merc}`;
+
+/** Dias depois da sugestão para "a tarifa não mexeu" contar como ignorada (seguir pode levar um ou dois dias). */
+export const INFERIR_NAO_APOS_DIAS = 3;
+/** Preço aplicado a mais de 3% do sugerido = "ajustou" (outro preço). */
+const AJUSTE_TOL = 0.03;
+
+const somaDiasIso = (iso: string, n: number) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Decisões inferidas da tarifa (aba Resultados): seguida pelo preço = aceitou (ou ajustou, se o preço aplicado ficou longe do
+ * sugerido); a tarifa não mexeu em INFERIR_NAO_APOS_DIAS dias = ignorou. Uma decisão por dia × categoria × ação (um bloco conta
+ * uma vez, como o clique). Datas com clique ficam de fora (o clique já está em pricing_decisions).
+ */
+export function registrosInferidos(avs: Avaliacao[], hoje: string): DecisaoRegistrada[] {
+  const grupos = new Map<string, Avaliacao[]>();
+  for (const a of avs) {
+    const s = a.s;
+    if (s.clique || a.comoSabe !== "preco" || a.seguida === "sem-leitura" || !s.acao) continue;
+    if (a.seguida === "nao" && somaDiasIso(s.snapshotDate, INFERIR_NAO_APOS_DIAS) > hoje) continue;
+    const k = `${s.snapshotDate}|${s.category}|${s.grupo}`;
+    grupos.set(k, [...(grupos.get(k) ?? []), a]);
+  }
+  const out: DecisaoRegistrada[] = [];
+  for (const xs of grupos.values()) {
+    const sim = xs.filter((a) => a.seguida === "sim");
+    const seguiu = sim.length * 2 >= xs.length;
+    const ref = (seguiu ? sim : xs)[0]!;
+    const s = ref.s;
+    const sugRef = precoReferencia(
+      grupoDe(s.acao as Bloco["acao"]),
+      s.sugMin ?? null,
+      s.sugMax ?? null,
+    );
+    const aplicado = seguiu ? ref.precoDepois : null;
+    const decision: Tomada = !seguiu
+      ? "ignorou"
+      : sugRef && aplicado && Math.abs(aplicado / sugRef - 1) > AJUSTE_TOL
+        ? "ajustou"
+        : "aceitou";
+    const merc = sinalMercado(s.mercadoPct ?? null);
+    out.push({
+      decided_at: `${s.snapshotDate}T12:00:00Z`,
+      recommended_action: s.acao!,
+      occ_signal: s.gapPp == null ? null : s.gapPp < 0 ? "abaixo" : "acima",
+      market_signal: s.mercadoPct == null ? "sem-mercado" : merc,
+      signals: { janela: s.janela ?? null },
+      decision,
+      applied_price: aplicado,
+      suggested_min: s.sugMin ?? null,
+      suggested_max: s.sugMax ?? null,
+    });
+  }
+  return out;
+}

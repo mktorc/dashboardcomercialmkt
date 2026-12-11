@@ -68,20 +68,24 @@ const db = supabase as unknown as Solta;
 export const CHAVE_REGRAS = ["pricing-settings"];
 
 /** Regras gravadas; enquanto carrega ou sem a tabela, {} (padrão do código). */
+/** Regras gravadas (aba Regras); sem a tabela ou sem permissão, {} (vale o padrão do código). */
+export async function carregarRegras(cliente?: unknown): Promise<RegrasPrecificacao> {
+  const c = (cliente ?? db) as Solta;
+  const { data, error } = await c
+    .from("pricing_settings")
+    .select("regras")
+    .eq("id", 1)
+    .maybeSingle();
+  if (error) return {};
+  return data?.regras ?? {};
+}
+
 export function useRegrasPrecificacao() {
   return useQuery({
     queryKey: CHAVE_REGRAS,
     staleTime: 5 * 60_000,
     retry: false,
-    queryFn: async (): Promise<RegrasPrecificacao> => {
-      const { data, error } = await db
-        .from("pricing_settings")
-        .select("regras")
-        .eq("id", 1)
-        .maybeSingle();
-      if (error) return {};
-      return data?.regras ?? {};
-    },
+    queryFn: () => carregarRegras(),
   });
 }
 

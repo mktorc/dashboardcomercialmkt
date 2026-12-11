@@ -6,9 +6,11 @@ import {
   construirPerfil,
   lerPadrao,
   ordenarPorPadrao,
+  registrosInferidos,
   tipoChave,
   type DecisaoRegistrada,
 } from "./padrao-aceite";
+import type { Avaliacao } from "./resultado-decisoes";
 
 const AGORA = new Date("2026-11-22T12:00:00Z");
 const reg = (p: Partial<DecisaoRegistrada> = {}): DecisaoRegistrada => ({
@@ -96,5 +98,70 @@ describe("padrão de aceite", () => {
     expect(ajustarBloco(bloco({ key: "x" }), p).ajuste!.razao).toBe(0.75);
     const off = construirPerfil(regs, { ...CONFIG_PADRAO, ajustarPreco: false }, AGORA);
     expect(ajustarBloco(bloco({ key: "x" }), off).ajuste).toBeNull();
+  });
+});
+
+describe("registrosInferidos (aprende pela tarifa, sem clique)", () => {
+  const av = (
+    o: Partial<Avaliacao["s"]> & {
+      seguida: Avaliacao["seguida"];
+      depois?: number | null;
+      como?: Avaliacao["comoSabe"];
+    },
+  ): Avaliacao => ({
+    s: {
+      snapshotDate: "2026-12-01",
+      pickupDate: "2026-12-20",
+      category: "Midsize Sedan",
+      grupo: "baixar",
+      tarifa: 100,
+      fonteTarifa: "site_cotacao",
+      tarifaEm: "2026-12-01T10:00:00Z",
+      clique: null,
+      acao: "baixar",
+      janela: "ultima",
+      gapPp: -20,
+      mercadoPct: 12,
+      sugMin: 90,
+      sugMax: 90,
+      ...o,
+    },
+    status: "avaliada",
+    liberaEm: null,
+    seguida: o.seguida,
+    comoSabe: o.como === undefined ? "preco" : o.como,
+    precoDepois: o.depois ?? null,
+    movPct: null,
+    gapAntes: null,
+    gapDepois: null,
+    variacao: null,
+    resultado: null,
+  });
+  it("seguida no preço sugerido = aceitou; longe dele = ajustou; não mexeu = ignorou", () => {
+    const r = registrosInferidos(
+      [
+        av({ seguida: "sim", depois: 90 }),
+        av({ seguida: "sim", depois: 90, pickupDate: "2026-12-21" }),
+        av({ seguida: "sim", depois: 80, category: "Fullsize Suv" }),
+        av({ seguida: "nao", category: "Minivan" }),
+      ],
+      "2026-12-10",
+    );
+    expect(r).toHaveLength(3);
+    expect(r.map((x) => x.decision).sort()).toEqual(["aceitou", "ajustou", "ignorou"]);
+    const a = r.find((x) => x.decision === "aceitou")!;
+    expect(a.occ_signal).toBe("abaixo");
+    expect(a.market_signal).toBe("acima");
+    expect(a.signals?.janela).toBe("ultima");
+    expect(a.applied_price).toBe(90);
+  });
+  it("não mexeu há menos de 3 dias, com clique ou sem leitura: fica de fora", () => {
+    expect(registrosInferidos([av({ seguida: "nao" })], "2026-12-02")).toEqual([]);
+    expect(
+      registrosInferidos([av({ seguida: "sim", depois: 90, clique: "aceitou" })], "2026-12-10"),
+    ).toEqual([]);
+    expect(registrosInferidos([av({ seguida: "sem-leitura", como: null })], "2026-12-10")).toEqual(
+      [],
+    );
   });
 });

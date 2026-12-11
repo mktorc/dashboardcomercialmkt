@@ -1,0 +1,32 @@
+name: Registro diário das sugestões (Gestor de Precificação)
+
+# Grava as sugestões da Fila de decisões em pricing_suggestion_log todo dia, sem depender de alguém abrir a aba Prioridades.
+# A aba Resultados mede o que aconteceu depois com base nesse registro. Mesma conta da tela (src/lib/decisor-dados.ts).
+# Roda fora da Vercel (sem gastar CPU do plano Hobby). Nada aqui altera tarifa.
+on:
+  schedule:
+    # 13:47 UTC (10:47 em Brasília): depois do ritmo de reservas (07:17 UTC) e da coleta da manhã de concorrentes e da nossa
+    # tarifa (09:00 UTC, termina perto das 12:40). Minuto fora do cheio de propósito (o GitHub atrasa agendamentos no cheio).
+    - cron: "47 13 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: registro-sugestoes
+  cancel-in-progress: false
+
+jobs:
+  registrar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Registrar as sugestões do dia
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx scripts/registrar-sugestoes-precificacao.ts

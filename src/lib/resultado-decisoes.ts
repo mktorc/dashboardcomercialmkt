@@ -34,6 +34,13 @@ export type Sugestao = {
   tarifaEm: string | null;
   /** O que foi clicado na fila para esta data (null = nenhum clique). */
   clique: Clique | null;
+  /** Do registro diário (para o padrão de aceite aprender sem clique): ação, janela, gap, mercado e sugestão. */
+  acao?: string | null;
+  janela?: string | null;
+  gapPp?: number | null;
+  mercadoPct?: number | null;
+  sugMin?: number | null;
+  sugMax?: number | null;
 };
 
 /** Linha do registro diário (pricing_suggestion_log). */
@@ -45,6 +52,12 @@ export type LinhaRegistro = {
   current_rate: number | null;
   rate_source: string | null;
   rate_collected_at: string | null;
+  action?: string | null;
+  capture_window?: string | null;
+  gap_pp?: number | null;
+  market_pct?: number | null;
+  suggested_min?: number | null;
+  suggested_max?: number | null;
 };
 
 /** Linha de decisão clicada (pricing_decisions): um bloco de datas. */
@@ -96,6 +109,12 @@ export function montarSugestoes(registro: LinhaRegistro[], cliques: LinhaClique[
       fonteTarifa: r.rate_source,
       tarifaEm: r.rate_collected_at,
       clique: null,
+      acao: r.action ?? null,
+      janela: r.capture_window ?? null,
+      gapPp: r.gap_pp == null ? null : Number(r.gap_pp),
+      mercadoPct: r.market_pct == null ? null : Number(r.market_pct),
+      sugMin: r.suggested_min == null ? null : Number(r.suggested_min),
+      sugMax: r.suggested_max == null ? null : Number(r.suggested_max),
     });
   }
   for (const c of [...cliques].sort((a, b) => a.decided_at.localeCompare(b.decided_at))) {

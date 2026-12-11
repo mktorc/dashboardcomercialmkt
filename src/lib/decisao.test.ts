@@ -496,7 +496,7 @@ const cap = (o: Partial<CapturaDecisao> = {}): CapturaDecisao => ({
 });
 
 describe("Decidir hoje", () => {
-  it("carros/dia × captura 14d; dias do bloco não multiplicam; sem Cedo/Tarde/Manter", () => {
+  it("nível primeiro (bate com o cartão), depois valor em jogo; dias do bloco não multiplicam; sem Cedo/Tarde/Manter", () => {
     const bs = agruparBlocos([
       // A: 2 carros/dia em 10 dias, 20% → 0,4
       ...Array.from({ length: 10 }, (_, i) =>
@@ -525,7 +525,8 @@ describe("Decidir hoje", () => {
       decidir(ent({ category: "G", occ: "dentro", captura: cap() }))!,
     ]);
     expect(impacto(bs.find((b) => b.category === "A")!)).toBeCloseTo(0.4);
-    expect(decidirHoje(bs).map((b) => b.category)).toEqual(["B", "A", "C", "D"]);
+    // C e D têm 4 carros/dia (urgência maior) e vêm antes de A mesmo com menos captura nos próximos 14 dias.
+    expect(decidirHoje(bs).map((b) => b.category)).toEqual(["B", "C", "D", "A"]);
     expect(decidirHoje(bs, 1).map((b) => b.category)).toEqual(["B"]);
     expect(aindaCedo(bs).map((b) => b.category)).toEqual(["E"]);
     expect(proximaAbertura(bs)).toBe("2026-12-01");
@@ -1341,14 +1342,23 @@ describe("muito abaixo do esperado solta as travas do passado", () => {
 });
 
 describe("30 p.p. abaixo: Baixar forte", () => {
-  it("Revisar canais vira Baixar 15%", () => {
-    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
-    const antes = decidir(ent({ tarifa: 90, gapPp: -10, mercado: m }))!;
-    expect(antes.acao).toBe("acao-comercial");
+  it("30 p.p.+ abaixo com mercado alinhado: Baixar 15%", () => {
+    const m = { n: 4, idadeDias: 1, pct: -3, mediana: 93 };
     const d = decidir(ent({ tarifa: 90, gapPp: -35, mercado: m }))!;
     expect(d.acao).toBe("baixar");
     expect(d.sugerido!.min).toBe(77);
     expect(d.confianca.motivos.join(" ")).toContain("pelo menos 15%");
+  });
+  it("já abaixo do mercado: o atraso forte fica em Revisar canais, com o motivo", () => {
+    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+    const d = decidir(ent({ tarifa: 90, gapPp: -35, mercado: m }))!;
+    expect(d.acao).toBe("acao-comercial");
+    expect(d.sugerido).toBeNull();
+    expect(d.forteMotivo ?? null).toBeNull();
+    expect(d.confianca.motivos.join(" ")).toContain("13% abaixo do mercado");
+    // Mercado com dado fraco (1 concorrente) não segura: segue o degrau.
+    const fraco = decidir(ent({ tarifa: 90, gapPp: -35, mercado: { ...m, n: 1 } }))!;
+    expect(fraco.acao).toBe("baixar");
   });
   it("Baixar com passo pequeno vai a pelo menos 15%", () => {
     const d = decidir(ent({ tarifa: 100, gapPp: -30 }))!;
@@ -1356,7 +1366,7 @@ describe("30 p.p. abaixo: Baixar forte", () => {
     expect(d.sugerido!.min).toBeLessThanOrEqual(85);
   });
   it("explicação e etiqueta mostram o motivo do atraso", () => {
-    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+    const m = { n: 4, idadeDias: 1, pct: -3, mediana: 93 };
     const d = decidir(ent({ tarifa: 90, gapPp: -35, padrao: { tipo: "nao-baixar" } }))!;
     expect(decidir(ent({ tarifa: 90, gapPp: -35, mercado: m }))!.forteMotivo).toBeTruthy();
     expect(d.forteMotivo).toContain("pelo menos 15%");
@@ -1380,14 +1390,16 @@ describe("degraus do atraso, pickup e subir forte", () => {
     expect(pisoBaixar(-40, 0.5)).toBe(15);
     expect(pisoBaixar(-10, 0.9)).toBeNull();
   });
-  it("15–30 p.p. abaixo e já abaixo do mercado: Baixar 10%", () => {
-    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+  it("15–30 p.p. abaixo com mercado alinhado: Baixar 10%; já abaixo do mercado: Revisar canais", () => {
+    const m = { n: 4, idadeDias: 1, pct: -3, mediana: 93 };
     const d = decidir(ent({ tarifa: 90, gapPp: -20, mercado: m }))!;
     expect(d.acao).toBe("baixar");
     expect(d.sugerido!.min).toBe(81);
+    const abaixo = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+    expect(decidir(ent({ tarifa: 90, gapPp: -20, mercado: abaixo }))!.acao).toBe("acao-comercial");
   });
   it("pickup da categoria muito atrás: Revisar canais vira Baixar 8%", () => {
-    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+    const m = { n: 4, idadeDias: 1, pct: -3, mediana: 93 };
     const pickupCat = { razao: 0.5, otb: 5, otbAnoAnterior: 10 };
     const d = decidir(ent({ tarifa: 90, gapPp: -10, mercado: m, pickupCat }))!;
     expect(d.acao).toBe("baixar");
