@@ -22,6 +22,7 @@ import {
 import { supabase as typedClient } from "@/integrations/supabase/client";
 import { getMyAccess, guardPage } from "@/lib/roles";
 import { NOME_ETAPA } from "@/lib/sucesso-cliente";
+import { PesquisaComercial } from "@/components/sucesso-cliente/PesquisaComercial";
 
 // Tabelas da automação (sql-para-gravar/sucesso_cliente_automacao.sql) ainda não estão em types.ts.
 const supabase = typedClient as unknown as SupabaseClient;
@@ -336,6 +337,8 @@ function SucessoClientePage() {
             </Card>
           </TabsContent>
         </Tabs>
+
+        <PesquisaComercial admin={!!d?.admin} filtra={filtra} />
       </main>
     </div>
   );

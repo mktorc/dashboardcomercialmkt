@@ -1,0 +1,29 @@
+name: Pesquisa do Comercial (ClickMassa)
+
+on:
+  schedule:
+    # A cada 15 min: pega a conversa ainda na fila Comercial, antes de o vendedor transferir para o CS.
+    # Minutos 4/19/34/49 (fora dos horários cheios, que o GitHub mais pula).
+    - cron: '4,19,34,49 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: pesquisa-comercial
+  cancel-in-progress: false
+
+jobs:
+  pesquisa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLICKMASSA_BASE_URL: ${{ secrets.CLICKMASSA_BASE_URL }}
+      CLICKMASSA_EMAIL: ${{ secrets.CLICKMASSA_EMAIL }}
+      CLICKMASSA_PASSWORD: ${{ secrets.CLICKMASSA_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - name: Pesquisa do Comercial (desligada = só simula)
+        run: bun scripts/sync/pesquisa-comercial.ts
