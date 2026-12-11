@@ -56,6 +56,7 @@ import {
   type VizDecisao,
   type Regra,
 } from "./decisao";
+import { sinalMeta } from "./meta-faturamento";
 import type { PontoEpoca } from "./preco-analise";
 import type { CapturaDecisao } from "./captura-categoria";
 
@@ -1564,5 +1565,88 @@ describe("pilar Demanda", () => {
     expect(p.tom).toBe("contra");
     expect(p.detalhe).toContain("menos confiante");
     expect(pilarDemanda(decidir(ent({}))!).tom).toBe("sem-dado");
+  });
+});
+
+describe("meta de faturamento (passar o melhor ano)", () => {
+  const meta = (razao: number) => ({
+    anoMeta: "2025",
+    revMeta: 80,
+    anoParecido: "2025",
+    entra: 0.12,
+    occAtual: 0.66,
+    occPrevista: 0.78,
+    occLivre: 0.78,
+    frota: 32,
+    elasticidade: -0.4 as number | null,
+    tetoTarifa: 160 as number | null,
+    revJa: 60,
+    diariaPaga: 97,
+    revPrevista: 80 * razao,
+    occNecessaria: 0.86,
+    razao,
+    sinal: sinalMeta(razao),
+  });
+  it("sinal: passa a partir de 105%, alvo de 95% a 105%, abaixo disso não chega", () => {
+    expect(sinalMeta(1.06)).toBe("passa");
+    expect(sinalMeta(1)).toBe("alvo");
+    expect(sinalMeta(0.95)).toBe("alvo");
+    expect(sinalMeta(0.9)).toBe("abaixo");
+  });
+  it("ocupação atrás, faturamento no alvo: Manter (o preço compensa)", () => {
+    const d = decidir(ent({ meta: meta(1.02) }))!;
+    expect(d.acao).toBe("manter");
+    expect(d.manterMotivo).toContain("o preço compensa");
+  });
+  it("ocupação atrás e faturamento não chega: segue o Baixar", () => {
+    expect(grupoDe(decidir(ent({ meta: meta(0.85) }))!.acao)).toBe("baixar");
+  });
+  it("ocupação à frente: Subir pelo degrau do adiantamento, mesmo acima do mercado", () => {
+    const m = { n: 4, idadeDias: 1, pct: 20, mediana: 83 };
+    const s = (gapPp: number) =>
+      decidir(ent({ occ: "acima", gapPp, gapCarros: 5, mercado: m, meta: meta(1.2) }))!;
+    expect(s(8)).toMatchObject({ acao: "subir", sugerido: { min: 108 } });
+    expect(s(20).sugerido!.min).toBe(110);
+    expect(s(32).sugerido!.min).toBe(115);
+  });
+  it("sobra demanda com sensibilidade estável: sobe o quanto ela diz (o teto não trava), no máximo 25%", () => {
+    const m = { n: 4, idadeDias: 1, pct: 20, mediana: 83 };
+    const sobra = { ...meta(1.2), occLivre: 1.08, tetoTarifa: 115 };
+    const d = (x: typeof sobra) =>
+      decidir(ent({ occ: "acima", gapPp: 8, gapCarros: 5, mercado: m, meta: x }))!.sugerido!.min;
+    // 8% de sobra ÷ 0,4 = +20%
+    expect(d(sobra)).toBe(120);
+    // 20% de sobra ÷ 0,4 = +50% → limitado a 25%
+    expect(d({ ...sobra, occLivre: 1.2 })).toBe(125);
+  });
+  it("sem sensibilidade estável: sobe até o maior entre o que o cliente já pagou e o mercado", () => {
+    const base = { occ: "acima" as const, gapPp: 8, gapCarros: 5 };
+    const sobra = { ...meta(1.2), occLivre: 1.08, elasticidade: null, tetoTarifa: 118 };
+    const m = (mediana: number) => ({ n: 4, idadeDias: 1, pct: 0, mediana });
+    expect(decidir(ent({ ...base, meta: sobra, mercado: m(100) }))!.sugerido!.min).toBe(118);
+    expect(decidir(ent({ ...base, meta: sobra, mercado: m(122) }))!.sugerido!.min).toBe(122);
+    // já acima do teto e do mercado: continua subindo pelo degrau
+    expect(
+      decidir(ent({ ...base, meta: { ...sobra, tetoTarifa: 90 }, mercado: m(95) }))!.sugerido!.min,
+    ).toBe(108);
+  });
+  it("data esgotada (sem carro livre): Manter, subir não muda nada", () => {
+    // 35 p.p. acima: nem o "subir forte" volta a subir uma data esgotada
+    const d = decidir(ent({ occ: "acima", gapPp: 35, gapCarros: 5, vagos: 0, meta: meta(1.2) }))!;
+    expect(d.acao).toBe("manter");
+    expect(d.manterMotivo).toContain("esgotada");
+  });
+  it("Subir nunca menos que US$ 8", () => {
+    const d = decidir(
+      ent({
+        tarifa: 60,
+        occ: "acima",
+        gapPp: 8,
+        gapCarros: 5,
+        meta: meta(1.2),
+        mercado: { n: 4, idadeDias: 1, pct: 0, mediana: 60 },
+      }),
+    )!;
+    expect(d.sugerido!.min).toBe(68);
   });
 });

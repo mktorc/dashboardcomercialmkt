@@ -210,7 +210,7 @@ export function CapturaReservas({
               </p>
             ) : null
           ) : (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
+            <p className="text-xs text-amber-300">
               Sem dados de cancelamento neste relatório (publique de novo com ritmo.py): só a
               captura líquida está disponível.
             </p>

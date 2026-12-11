@@ -40,7 +40,7 @@ export function SinaisDemanda({
   const catTxt = (c: string) => (c === TODAS ? "todas as categorias" : nomeCategoria(c));
   // Acompanha o filtro: meses que o período de retirada cobre e, se houver, a categoria filtrada.
   const janela: string[] = [];
-  for (let m = periodo.from.slice(0, 7); m <= periodo.to.slice(0, 7); ) {
+  for (let m = periodo.from.slice(0, 7); m <= periodo.to.slice(0, 7);) {
     janela.push(m);
     const [y, mm] = m.split("-").map(Number) as [number, number];
     m = new Date(Date.UTC(y, mm, 1)).toISOString().slice(0, 7);
@@ -76,7 +76,7 @@ export function SinaisDemanda({
     <TooltipProvider delayDuration={100}>
       <Card className="space-y-2 p-4">
         <div className="flex items-center gap-1.5">
-          <TrendingUp className="size-4 text-primary" />
+          <TrendingUp className="size-4 text-link" />
           <h2 className="font-semibold">Sinais de demanda e preço</h2>
           <span className="text-xs text-muted-foreground">Orlando</span>
           <InfoTip>
@@ -140,7 +140,10 @@ export function SinaisDemanda({
                     <b>{acao}</b>
                     <span className="text-muted-foreground">
                       {" "}
-                      · {itens.length === 1 ? catTxt(itens[0]?.categoria ?? TODAS) : `${itens.length} categorias`}
+                      ·{" "}
+                      {itens.length === 1
+                        ? catTxt(itens[0]?.categoria ?? TODAS)
+                        : `${itens.length} categorias`}
                     </span>
                   </span>
                   <InfoTip label="Por quê">

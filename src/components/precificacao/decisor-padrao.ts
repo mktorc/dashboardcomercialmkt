@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { perfisPreco } from "@/lib/meta-faturamento";
 import { useCompetitorSnapshots, useOurRates } from "@/lib/competitive-data";
 import type { Decisao } from "@/lib/decisao";
 import type { LinhaDecisao } from "@/lib/decisao-pipeline";
@@ -30,6 +31,7 @@ export function useDecisorPadrao(payload: PacePayload | null): DecisorPadrao | D
   const regras = useRegrasPrecificacao();
   const lic = useMemo(() => (payload ? licoesMesa(payload) : null), [payload]);
   const pickupPorCatMes = useMemo(() => pickupPorCategoriaMes(demanda.dados?.pk), [demanda.dados]);
+  const perfis = useMemo(() => perfisPreco(demanda.dados?.rs ?? []), [demanda.dados]);
   const pronto = snaps.isSuccess && rates.isSuccess && !demanda.isLoading && !regras.isLoading;
   const decide = useMemo(() => {
     if (!pronto || !model || !payload || !lic) return null;
@@ -39,11 +41,12 @@ export function useDecisorPadrao(payload: PacePayload | null): DecisorPadrao | D
       rates: rates.data ?? [],
       snaps: snaps.data ?? [],
       pickupPorCatMes,
+      perfis,
       regras: regras.data,
       minimos: lic.minimos,
       prevPorMes: lic.prevPorMes,
     }).decide;
-  }, [pronto, rates.data, snaps.data, model, payload, lic, pickupPorCatMes, regras.data]);
+  }, [pronto, rates.data, snaps.data, model, payload, lic, pickupPorCatMes, perfis, regras.data]);
   const moeda = (rates.data ?? [])[0]?.currency.toUpperCase() ?? "USD";
   return { model, decide, moeda, carregando: !pronto || !payload } as DecisorPadrao | DecisorSem;
 }

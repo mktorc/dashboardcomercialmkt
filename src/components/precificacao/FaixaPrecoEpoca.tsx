@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { FocoDecisao } from "@/components/precificacao/foco";
+import { Carregando } from "./Carregando";
 import {
   CartesianGrid,
   ResponsiveContainer,
@@ -84,8 +85,7 @@ export function FaixaPrecoEpoca({
   foco?: FocoDecisao | null | undefined;
 } = {}) {
   const q = usePace();
-  if (q.isLoading)
-    return <Card className="p-6 text-sm text-muted-foreground">Carregando ocupação…</Card>;
+  if (q.isLoading) return <Carregando texto="Carregando ocupação…" />;
   if (q.error)
     return (
       <Card className="p-6 text-sm text-destructive">
@@ -404,7 +404,7 @@ function Painel({
           <Card className="space-y-2 p-4">
             <h2 className="font-semibold">Por faixa de diária</h2>
             {misturaEpocas ? (
-              <p className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+              <p className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
                 Misturando épocas, a faixa mais cara quase sempre ganha: os dias de pico têm preço e
                 ocupação altos ao mesmo tempo. Escolha um mês ou uma sazonalidade para comparar o
                 preço dentro da mesma época.

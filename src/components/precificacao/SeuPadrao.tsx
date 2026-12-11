@@ -174,7 +174,7 @@ export function SeuPadrao({
             recentes pesam mais. Nada altera tarifa.
           </p>
           {!podeSalvar ? (
-            <p className="text-xs text-amber-600 dark:text-amber-400">
+            <p className="text-xs text-amber-400">
               A calibração ainda não pode ser salva: rode
               sql-para-gravar/pricing_pattern_settings.sql no Supabase. Até lá valem os valores
               padrão.

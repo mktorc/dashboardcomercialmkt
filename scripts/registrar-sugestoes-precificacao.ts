@@ -16,6 +16,7 @@ import { carregarRegras, versaoRegras } from "@/lib/regras-precificacao";
 import { horaNY, pickup, prepararReservas } from "@/lib/demanda-preco";
 import { montarDecisorPadrao, pickupPorCategoriaMes } from "@/lib/decisor-dados";
 import { sugestoesDoDia } from "@/lib/decisao-pipeline";
+import { perfisPreco } from "@/lib/meta-faturamento";
 import {
   agruparBlocos,
   decidirHoje,
@@ -71,6 +72,7 @@ async function main() {
     rates,
     snaps,
     pickupPorCatMes: pickupPorCategoriaMes(pk),
+    perfis: perfisPreco(prepararReservas(dem.reservas)),
     regras,
   });
   const fonte = new Map(

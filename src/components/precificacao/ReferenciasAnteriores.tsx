@@ -36,7 +36,7 @@ const usd2 = (v: number | null) =>
 const dif = (p: number | null) => (p == null ? "—" : `${p >= 0 ? "+" : ""}${p.toFixed(0)}%`);
 
 const Aviso = ({ children }: { children: ReactNode }) => (
-  <li className="text-amber-700 dark:text-amber-300">{children}</li>
+  <li className="text-amber-300">{children}</li>
 );
 
 /** Tabela comparativa: uma coluna por ano, uma linha por medida. */
@@ -152,7 +152,7 @@ export function ReferenciasAnteriores({
       <span>
         {ano} <span className="font-normal text-muted-foreground">({dataBR(dt).slice(0, 5)})</span>
         {it?.chosen ? (
-          <span className="ml-1 rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-primary">
+          <span className="ml-1 rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-link">
             escolhido
           </span>
         ) : null}

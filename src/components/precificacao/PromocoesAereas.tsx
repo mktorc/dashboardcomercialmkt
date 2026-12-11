@@ -81,7 +81,7 @@ export function PromocoesAereas({ periodo }: { periodo: { from: string; to: stri
     <TooltipProvider delayDuration={100}>
       <Card className="space-y-2 p-4">
         <div className="flex items-center gap-1.5">
-          <Plane className="size-4 text-primary" />
+          <Plane className="size-4 text-link" />
           <h2 className="font-semibold">Promoções aéreas</h2>
           <span className="text-xs text-muted-foreground">Orlando e Miami · datas de ida</span>
           <InfoTip>

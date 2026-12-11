@@ -4,6 +4,7 @@
  */
 import { normCategoria } from "./categoria";
 import type { SnapshotRow } from "./competitive-data";
+import type { PerfilPreco } from "./meta-faturamento";
 import type { OurRate } from "./competitiveness";
 import type { Decisao, DecisaoConfig, PickupCategoria } from "./decisao";
 import {
@@ -63,6 +64,8 @@ export function montarDecisorPadrao(o: {
   rates: OurRate[];
   snaps: SnapshotRow[];
   pickupPorCatMes: Map<string, PickupCategoria>;
+  /** Sensibilidade a preço e teto por categoria (perfisPreco das reservas). */
+  perfis?: Map<string, PerfilPreco> | undefined;
   regras?: Partial<DecisaoConfig> | null | undefined;
   /** Já calculados (a tela reaproveita); senão, calculados aqui. */
   model?: PaceModel;
@@ -89,6 +92,7 @@ export function montarDecisorPadrao(o: {
     now,
     prevPorMes: o.prevPorMes ?? lic!.prevPorMes,
     pickupPorCatMes: o.pickupPorCatMes,
+    perfis: o.perfis,
     regras: o.regras,
     minimos: o.minimos ?? lic!.minimos,
   });

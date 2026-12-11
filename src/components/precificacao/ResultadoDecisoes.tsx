@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Carregando } from "./Carregando";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase as typedClient } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
@@ -154,7 +155,7 @@ export function ResultadoDecisoes() {
   const calib = useMemo(() => calibrar(avs), [avs]);
 
   if (pace.isLoading || ligado.isLoading || dados.isLoading)
-    return <Card className="p-6 text-sm text-muted-foreground">Carregando…</Card>;
+    return <Carregando texto="Carregando…" />;
   if (pace.error || dados.error)
     return (
       <Card className="p-6 text-sm text-destructive">Não foi possível carregar os resultados.</Card>
@@ -223,12 +224,12 @@ function CartaoGrupo({
   const tn = taxa(r.naoSeguidas);
   const lado = (rotulo: string, p: Placar, t: number | null, cor: string) => (
     <div className="space-y-1">
-      <div className="text-[11px] text-muted-foreground">{rotulo}</div>
+      <div className="text-xs text-muted-foreground">{rotulo}</div>
       <div className="text-2xl font-semibold tabular-nums">{t != null ? `${t}%` : "—"}</div>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted">
         <div className={`h-full ${cor}`} style={{ width: `${t ?? 0}%` }} />
       </div>
-      <div className="text-[11px] text-muted-foreground tabular-nums">
+      <div className="text-xs text-muted-foreground tabular-nums">
         {p.n ? `${p.ok} de ${p.n}` : "nenhuma avaliada"}
       </div>
     </div>
@@ -237,7 +238,7 @@ function CartaoGrupo({
     <Card className="space-y-3 p-4 text-sm">
       <div className="flex items-baseline justify-between gap-2">
         <span className="font-semibold">{GRUPO_TXT[grupo]}</span>
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-xs text-muted-foreground">
           {r.aguardando} aguardando
           {r.semLeitura ? ` · ${r.semLeitura} sem leitura` : ""}
         </span>
@@ -246,10 +247,10 @@ function CartaoGrupo({
         {lado("Seguidas", r.seguidas, ts, "bg-emerald-500")}
         {lado("Não seguidas", r.naoSeguidas, tn, "bg-muted-foreground/50")}
       </div>
-      <p className="text-[11px] text-muted-foreground">% que {OK_TXT[grupo]}</p>
+      <p className="text-xs text-muted-foreground">% que {OK_TXT[grupo]}</p>
       {ts != null && tn != null ? (
         <p
-          className={`text-xs font-medium ${ts > tn ? "text-emerald-700 dark:text-emerald-300" : ts < tn ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground"}`}
+          className={`text-xs font-medium ${ts > tn ? "text-emerald-300" : ts < tn ? "text-amber-300" : "text-muted-foreground"}`}
         >
           {ts > tn
             ? `Seguir rendeu +${ts - tn} p.p.`
@@ -338,13 +339,7 @@ function Status({ a }: { a: Avaliacao }) {
   if (a.status === "referencia-mudou")
     return <span className="text-muted-foreground">ano de referência mudou</span>;
   return (
-    <span
-      className={
-        deuCerto(a)
-          ? "font-medium text-emerald-700 dark:text-emerald-300"
-          : "font-medium text-amber-700 dark:text-amber-300"
-      }
-    >
+    <span className={deuCerto(a) ? "font-medium text-emerald-300" : "font-medium text-amber-300"}>
       {RESULTADO_TXT[a.resultado!]}
     </span>
   );
@@ -355,7 +350,7 @@ function Calibracao({ linhas }: { linhas: LinhaCalibracao[] }) {
   const total = linhas.reduce((a, l) => a + l.n, 0);
   return (
     <Card className="space-y-2 p-4 text-sm">
-      <div className="font-medium">Tamanho do passo × resultado</div>
+      <h2 className="font-semibold">Tamanho do passo × resultado</h2>
       <p className="text-xs text-muted-foreground">
         Só sugestões seguidas e já avaliadas, pela mudança que de fato foi aplicada. Se cortes
         maiores não fecham mais que os menores, o degrau pode descer na aba Regras (e vice-versa).

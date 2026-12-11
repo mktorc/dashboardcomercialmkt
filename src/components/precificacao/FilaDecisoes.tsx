@@ -61,6 +61,7 @@ import {
   blocosPilares,
   cabecalho,
   contexto,
+  porqueMeta,
   etiquetaAcao,
   COR_BARRA,
   ETIQUETA_BLOCO,
@@ -81,9 +82,9 @@ import {
 } from "@/lib/decisao";
 
 const GRUPO_TOM: Record<GrupoAcao, string> = {
-  baixar: "text-sky-700 dark:text-sky-300",
-  subir: "text-emerald-700 dark:text-emerald-300",
-  "acao-comercial": "text-amber-700 dark:text-amber-300",
+  baixar: "text-sky-300",
+  subir: "text-emerald-300",
+  "acao-comercial": "text-amber-300",
   verificar: "text-muted-foreground",
   manter: "text-muted-foreground",
 };
@@ -133,7 +134,7 @@ export function ResumoDecisoes({ r, moeda }: { r: ResumoDia; moeda: string }) {
           <div className="text-xs text-muted-foreground">Receita em risco</div>
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="w-fit cursor-help text-2xl font-semibold tabular-nums text-red-700 dark:text-red-300">
+              <div className="w-fit cursor-help text-2xl font-semibold tabular-nums text-red-300">
                 {dinheiro(r.receitaRisco, moeda)}
               </div>
             </TooltipTrigger>
@@ -149,7 +150,7 @@ export function ResumoDecisoes({ r, moeda }: { r: ResumoDia; moeda: string }) {
           {r.receitaPotencial > 0 ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="mt-1 w-fit cursor-help text-xs text-emerald-600 dark:text-emerald-400">
+                <div className="mt-1 w-fit cursor-help text-xs text-emerald-400">
                   + {dinheiro(r.receitaPotencial, moeda)} se aplicar as subidas sugeridas
                 </div>
               </TooltipTrigger>
@@ -188,9 +189,9 @@ export type InfoDia = {
 };
 
 const NIVEL_TXT: Record<string, { t: string; c: string }> = {
-  critica: { t: "Crítica", c: "text-red-600 dark:text-red-400" },
-  atencao: { t: "Atenção", c: "text-orange-600 dark:text-orange-400" },
-  monitorar: { t: "Monitorar", c: "text-amber-600 dark:text-amber-400" },
+  critica: { t: "Crítica", c: "text-red-400" },
+  atencao: { t: "Atenção", c: "text-orange-400" },
+  monitorar: { t: "Monitorar", c: "text-amber-400" },
   ok: { t: "Nada a fazer", c: "text-muted-foreground" },
   "sem-dados": { t: "Sem dados", c: "text-muted-foreground" },
 };
@@ -212,7 +213,7 @@ function DiaADia({
     <div className="mt-2" onClick={(e) => e.stopPropagation()}>
       <button
         type="button"
-        className="text-xs font-medium text-primary hover:underline"
+        className="text-xs font-medium text-link hover:underline"
         onClick={() => setAberto((a) => !a)}
       >
         {aberto ? "Esconder dia a dia" : `Ver dia a dia (${b.itens.length} datas)`}
@@ -273,7 +274,7 @@ function DiaADia({
                     ) : null}
                   </td>
                   <td>{pctTxt(i?.esperada ?? null)}</td>
-                  <td className={x.occ === "abaixo" ? "text-red-600 dark:text-red-400" : ""}>
+                  <td className={x.occ === "abaixo" ? "text-red-400" : ""}>
                     {x.gapCarros == null
                       ? "—"
                       : `${x.gapCarros > 0 ? "+" : ""}${Math.round(x.gapCarros)} ${Math.abs(Math.round(x.gapCarros)) === 1 ? "carro" : "carros"}`}
@@ -637,7 +638,7 @@ function AplicarHq({
               return (
                 <li key={x.date}>
                   {dataCurta(x.date)}: {dinheiro(x.atual, moeda)} → <b>{dinheiro(x.novo, moeda)}</b>
-                  {ok ? <span className="text-emerald-600"> ✓</span> : null}
+                  {ok ? <span className="text-emerald-400"> ✓</span> : null}
                   {f ? <span className="text-destructive"> ✗ {f.motivo}</span> : null}
                 </li>
               );
@@ -647,17 +648,17 @@ function AplicarHq({
           <p className="text-xs text-muted-foreground">Nenhuma data para mudar.</p>
         )}
         {antes ? (
-          <p className="text-[11px] text-amber-700 dark:text-amber-300">
+          <p className="text-xs text-amber-300">
             {antes} data{antes === 1 ? "" : "s"} antes de {dataCurta(inicio)} fica
             {antes === 1 ? "" : "m"} de fora: lá a tarifa é da temporada (Seasons) no HQ e mudar
             altera o período inteiro.
           </p>
         ) : null}
         {ajuste && !livre ? (
-          <p className="text-[11px] text-indigo-600">Com o ajuste do seu padrão.</p>
+          <p className="text-xs text-indigo-600">Com o ajuste do seu padrão.</p>
         ) : null}
         {resultado ? (
-          <p className={`text-xs ${resultado.ok ? "text-emerald-600" : "text-destructive"}`}>
+          <p className={`text-xs ${resultado.ok ? "text-emerald-400" : "text-destructive"}`}>
             {resultado.message}
           </p>
         ) : (
@@ -716,11 +717,7 @@ function Acoes({
     }
   };
   if (feito)
-    return (
-      <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-        ✓ {FEITO_TXT[feito]}
-      </span>
-    );
+    return <span className="text-xs font-medium text-emerald-400">✓ {FEITO_TXT[feito]}</span>;
   const off = !ativo || enviando;
   const dica = (t: string) =>
     ativo ? `${t} ${NOTA_REGISTRO}` : "Em breve: o registro de decisões ainda não foi ligado.";
@@ -762,7 +759,7 @@ function Acoes({
         >
           Registrar
         </Button>
-        <p className="text-[11px] text-muted-foreground">{NOTA_REGISTRO}</p>
+        <p className="text-xs text-muted-foreground">{NOTA_REGISTRO}</p>
       </PopoverContent>
     </Popover>
   );
@@ -829,17 +826,17 @@ function Acoes({
           >
             Registrar
           </Button>
-          <p className="text-[11px] text-muted-foreground">{NOTA_REGISTRO}</p>
+          <p className="text-xs text-muted-foreground">{NOTA_REGISTRO}</p>
         </PopoverContent>
       </Popover>
       {naoMexer}
       {soTemporada ? (
-        <span className="basis-full text-[11px] text-amber-700 dark:text-amber-300">
+        <span className="basis-full text-xs text-amber-300">
           Antes de {dataCurta(inicio)} a tarifa é da temporada no HQ (Seasons): mudar lá altera o
           período inteiro. Aqui só registra a decisão.
         </span>
       ) : null}
-      {!ativo ? <span className="text-[11px] text-muted-foreground">em breve</span> : null}
+      {!ativo ? <span className="text-xs text-muted-foreground">em breve</span> : null}
     </div>
   );
 }
@@ -868,7 +865,7 @@ function BlocoSinal({
     <Tooltip>
       <TooltipTrigger asChild>
         <div className="min-w-0 cursor-help space-y-0.5" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className={`size-2 shrink-0 rounded-full ${COR_BARRA[p.tom]}`} />
             {p.nome}
           </div>
@@ -877,14 +874,14 @@ function BlocoSinal({
           {onPorque ? (
             <button
               type="button"
-              className="text-[11px] font-medium text-primary hover:underline"
+              className="text-xs font-medium text-link hover:underline"
               title={`Abrir ${ABA_DO_PILAR[p.nome].nome} nesta data e categoria`}
               onClick={(e) => {
                 e.stopPropagation();
                 onPorque();
               }}
             >
-              por quê? →
+              por quê →
             </button>
           ) : null}
         </div>
@@ -1012,7 +1009,7 @@ function Cartao({
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
-                  className="inline-flex cursor-help items-center gap-1 rounded border border-sky-500/50 px-1.5 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300"
+                  className="inline-flex cursor-help items-center gap-1 rounded border border-sky-500/50 px-1.5 py-0.5 text-xs font-medium text-sky-300"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <Plane className="size-3" /> promoção aérea · {promo.length}{" "}
@@ -1034,7 +1031,7 @@ function Cartao({
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
-                  className={`shrink-0 cursor-help rounded border px-1.5 py-0.5 text-[11px] font-medium ${borda}`}
+                  className={`shrink-0 cursor-help rounded border px-1.5 py-0.5 text-xs font-medium ${borda}`}
                   onClick={(e) => e.stopPropagation()}
                 >
                   {JANELA_TXT[b.janela]}
@@ -1063,7 +1060,7 @@ function Cartao({
         />
       </div>
       {leitura || ajuste ? (
-        <div className="mt-2 space-y-0.5 text-xs text-indigo-700 dark:text-indigo-300">
+        <div className="mt-2 space-y-0.5 text-xs text-indigo-300">
           {leitura ? (
             <p className={leitura.tendencia === "ignora" ? "font-medium" : ""}>
               Seu padrão: {leitura.texto}
@@ -1099,6 +1096,7 @@ function Cartao({
       ) : (
         <p className="mt-2 text-xs text-muted-foreground">{contexto(b, moeda)}</p>
       )}
+      {porqueMeta(b) ? <p className="mt-1 text-xs text-foreground/80">{porqueMeta(b)}</p> : null}
       <DiaADia b={b} infoDia={infoDia} onOpen={onOpen} />
       <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -1122,10 +1120,7 @@ function Cartao({
           {av.principais.length ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <span
-                  className="cursor-help text-amber-600 dark:text-amber-400"
-                  onClick={(e) => e.stopPropagation()}
-                >
+                <span className="cursor-help text-amber-400" onClick={(e) => e.stopPropagation()}>
                   · ⚠ {av.principais.join(" · ")}
                 </span>
               </TooltipTrigger>
@@ -1156,9 +1151,9 @@ function Cartao({
 const DICA_DEMANDA =
   "Reservas da categoria no mês contra as do mesmo mês do ano anterior até a mesma data (aba Demanda & Preço). Não muda a ação, só a confiança.";
 const OCC_VIZ: Record<string, string> = {
-  abaixo: "text-red-600 dark:text-red-400",
+  abaixo: "text-red-400",
   dentro: "",
-  acima: "text-emerald-600 dark:text-emerald-400",
+  acima: "text-emerald-400",
 };
 
 /**
@@ -1205,7 +1200,7 @@ export function DecisaoDaData({
             <Tooltip>
               <TooltipTrigger asChild>
                 <span
-                  className={`cursor-help rounded border px-1.5 py-0.5 text-[11px] font-medium ${JANELA_BORDA[b.janela]}`}
+                  className={`cursor-help rounded border px-1.5 py-0.5 text-xs font-medium ${JANELA_BORDA[b.janela]}`}
                 >
                   {JANELA_TXT[b.janela]}
                 </span>
@@ -1215,6 +1210,7 @@ export function DecisaoDaData({
           ) : null}
         </div>
         <p className="text-xs text-muted-foreground">{contexto(b, moeda)}</p>
+        {porqueMeta(b) ? <p className="text-xs text-foreground/80">{porqueMeta(b)}</p> : null}
         {d.acao === "acao-comercial" ? (
           <p className="text-xs text-muted-foreground">{DICA_REVISAR}</p>
         ) : d.acao === "verificar" ? (
@@ -1241,9 +1237,7 @@ export function DecisaoDaData({
             <p key={l}>{l}</p>
           ))}
         </div>
-        {av.length ? (
-          <p className="text-xs text-amber-600 dark:text-amber-400">⚠ {av.join(" · ")}</p>
-        ) : null}
+        {av.length ? <p className="text-xs text-amber-400">⚠ {av.join(" · ")}</p> : null}
         {d.viz ? (
           <div className="text-xs">
             <span className="text-muted-foreground">Vizinhança (±{d.viz.raio} dias): </span>
@@ -1320,7 +1314,7 @@ export function NaFila({
               {onAbrir ? (
                 <button
                   type="button"
-                  className="ml-auto text-xs font-medium text-primary hover:underline"
+                  className="ml-auto text-xs font-medium text-link hover:underline"
                   onClick={() => onAbrir(d)}
                 >
                   Ver nas Prioridades →

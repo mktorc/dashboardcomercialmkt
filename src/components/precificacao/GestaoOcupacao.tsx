@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { FocoDecisao } from "@/components/precificacao/foco";
+import { Carregando } from "./Carregando";
 import {
   CartesianGrid,
   Line,
@@ -120,8 +121,7 @@ export function GestaoOcupacao({
   foco?: FocoDecisao | null | undefined;
 }) {
   const q = usePace();
-  if (q.isLoading)
-    return <Card className="p-6 text-sm text-muted-foreground">Carregando ocupação…</Card>;
+  if (q.isLoading) return <Carregando texto="Carregando ocupação…" />;
   if (q.error)
     return (
       <Card className="p-6 text-sm text-destructive">
@@ -335,14 +335,14 @@ function Painel({
           icon={TrendingDown}
           label="Datas abaixo do esperado"
           value={String(sum.below)}
-          tone="text-red-600 dark:text-red-300"
+          tone="text-red-300"
           hint={`gap < −${bands.mild} p.p.`}
         />
         <Kpi
           icon={TrendingUp}
           label="Datas acima do esperado"
           value={String(sum.above)}
-          tone="text-green-700 dark:text-green-300"
+          tone="text-green-300"
           hint={`gap > +${bands.mild} p.p.`}
         />
       </div>
@@ -644,7 +644,7 @@ function Calendario({
                       </span>
                     </div>
                     {d.event ? (
-                      <div className="truncate text-[9px] text-muted-foreground">
+                      <div className="truncate text-[10px] text-muted-foreground">
                         {EVENT_LABEL[d.event]}
                       </div>
                     ) : null}
@@ -666,7 +666,7 @@ function Calendario({
                         </div>
                         {ac && ac.grupo !== "manter" ? (
                           <span
-                            className={`mt-0.5 inline-block rounded border px-1 text-[9px] font-medium leading-4 ${COR_ACAO[ac.grupo]}`}
+                            className={`mt-0.5 inline-block rounded border px-1 text-[10px] font-medium leading-4 ${COR_ACAO[ac.grupo]}`}
                           >
                             {GRUPO_TXT[ac.grupo]}
                           </span>

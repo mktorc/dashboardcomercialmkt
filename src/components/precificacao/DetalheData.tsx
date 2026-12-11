@@ -268,9 +268,9 @@ export function DetalheData({
   })();
   const corDif =
     q?.preco === "mais-caro"
-      ? "text-amber-600 dark:text-amber-300"
+      ? "text-amber-300"
       : q?.preco === "mais-barato"
-        ? "text-sky-600 dark:text-sky-300"
+        ? "text-sky-300"
         : "text-muted-foreground";
 
   return (
@@ -560,7 +560,7 @@ export function DetalheData({
               {colunasVenda.map((c) => (
                 <div key={c.titulo} className="flex items-center gap-2 text-xs tabular-nums">
                   <span
-                    className={`w-14 shrink-0 ${c.escolhido ? "font-semibold text-primary" : c.titulo === "Atual" ? "font-semibold" : "text-muted-foreground"}`}
+                    className={`w-14 shrink-0 ${c.escolhido ? "font-semibold text-link" : c.titulo === "Atual" ? "font-semibold" : "text-muted-foreground"}`}
                   >
                     {c.titulo}
                   </span>
@@ -642,7 +642,7 @@ export function DetalheData({
                     key={j}
                     type="button"
                     onClick={() => setJanelaRitmo(j)}
-                    className={`rounded px-1.5 py-0.5 ${janelaRitmo === j ? "bg-primary/15 font-medium text-primary" : "hover:text-foreground"}`}
+                    className={`rounded px-1.5 py-0.5 ${janelaRitmo === j ? "bg-primary/15 font-medium text-link" : "hover:text-foreground"}`}
                   >
                     {j === "inicio" ? "desde o início" : `${j} dias`}
                   </button>

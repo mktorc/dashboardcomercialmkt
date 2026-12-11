@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, Info } from "lucide-react";
+import { Carregando } from "./Carregando";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,8 +16,11 @@ import { PickupChart } from "@/components/precificacao/PickupChart";
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { DinheiroPatio } from "@/components/precificacao/DinheiroPatio";
 import { MesaMes } from "@/components/precificacao/MesaMes";
+import { useDecisorPadrao } from "@/components/precificacao/decisor-padrao";
+import { mesDecisao } from "@/lib/mesa-mes";
+import { DEFAULT_CRIT, priorityRows } from "@/lib/prioridades";
 import { BASE_TXT } from "@/lib/captura-categoria";
-import { dinheiro } from "@/lib/decisao";
+import { dinheiro, grupoDe } from "@/lib/decisao";
 import {
   FAIXAS_LEAD,
   analisarMesa,
@@ -64,7 +68,7 @@ export type AbrirPrioridades = (category: string, range: Range) => void;
 
 export function DinheiroNaMesa({ onAbrirPrioridades }: { onAbrirPrioridades?: AbrirPrioridades }) {
   const q = usePace();
-  if (q.isLoading) return <Card className="p-6 text-sm text-muted-foreground">Carregando…</Card>;
+  if (q.isLoading) return <Carregando texto="Carregando…" />;
   if (q.error || !q.data)
     return (
       <Card className="p-6 text-sm text-muted-foreground">Sem dados de ocupação publicados.</Card>
@@ -254,7 +258,7 @@ function Painel({
                     </tbody>
                   </table>
                 </div>
-                <div className="flex gap-3 text-[11px] text-muted-foreground">
+                <div className="flex gap-3 text-xs text-muted-foreground">
                   {[1, 2, 3].map((n) => (
                     <span key={n} className="flex items-center gap-1">
                       <span className={`size-3 rounded ${corRecorrencia(n)}`} />
@@ -387,12 +391,12 @@ function Exemplo({ p, payload }: { p: Perda; payload: PacePayload }) {
       <div>
         <div className="flex overflow-hidden rounded-md text-xs">
           <div
-            className="bg-sky-500/20 px-2 py-2 text-sky-700 dark:text-sky-300"
+            className="bg-sky-500/20 px-2 py-2 text-sky-300"
             style={{ width: `${Math.max(antes * 100, 20)}%` }}
           >
             até D-{p.lotouEm}: vendido a {pagaAntes != null ? dinheiro(pagaAntes) : "—"}
           </div>
-          <div className="flex-1 bg-red-500/15 px-2 py-2 text-red-700 dark:text-red-300">
+          <div className="flex-1 bg-red-500/15 px-2 py-2 text-red-300">
             depois: sem carro para vender
             {p.possivel ? ` (clientes pagariam ~${dinheiro(p.possivel.conservador)})` : ""}
           </div>
@@ -453,6 +457,41 @@ function OndeRepete({
     );
   const cats = [...new Set(todas.map((x) => x.licao.category))].sort();
   const escolhido = lista.find((x) => `${x.licao.category}|${x.licao.mes}` === sel) ?? null;
+  // A etiqueta do card é a contagem da própria fila (mesma decisão do calendário e da Prioridades).
+  const { model, decide } = useDecisorPadrao(payload);
+  const fila = useMemo(() => {
+    const out = new Map<string, Record<"subir" | "baixar" | "manter" | "verificar", number>>();
+    if (!model) return out;
+    for (const x of lista) {
+      const d = x.sit?.datas;
+      if (!d?.length) continue;
+      const linhas = priorityRows(
+        model,
+        payload.hoje,
+        {
+          from: d[0]!,
+          to: d[d.length - 1]!,
+          category: x.licao.category,
+          minLead: 0,
+          maxLead: 9999,
+        },
+        DEFAULT_CRIT,
+      );
+      const c = { subir: 0, baixar: 0, manter: 0, verificar: 0 };
+      for (const dia of mesDecisao({ linhas, decide }).dias) {
+        const a = dia.decisao?.acao;
+        if (!a) continue;
+        const g = grupoDe(a);
+        if (g === "subir") c.subir++;
+        else if (g === "baixar") c.baixar++;
+        else if (g === "verificar") c.verificar++;
+        else c.manter++;
+      }
+      out.set(`${x.licao.category}|${x.licao.mes}`, c);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, decide, payload.hoje, lista.map((x) => `${x.licao.category}|${x.licao.mes}`).join()]);
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -527,7 +566,7 @@ function OndeRepete({
                   <h3 className="font-semibold">
                     {l.category} · {MESES[l.mes - 1]}
                   </h3>
-                  <EtiquetaAcao acao={acao} parou={parouDeVender(sit)} />
+                  <EtiquetaFila c={fila.get(k)} parou={parouDeVender(sit)} />
                   <span className="text-xs text-muted-foreground">
                     {sit ? `${sit.datas.length} datas · faltam ~${Math.round(sit.lead)} dias` : ""}
                   </span>
@@ -572,20 +611,6 @@ function OndeRepete({
                   sub={`perda ${faixaTxt(l.perda.max ? l.perda : null)}`}
                 />
               </div>
-              {(acao.tipo === "risco" ||
-                acao.tipo === "acelerado" ||
-                acao.tipo === "desacelerou") &&
-              datasAtrasadas(sit).length ? (
-                <p className="text-xs text-amber-700 dark:text-amber-300">
-                  {datasAtrasadas(sit).length} de {sit!.datas.length} datas estão{" "}
-                  {ACAO_MESA_PADRAO.ppAtrasado} p.p. ou mais atrás do ritmo normal (
-                  {datasAtrasadas(sit)
-                    .map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`)
-                    .join(", ")}
-                  ): nelas a trava &quot;não baixar&quot; não vale e a Prioridades pode mandar
-                  baixar.
-                </p>
-              ) : null}
               {acao.tipo === "repetindo" && sit ? (
                 <p className="text-xs text-muted-foreground">
                   Datas acima do normal: {intervalosTxt(datasAcima(sit))}
@@ -647,28 +672,65 @@ function Numero({
 }) {
   return (
     <div className="rounded-md bg-muted/40 px-3 py-2">
-      <div className="text-[11px] text-muted-foreground">{rotulo}</div>
-      <div
-        className={`text-lg font-semibold tabular-nums ${tom === "alto" ? "text-red-600 dark:text-red-400" : ""}`}
-      >
+      <div className="text-xs text-muted-foreground">{rotulo}</div>
+      <div className={`text-lg font-semibold tabular-nums ${tom === "alto" ? "text-red-400" : ""}`}>
         {valor}
       </div>
-      {sub ? <div className="text-[11px] text-muted-foreground">{sub}</div> : null}
+      {sub ? <div className="text-xs text-muted-foreground">{sub}</div> : null}
     </div>
   );
 }
 
-function EtiquetaAcao({ acao, parou }: { acao: AcaoMesa; parou: boolean }) {
+function EtiquetaFila({
+  c,
+  parou,
+}: {
+  c: Record<"subir" | "baixar" | "manter" | "verificar", number> | undefined;
+  parou: boolean;
+}) {
+  const partes = c
+    ? (
+        [
+          ["Subir", c.subir, "text-emerald-400"],
+          ["Baixar", c.baixar, "text-red-400"],
+          ["Manter", c.manter, "text-muted-foreground"],
+          ["Verificar", c.verificar, "text-amber-300"],
+        ] as const
+      ).filter(([, n]) => n > 0)
+    : [];
+  return (
+    <>
+      {parou ? (
+        <span className="rounded border border-red-500/70 px-1.5 py-0.5 text-xs font-medium text-red-400">
+          Parou de vender
+        </span>
+      ) : null}
+      {partes.length ? (
+        <span className="rounded border border-border px-1.5 py-0.5 text-xs font-medium">
+          Fila:{" "}
+          {partes.map(([t, n, cls], i) => (
+            <span key={t} className={cls}>
+              {i ? " · " : ""}
+              {t} {n}
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+export function EtiquetaAcao({ acao, parou }: { acao: AcaoMesa; parou: boolean }) {
   const [txt, cls] = parou
-    ? ["Parou de vender", "border-red-500/70 text-red-600 dark:text-red-400"]
+    ? ["Parou de vender", "border-red-500/70 text-red-400"]
     : acao.tipo === "repetindo"
-      ? [`Subir ~${acao.subirPct}%`, "border-red-500/70 text-red-600 dark:text-red-400"]
+      ? [`Subir ~${acao.subirPct}%`, "border-red-500/70 text-red-400"]
       : acao.tipo === "desacelerou"
-        ? ["Segurar: desacelerou", "border-amber-500/70 text-amber-700 dark:text-amber-300"]
+        ? ["Segurar: desacelerou", "border-amber-500/70 text-amber-300"]
         : acao.tipo === "acelerado" || acao.tipo === "risco"
-          ? ["Não baixar", "border-amber-500/70 text-amber-700 dark:text-amber-300"]
+          ? ["Não baixar", "border-amber-500/70 text-amber-300"]
           : acao.tipo === "atrasado"
-            ? ["Atrás do ritmo: trava solta", "border-red-500/70 text-red-600 dark:text-red-400"]
+            ? ["Atrás do ritmo: trava solta", "border-red-500/70 text-red-400"]
             : ["Janela passou", "border-border text-muted-foreground"];
   return <span className={`rounded border px-1.5 py-0.5 text-xs font-medium ${cls}`}>{txt}</span>;
 }
@@ -695,17 +757,10 @@ function ComoAvaliamos() {
         normal é a média de todas as datas do mês (as que lotam e as que não lotam), por isso a
         curva dele termina abaixo de 100%.
       </AjudaItem>
-      <AjudaItem nome="Subir">
-        {a.ppRepetindo} p.p. ou mais acima do normal, últimos 14 dias com pelo menos{" "}
-        {Math.round(a.ritmoMin * 100)}% do ritmo normal e, nos anos que esgotaram, os últimos
-        clientes pagaram {a.premioMinPct}% ou mais a mais. Sobe esse %, até {a.passoMaxPct}%.
-      </AjudaItem>
-      <AjudaItem nome="Segurar">
-        acima do normal, mas os últimos 14 dias abaixo de {Math.round(a.ritmoMin * 100)}% do ritmo
-        normal.
-      </AjudaItem>
-      <AjudaItem nome="Não baixar">
-        acima do normal sem prêmio dos últimos clientes, ou menos de {a.ppRepetindo} p.p. acima.
+      <AjudaItem nome="Fila">
+        quantas datas do mês a fila de decisões manda subir, baixar, manter ou verificar. É a mesma
+        decisão do calendário do card e da Prioridades: meta de passar o faturamento por veículo do
+        melhor ano.
       </AjudaItem>
       <AjudaItem nome="Parou de vender">
         nenhuma diária nova em 14 dias quando o normal era {PAROU_NORMAL_MIN} ou mais.

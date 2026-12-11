@@ -15,14 +15,13 @@ import { pct, usd } from "@/lib/pricing-format";
 // Fundo sólido e borda colorida: o selo fica em cima de células já coloridas (vermelho, âmbar, verde) e o fundo translúcido
 // sumia nelas (vermelho sobre vermelho).
 export const DIAG_STYLE: Record<Diagnostico, string> = {
-  "preco-alto": "border border-red-500/70 bg-background/95 text-red-700 dark:text-red-300",
-  "avaliar-preco": "border border-amber-500/70 bg-background/95 text-amber-700 dark:text-amber-300",
-  aguardar: "border border-sky-500/70 bg-background/95 text-sky-700 dark:text-sky-300",
-  "demanda-fraca": "border border-rose-500/70 bg-background/95 text-rose-700 dark:text-rose-300",
+  "preco-alto": "border border-red-500/70 bg-background/95 text-red-300",
+  "avaliar-preco": "border border-amber-500/70 bg-background/95 text-amber-300",
+  aguardar: "border border-sky-500/70 bg-background/95 text-sky-300",
+  "demanda-fraca": "border border-rose-500/70 bg-background/95 text-rose-300",
   "no-ritmo": "border border-border bg-background/95 text-muted-foreground",
-  "vendendo-barato":
-    "border border-violet-500/70 bg-background/95 text-violet-700 dark:text-violet-300",
-  forte: "border border-green-500/70 bg-background/95 text-green-700 dark:text-green-300",
+  "vendendo-barato": "border border-violet-500/70 bg-background/95 text-violet-300",
+  forte: "border border-green-500/70 bg-background/95 text-green-300",
 };
 
 /** Selo discreto do diagnóstico (calendário e detalhe). */

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type { PerfilPreco } from "@/lib/meta-faturamento";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase as typedClient } from "@/integrations/supabase/client";
@@ -49,12 +50,24 @@ export function useRegistrarSugestoes(o: {
   snaps: SnapshotRow[] | undefined;
   prevPorMes: Map<string, Previsao>;
   pickupPorCatMes: Map<string, PickupCategoria>;
+  perfis?: Map<string, PerfilPreco>;
   regras?: RegrasPrecificacao | null | undefined;
   minimos?: MinimoLinha[] | undefined;
 }) {
   const ligado = useRegistroSugestoesLigado();
   const qc = useQueryClient();
-  const { pronto, model, base, rates, snaps, prevPorMes, pickupPorCatMes, regras, minimos } = o;
+  const {
+    pronto,
+    model,
+    base,
+    rates,
+    snaps,
+    prevPorMes,
+    pickupPorCatMes,
+    perfis,
+    regras,
+    minimos,
+  } = o;
   useEffect(() => {
     if (!pronto || ligado.data !== true || !rates || !snaps || typeof window === "undefined")
       return;
@@ -73,6 +86,7 @@ export function useRegistrarSugestoes(o: {
         rates,
         snaps,
         pickupPorCatMes,
+        perfis,
         regras,
         prevPorMes,
         ...(minimos ? { minimos } : {}),
@@ -121,6 +135,7 @@ export function useRegistrarSugestoes(o: {
     snaps,
     prevPorMes,
     pickupPorCatMes,
+    perfis,
     regras,
     minimos,
     qc,

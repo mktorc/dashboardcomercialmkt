@@ -17,9 +17,9 @@ const ICONE: Record<IconeAcao, typeof ArrowDown> = {
 };
 
 const RITMO_TXT: Record<Ritmo, string> = {
-  rapido: "Vendendo rápido: pode estar barato",
-  normal: "No ritmo",
-  devagar: "Devagar: não subir",
+  rapido: "Acima do esperado",
+  normal: "No esperado",
+  devagar: "Abaixo do esperado",
 };
 const SEMANA = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
@@ -42,6 +42,7 @@ function motivo(d: DiaMes["decisao"]): string | null {
     d.alertaDentro ??
     d.forteMotivo ??
     d.manterMotivo ??
+    d.metaMotivo ??
     d.padraoMotivo ??
     d.confianca.motivos[0] ??
     null

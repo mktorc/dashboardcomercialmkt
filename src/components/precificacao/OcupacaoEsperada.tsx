@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Card } from "@/components/ui/card";
+import { Carregando } from "./Carregando";
 import { Input } from "@/components/ui/input";
 import { forecastTotal, useForecast } from "@/lib/pricing-forecast";
 
@@ -22,8 +23,7 @@ export function OcupacaoEsperada() {
   );
   const total = useMemo(() => forecastTotal(rows), [rows]);
 
-  if (q.isLoading)
-    return <Card className="p-6 text-sm text-muted-foreground">Carregando previsão…</Card>;
+  if (q.isLoading) return <Carregando texto="Carregando previsão…" />;
   if (q.error)
     return (
       <Card className="p-6 text-sm text-destructive">Não foi possível carregar a previsão.</Card>

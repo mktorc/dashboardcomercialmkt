@@ -208,7 +208,7 @@ export function RegrasPrecificacao() {
   return (
     <div className="space-y-4">
       <Card className="space-y-2 p-4 text-sm">
-        <div className="font-medium">Sugestões de ajuste</div>
+        <h2 className="font-semibold">Sugestões de ajuste</h2>
         {ajustes.length ? (
           ajustes.map((a) => (
             <div
@@ -239,7 +239,7 @@ export function RegrasPrecificacao() {
       </Card>
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
         <div>
-          <div className="font-medium">Regras da decisão de preço</div>
+          <h2 className="font-semibold">Regras da decisão de preço</h2>
           <div className="text-xs text-muted-foreground">
             Valem para a fila, todas as abas e o registro diário (versão {versaoRegras(q.data)}).
             Campo vazio = padrão.
@@ -264,11 +264,11 @@ export function RegrasPrecificacao() {
       </Card>
       {GRUPOS.map((g) => (
         <Card key={g.titulo} className="space-y-2 p-4">
-          <div className="text-sm font-medium">{g.titulo}</div>
+          <h2 className="font-semibold">{g.titulo}</h2>
           <div className="grid gap-2 md:grid-cols-2">
             {g.campos.map((c) => (
               <label key={c.k} className="flex items-center gap-2 text-sm" title={c.dica}>
-                <span className="w-64 shrink-0">{c.rotulo}</span>
+                <span className="min-w-0 flex-1 sm:w-64 sm:flex-none">{c.rotulo}</span>
                 <Input
                   className="h-8 w-20 text-right tabular-nums"
                   inputMode="decimal"
@@ -286,7 +286,7 @@ export function RegrasPrecificacao() {
         </Card>
       ))}
       <Card className="space-y-2 p-4">
-        <div className="text-sm font-medium">Piso de preço por categoria</div>
+        <h2 className="font-semibold">Piso de preço por categoria</h2>
         <p className="text-xs text-muted-foreground">
           A fila nunca sugere baixar abaixo deste valor (diária, US$). Onde a Dinheiro na mesa tem
           um mínimo histórico maior para a época, vale o maior. &quot;Sugestão&quot; = a menor
@@ -310,26 +310,31 @@ export function RegrasPrecificacao() {
             Preencher os vazios com a sugestão
           </Button>
         ) : null}
-        <div className="grid gap-2 md:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {categorias.map((c) => (
-            <label key={c} className="flex items-center gap-2 text-sm">
-              <span className="w-44 shrink-0 truncate">{nomeCategoria(c)}</span>
-              <span className="text-xs text-muted-foreground">US$</span>
-              <Input
-                className="h-8 w-20 text-right tabular-nums"
-                inputMode="decimal"
-                placeholder="—"
-                value={ef.pisos[c] != null ? String(ef.pisos[c]) : ""}
-                onChange={(e) => setPiso(c, e.target.value)}
-              />
+            <label
+              key={c}
+              className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/60 bg-background/30 px-3 py-2 text-sm"
+            >
+              <span className="min-w-0 flex-1 truncate font-medium">{nomeCategoria(c)}</span>
+              <span className="flex items-center gap-1.5">
+                <span className="text-xs text-muted-foreground">US$</span>
+                <Input
+                  className="h-8 w-20 text-right tabular-nums"
+                  inputMode="decimal"
+                  placeholder="—"
+                  value={ef.pisos[c] != null ? String(ef.pisos[c]) : ""}
+                  onChange={(e) => setPiso(c, e.target.value)}
+                />
+              </span>
               {pisosSug[c] ? (
                 <button
                   type="button"
-                  className="text-xs text-primary hover:underline"
+                  className="w-full text-right text-xs whitespace-nowrap text-link hover:underline"
                   title={`${pisosSug[c]!.datas} datas cheias nos anos anteriores`}
                   onClick={() => setPiso(c, String(pisosSug[c]!.valor))}
                 >
-                  sugestão US$ {pisosSug[c]!.valor}
+                  sugestão: US$ {pisosSug[c]!.valor}
                 </button>
               ) : null}
             </label>
@@ -337,7 +342,7 @@ export function RegrasPrecificacao() {
         </div>
       </Card>
       <Card className="space-y-2 p-4 text-sm">
-        <div className="font-medium">Histórico de mudanças</div>
+        <h2 className="font-semibold">Histórico de mudanças</h2>
         {hist.data?.length ? (
           <ul className="space-y-2 text-xs">
             {hist.data.map((h) => {

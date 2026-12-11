@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { FocoDecisao } from "@/components/precificacao/foco";
+import { Carregando } from "./Carregando";
 import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, Info, SlidersHorizontal, X } from "lucide-react";
 import { coletarPeriodo } from "@/lib/coleta-periodo.functions";
@@ -295,8 +296,7 @@ export function Competitividade({
     [ocultos, fullComps, rows, comp, shownCats, range.from, lastNight, ours, now, moeda],
   );
 
-  if (snaps.isLoading || rates.isLoading)
-    return <Card className="p-6 text-sm text-muted-foreground">Carregando…</Card>;
+  if (snaps.isLoading || rates.isLoading) return <Carregando texto="Carregando…" />;
   if (snaps.error || rates.error)
     return (
       <Card className="p-6 text-sm text-destructive">Não foi possível carregar os dados.</Card>
@@ -618,7 +618,7 @@ export function Competitividade({
               {onAbrirPrioridades ? (
                 <button
                   type="button"
-                  className="ml-auto text-xs font-medium text-primary hover:underline"
+                  className="ml-auto text-xs font-medium text-link hover:underline"
                   onClick={() =>
                     onAbrirPrioridades(sel ? sel.category : cat === ALL ? null : cat, {
                       from: sel ? sel.date : range.from,

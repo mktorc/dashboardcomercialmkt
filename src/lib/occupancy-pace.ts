@@ -504,10 +504,10 @@ function buildRefItem(model: PaceModel, cur: PaceRow[], d: string, L: number): R
   return {
     date: d,
     lead: L,
-    occ: carros == null ? null : carros / fh,
+    occ: carros == null ? null : Math.min(1, carros / fh),
     rev: truncated ? null : porVeiculo(L),
     revFinal: porVeiculo(),
-    occFinal: sum(pairs.map((x) => activeAt(x.h, 0))) / fh,
+    occFinal: Math.min(1, sum(pairs.map((x) => activeAt(x.h, 0))) / fh),
     carros,
     fleet: fh,
     fleetAtual: sum(pairs.map((x) => x.r.f)),
@@ -742,8 +742,10 @@ export function dayPace(
   const booked = rows.length > 0 && at >= lead ? sum(rows.map((r) => soldAt(r, at))) : null;
   if (model.payload.params.estatistica === "maximo") {
     const w = wholeDayBenchmark(model, rows, date, base, L);
-    const atualB = booked != null && capacity ? booked / capacity : null;
-    const atualCobB = w && at >= lead ? sum(w.cov.map((r) => soldAt(r, at))) / w.capCov : null;
+    // Ocupação nunca passa de 100% (mais diárias que carros cadastrados = frota da data desatualizada ou upgrade).
+    const atualB = booked != null && capacity ? Math.min(1, booked / capacity) : null;
+    const atualCobB =
+      w && at >= lead ? Math.min(1, sum(w.cov.map((r) => soldAt(r, at))) / w.capCov) : null;
     return {
       date,
       lead,
@@ -769,8 +771,9 @@ export function dayPace(
   const capCov = sum(cov.map((x) => x.r.f));
   const cobertura = capacity ? capCov / capacity : 0;
   const complete = rows.length > 0 && capCov > 0 && cobertura >= COBERTURA_MIN;
-  const atual = booked != null && capacity ? booked / capacity : null;
-  const atualCob = complete && at >= lead ? sum(cov.map((x) => soldAt(x.r, at))) / capCov : null;
+  const atual = booked != null && capacity ? Math.min(1, booked / capacity) : null;
+  const atualCob =
+    complete && at >= lead ? Math.min(1, sum(cov.map((x) => soldAt(x.r, at))) / capCov) : null;
   const esperada = complete ? sum(cov.map((x) => x.b!.value * x.r.f)) / capCov : null;
   return {
     date,

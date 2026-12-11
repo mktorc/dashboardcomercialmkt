@@ -37,6 +37,7 @@ import {
 import { ocupacaoQuinzenal } from "./demanda-preco";
 import { faixaLeadDe, padraoParaData, type MinimoLinha, type Previsao } from "./dinheiro-mesa";
 import { addDays, dayPace, windowAnalysis, type PaceModel } from "./occupancy-pace";
+import { metaFaturamento, type PerfilPreco } from "./meta-faturamento";
 import {
   TOL_PADRAO,
   pontosEpoca,
@@ -226,6 +227,8 @@ export function criarDecisor(ctx: {
   regras?: Partial<DecisaoConfig> | null | undefined;
   /** Mínimo histórico por categoria × mês × antecedência (Dinheiro na mesa): piso do Baixar. */
   minimos?: MinimoLinha[] | undefined;
+  /** Sensibilidade a preço e teto de diária paga por categoria (perfisPreco das reservas); sem eles, o padrão. */
+  perfis?: Map<string, PerfilPreco> | undefined;
 }): (r: LinhaDecisao) => Decisao | null {
   const cfg = regrasDe(ctx.regras);
   const { model, base, priceOf, now, prevPorMes, pickupPorCatMes } = ctx;
@@ -290,6 +293,12 @@ export function criarDecisor(ctx: {
     fatores ??= fatoresPago(payload, base, (d, c) => priceOf(d, c).ourRate);
     return fatores.porCat.get(category) ?? fatores.geral;
   };
+  // Sensibilidade a preço e teto de diária paga por categoria (calculados uma vez, na primeira decisão).
+  // O ritmo publicado traz preço pago (payload v6+)? Sem isso em lugar nenhum, faturamento nulo não quer dizer "sem histórico".
+  let precos: boolean | null = null;
+  const temPrecos = () => (precos ??= payload.linhas.some((l) => !!l.m?.some((x) => x > 0)));
+  const perfisNorm = new Map([...(ctx.perfis ?? [])].map(([c, p]) => [normCategoria(c), p]));
+  const perfilDe = (category: string) => perfisNorm.get(normCategoria(category)) ?? null;
   const cache = new Map<string, Decisao | null>();
   const hist = new Map<string, HistEscolha>();
   const pts = new Map<string, PontoEpoca[]>();
@@ -306,14 +315,8 @@ export function criarDecisor(ctx: {
     const pr = model.byKey.get(k);
     if (pr && r.gap != null) {
       const p = priceOf(r.date, r.category);
-      const q = quadranteDia(
-        r,
-        [pr],
-        windowAnalysis(model, [pr], r.date, base).janela,
-        payload.de,
-        TOL_PADRAO,
-        p.ourRate,
-      );
+      const jan = windowAnalysis(model, [pr], r.date, base).janela;
+      const q = quadranteDia(r, [pr], jan, payload.de, TOL_PADRAO, p.ourRate);
       if (q) {
         const mes = Number(r.date.slice(5, 7));
         const saz = payload.cal[r.date]?.[0] ?? null;
@@ -373,6 +376,19 @@ export function criarDecisor(ctx: {
               p.mudancaPct != null ? { pct: p.mudancaPct, em: p.mudancaEm ?? null } : null,
             tarifaIdadeDias: p.ourCollectedAt ? ageDays(p.ourCollectedAt, now) : null,
             pisoPreco: pisoDe(cfg, ctx.minimos, r.category, r.date, r.lead),
+            meta: metaFaturamento(
+              model,
+              pr,
+              base,
+              p.ourRate,
+              fatorDe(r.category),
+              perfilDe(r.category),
+            ),
+            semHistorico:
+              !!jan.escolhido &&
+              (jan.escolhido.revMedio === 0 ||
+                jan.escolhido.occFinalMedia === 0 ||
+                (jan.escolhido.revMedio == null && temPrecos())),
             evento: !!payload.cal[r.date]?.[1],
             mercado: {
               n: p.n,

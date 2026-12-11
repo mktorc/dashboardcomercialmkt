@@ -127,7 +127,7 @@ export function MatrizOcupacaoPreco({
           {onAbrirPrioridades ? (
             <button
               type="button"
-              className="text-xs font-medium text-primary hover:underline"
+              className="text-xs font-medium text-link hover:underline"
               onClick={onAbrirPrioridades}
             >
               Ver nas Prioridades →

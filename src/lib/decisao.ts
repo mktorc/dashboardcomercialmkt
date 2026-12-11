@@ -5,10 +5,11 @@
  */
 import { positionOf, equivalenceAlert } from "./competitiveness-view";
 import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captura-categoria";
+import { tarifaSubir, textoMeta, textoSubir, type MetaFaturamento } from "./meta-faturamento";
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-11.6"; // 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-11.7"; // 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -392,6 +393,10 @@ export const BAIXAR_FORTE_PCT = 15;
 /** Ocupação 30 p.p.+ acima do esperado: Subir pelo menos 15%, exceto se já estamos muito acima do mercado. */
 export const SUBIR_FORTE_PP = 30;
 export const SUBIR_FORTE_PCT = 15;
+/** Subir com a ocupação à frente do melhor ano: 8% até 15 p.p., 10% de 15 a 30 p.p., 15% (subirFortePct) a partir de 30 p.p. */
+export const SUBIR_PASSO_PCT = 8;
+export const SUBIR_MEDIO_PP = 15;
+export const SUBIR_MEDIO_PCT = 10;
 /** Pickup da categoria no mês nesta fração do ano anterior ou menos: reforça o Baixar (sobe um degrau). */
 export const PICKUP_MUITO_ATRAS = 0.6;
 /** Piso do Baixar (%) pelo atraso e pelo pickup; null = sem piso (vale o passo normal rumo ao alvo). */
@@ -438,6 +443,8 @@ export const epocaTxt = (x: EpocaLota) =>
 
 export type PadraoMesa = { tipo: "repetindo"; subirPct: number } | { tipo: "nao-baixar" };
 
+export const TEXTO_SEM_HISTORICO =
+  "sem venda desta categoria nesta época nos anos anteriores: não há meta para comparar; decidir pelo mercado";
 export const TEXTO_VERIFICAR_EQUIV =
   "a recomendação depende de uma cotação possivelmente não equivalente; confira antes de decidir";
 
@@ -638,6 +645,10 @@ export type DecisaoEntrada = {
   tarifaIdadeDias?: number | null;
   /** Piso de preço da data (o maior entre o da categoria e o mínimo histórico da época). */
   pisoPreco?: { valor: number; fonte: string } | null;
+  /** Os anos anteriores não faturaram nada nesta época (categoria nova ou parada): sem meta, a ocupação esperada não vale. */
+  semHistorico?: boolean;
+  /** Meta de faturamento da data (passar o melhor ano) e a previsão pela curva mais parecida; null sem base (evento, sem tarifa). */
+  meta?: MetaFaturamento | null;
 };
 
 /** Vizinhança de uma data: o sinal de ocupação (mesma régua da ação) das datas ao redor e se a janela toda está abaixo. */
@@ -672,6 +683,8 @@ export type Decisao = DecisaoEntrada & {
   forteMotivo?: string | null;
   /** Baixar parou no piso de preço. */
   pisoMotivo?: string | null;
+  /** Meta de faturamento: previsão até a data contra o faturamento por veículo do melhor ano. */
+  metaMotivo?: string | null;
   /** Mudança recente no mesmo sentido: Manter até ela agir. */
   aguardandoMotivo?: string | null;
   /** 15 p.p.+ abaixo: a trava "já esgotou cedo"/"época que lota" foi liberada. */
@@ -780,6 +793,15 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       verificarMotivo = TEXTO_VERIFICAR_EQUIV;
     }
   }
+  // Sem faturamento nos anos anteriores (categoria nova ou parada nesta época): o "esperado" é zero e qualquer venda parece
+  // "acima". Sem meta não há base para Subir/Baixar: Verificar, decidindo pelo mercado.
+  if (e.semHistorico && !e.meta && e.tarifa != null) {
+    const g0 = grupoDe(regra.acao);
+    if (g0 === "subir" || g0 === "baixar" || regra.acao === "acao-comercial") {
+      verificarMotivo = TEXTO_SEM_HISTORICO;
+      regra = { acao: "verificar", forca: "baixa", umPilar: regra.umPilar };
+    }
+  }
 
   const confMercado: Nivel =
     sinalMerc === "sem-mercado"
@@ -813,10 +835,52 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   const R = regrasDe(cfg);
   const atrasado = e.gapPp != null && e.gapPp <= -R.travaAtrasoPp;
   let travaLiberada: string | null = null;
+  // Meta de faturamento (passar o faturamento por veículo do melhor ano), o quadro de 4 casos:
+  //  ocupação à frente do melhor ano → Subir (faturando acima ou não: a demanda aguenta preço maior);
+  //  ocupação atrás, mas o faturamento previsto passa ou fica no alvo → Manter (o preço compensa);
+  //  ocupação atrás e o faturamento previsto não chega → segue a regra do Baixar (travas, degraus, piso).
+  let metaMotivo: string | null = null;
+  let subirPelaMeta = false;
+  if (e.meta && e.tarifa != null && !verificarMotivo) {
+    metaMotivo = textoMeta(e.meta);
+    if (e.occ === "acima" && e.vagos <= 0) {
+      // Já esgotada: não há carro para vender, subir não muda nada.
+      regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
+      sugerido = null;
+      manterMotivo = "data esgotada: sem carro livre, subir o preço não muda nada";
+      subirPelaMeta = true; // a meta já decidiu: nenhuma regra de subir (forte, padrão) volta a subir
+    } else if (e.occ === "acima") {
+      subirPelaMeta = true;
+      const pct =
+        e.gapPp != null && e.gapPp >= R.subirFortePp
+          ? R.subirFortePct
+          : e.gapPp != null && e.gapPp >= SUBIR_MEDIO_PP
+            ? SUBIR_MEDIO_PCT
+            : SUBIR_PASSO_PCT;
+      const ts = tarifaSubir(
+        e.meta,
+        e.tarifa,
+        pct,
+        sinalMerc !== "sem-mercado" && !problemasMercado(e.mercado, cfg).length
+          ? e.mercado.mediana
+          : null,
+      );
+      const v = ts.valor;
+      regra = { acao: "subir", forca: "media", umPilar: regra.umPilar };
+      sugerido = { min: v, max: v, alvo: { de: v, ate: v }, centro: v, passoPct: ts.pct };
+      metaMotivo = `${textoSubir(e.meta, e.tarifa, ts)}. ${metaMotivo}`;
+    } else if (e.occ === "abaixo" && e.meta.sinal !== "abaixo") {
+      regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
+      sugerido = null;
+      manterMotivo = `abaixo do esperado em ocupação, mas o preço compensa. ${metaMotivo}`;
+    }
+  }
   const gp = grupoDe(regra.acao);
   if (e.padrao && e.tarifa != null && !verificarMotivo) {
     const t = e.tarifa;
-    if (e.padrao.tipo === "repetindo") {
+    if (e.padrao.tipo === "repetindo" && subirPelaMeta) {
+      // O Subir da meta já decidiu o tamanho (inclui a procura acima da frota); a lição do padrão não muda o valor.
+    } else if (e.padrao.tipo === "repetindo") {
       const alvo = Math.round(t * (1 + e.padrao.subirPct / 100));
       if (gp === "subir" || gp === "manter") {
         // Subir pelo menos o % do padrão (nunca menos do que a regra já pedia).
@@ -845,7 +909,10 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       // Mês que já esgotou cedo (no ritmo ou acelerado sem prêmio): não baixar.
       regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
       sugerido = null;
-      manterMotivo = TEXTO_PADRAO_NAO_BAIXAR;
+      manterMotivo =
+        e.gapPp != null && e.gapPp < 0
+          ? `${Math.round(-e.gapPp)} p.p. abaixo do esperado, mas este mês já esgotou cedo: só baixa a partir de ${R.travaAtrasoPp} p.p.`
+          : TEXTO_PADRAO_NAO_BAIXAR;
     }
   }
   // Época que lota (a frota inteira costuma ficar cheia nesta quinzena): não baixar; no esperado, pender para subir pouco.
@@ -938,6 +1005,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   }
   const gs = grupoDe(regra.acao);
   if (
+    !subirPelaMeta &&
     e.occ === "acima" &&
     e.gapPp != null &&
     e.gapPp >= R.subirFortePp &&
@@ -998,6 +1066,18 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
         : v;
     sugerido = { ...sugerido, min: vv, max: vv };
   }
+  // Sem histórico (ver acima): nenhuma regra posterior (época, subir forte, padrão) volta a pedir Subir/Baixar.
+  if (e.semHistorico && !e.meta) {
+    const gh = grupoDe(regra.acao);
+    if (gh === "subir" || gh === "baixar" || regra.acao === "acao-comercial") {
+      regra = { acao: "verificar", forca: "baixa", umPilar: regra.umPilar };
+      sugerido = null;
+      verificarMotivo = TEXTO_SEM_HISTORICO;
+      forteMotivo = null;
+      padraoMotivo = null;
+      epocaMotivo = null;
+    }
+  }
   // Subir/Baixar sempre com preço: sem preço, ou mudança menor que minMudanca, vira Manter.
   const g2 = grupoDe(regra.acao);
   if (
@@ -1026,6 +1106,8 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
           ? { nivel: "media", motivos: [epocaMotivo] }
           : confianca({ acao: regra.acao, occ: e.occ, sinalHist, sinalMerc });
   if (forteMotivo) conf = { nivel: conf.nivel, motivos: [...conf.motivos, forteMotivo] };
+  if (metaMotivo && !conf.motivos.some((m) => m.includes(metaMotivo!)))
+    conf = { nivel: conf.nivel, motivos: [...conf.motivos, metaMotivo] };
   if (abaixoMercadoMotivo && regra.acao === "acao-comercial")
     conf = { nivel: conf.nivel, motivos: [...conf.motivos, abaixoMercadoMotivo] };
   if (pisoMotivo) conf = { nivel: conf.nivel, motivos: [...conf.motivos, pisoMotivo] };
@@ -1066,6 +1148,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     padraoMotivo,
     epocaMotivo,
     forteMotivo,
+    metaMotivo,
     pisoMotivo,
     aguardandoMotivo,
     travaLiberada: grupoDe(regra.acao) === "baixar" ? travaLiberada : null,
@@ -1835,6 +1918,18 @@ export function cabecalho(b: Bloco): { titulo: string; sub: string } {
     titulo: `${b.category} · ${datasBR(b)}`,
     sub: `${b.dias} ${b.dias === 1 ? "dia" : "dias"} · faltam ${b.lead}`,
   };
+}
+
+/** Por que, pela meta de faturamento (passar o melhor ano): a frase da primeira data do bloco; null sem meta. */
+export function porqueMeta(b: Bloco): string | null {
+  const d = b.itens[0];
+  if (!d) return null;
+  if (d.verificarMotivo === TEXTO_SEM_HISTORICO) return `Verificar: ${TEXTO_SEM_HISTORICO}`;
+  if (d.manterMotivo?.includes("o preço compensa")) return d.manterMotivo;
+  // Manter por uma trava (mês que esgota cedo, época que lota, dia isolado, mudança recente…): o motivo antes da previsão.
+  if (d.acao === "manter" && d.manterMotivo && d.metaMotivo)
+    return `Manter: ${d.manterMotivo}. ${d.metaMotivo}`;
+  return d.metaMotivo ?? null;
 }
 
 /** Linha de contexto: tarifa de hoje e captura. */

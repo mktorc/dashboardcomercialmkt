@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { perfisPreco } from "@/lib/meta-faturamento";
 import type { AbrirPorque, PilarNome } from "@/components/precificacao/foco";
+import { Carregando } from "./Carregando";
 import { AlertTriangle, ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -187,7 +189,7 @@ export function Prioridades({
     | undefined;
 }) {
   const q = usePace();
-  if (q.isLoading) return <Card className="p-6 text-sm text-muted-foreground">Carregando…</Card>;
+  if (q.isLoading) return <Carregando texto="Carregando…" />;
   if (q.error || !q.data)
     return (
       <Card className="p-6 text-sm text-muted-foreground">
@@ -245,6 +247,7 @@ function Painel({
         });
     return m;
   }, [demanda.dados]);
+  const perfis = useMemo(() => perfisPreco(demanda.dados?.rs ?? []), [demanda.dados]);
   // Preço com 1 motorista adicional e 1 bebê conforto (alguns concorrentes cobram): desligado = só o preço do veículo.
   const [comExtras, setComExtras] = useState(false);
   // Vindo do link "Conferir já" (categoria e período escolhidos), não troca o período pela faixa padrão.
@@ -399,6 +402,7 @@ function Painel({
     snaps: snaps.data,
     prevPorMes,
     pickupPorCatMes,
+    perfis,
   });
   const repetindo = useMemo(
     () =>
@@ -422,6 +426,7 @@ function Painel({
         now,
         prevPorMes,
         pickupPorCatMes,
+        perfis,
         viz: { raio: crit.vizRaio, frac: crit.vizFrac },
         regras: regras.data,
         minimos,
@@ -433,6 +438,7 @@ function Painel({
       now,
       prevPorMes,
       pickupPorCatMes,
+      perfis,
       crit.vizRaio,
       crit.vizFrac,
       regras.data,
@@ -638,7 +644,7 @@ function Painel({
             <Link
               to="/precificacao"
               search={{ aba: "regras" }}
-              className="block rounded-md border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+              className="block rounded-md border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 hover:text-amber-200"
             >
               💡 {ajustesRegras.length === 1 ? "1 sugestão" : `${ajustesRegras.length} sugestões`}{" "}
               de ajuste nas regras, com base nos resultados das decisões:{" "}
@@ -745,9 +751,9 @@ const txtIdade = (iso: string) => {
   return h < 48 ? `há ${Math.round(h)} h` : `há ${Math.round(h / 24)} dias`;
 };
 const COR_IDADE = {
-  ok: "text-emerald-700 dark:text-emerald-300",
-  atrasado: "text-amber-700 dark:text-amber-300",
-  parado: "text-red-700 dark:text-red-300",
+  ok: "text-emerald-300",
+  atrasado: "text-amber-300",
+  parado: "text-red-300",
 } as const;
 
 const diasAtras = (iso: string) =>
@@ -775,7 +781,7 @@ function AvisoDadosParados({
   ];
   if (!parados.length) return null;
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+    <div className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-200">
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
       <p>
         <b>Dados parados:</b> {parados.join(" · ")}. Sem coleta recente, essa fonte não entra (ou
@@ -819,7 +825,7 @@ function StatusDados({
         </span>
       </div>
       {defasagem > 0 ? (
-        <p className="text-amber-700 dark:text-amber-300">
+        <p className="text-amber-300">
           Dados de ocupação defasados: a posição das reservas é de {defasagem} dia
           {defasagem > 1 ? "s" : ""} atrás. A análise não reflete reservas feitas desde então (rode
           ritmo.py --publicar).
@@ -856,7 +862,7 @@ function StatusDados({
         )}
       </div>
       {!coletasCarregando && fontes.some((f) => f.automatica && nivelIdade(f.iso) !== "ok") ? (
-        <p className="text-amber-700 dark:text-amber-300">
+        <p className="text-amber-300">
           Há coleta automática com mais de 26 h (ou sem registro): a comparação de mercado pode
           estar desatualizada. Coletas com mais de 9 dias não entram no posicionamento.
         </p>

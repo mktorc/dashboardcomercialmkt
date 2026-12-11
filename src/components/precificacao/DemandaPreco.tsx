@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { FocoDecisao } from "@/components/precificacao/foco";
+import { Carregando } from "./Carregando";
 import {
   Bar,
   BarChart,
@@ -62,9 +63,9 @@ const tom = (v: number | null) =>
   v == null
     ? "text-muted-foreground"
     : v > 0.02
-      ? "text-green-700 dark:text-green-300"
+      ? "text-green-300"
       : v < -0.02
-        ? "text-red-700 dark:text-red-300"
+        ? "text-red-300"
         : "";
 
 // Três séries com matizes bem distintos (azul, verde, laranja), legíveis no claro e no escuro.
@@ -200,8 +201,7 @@ export function DemandaPreco({
       return n;
     });
 
-  if (q.isLoading)
-    return <Card className="p-6 text-sm text-muted-foreground">Carregando reservas e NTTO…</Card>;
+  if (q.isLoading) return <Carregando texto="Carregando reservas e NTTO…" />;
   if (q.error) {
     const msg = (q.error as { message?: string }).message ?? "";
     return (
@@ -570,7 +570,7 @@ export function DemandaPreco({
                   {l.procura}% e nosso preço {l.preco > 0 ? "+" : ""}
                   {l.preco}% sobre o mês médio
                   {l.abaixo ? (
-                    <span className="text-amber-700 dark:text-amber-300">
+                    <span className="text-amber-300">
                       {" "}
                       · o preço sobe menos que a procura: espaço para cobrar mais nesse pico
                     </span>
@@ -733,7 +733,7 @@ export function DemandaPreco({
                           `${x.rotulo} (${Math.round(x.ocupacao! * 100)}%, ${x.diasLotados} de ${x.dias} dias lotados)`,
                       )
                       .join(", ")}
-                    <span className="text-amber-700 dark:text-amber-300">
+                    <span className="text-amber-300">
                       {" "}
                       · a procura aqui é maior do que conseguimos atender: dá para subir o preço
                     </span>
@@ -836,19 +836,15 @@ export function DemandaPreco({
               ) : difUlt < 0 ? (
                 <p>
                   Quem reserva em cima da hora (até 7 dias) paga <b>{usd(ult.adr)}</b>,{" "}
-                  <b className="text-amber-700 dark:text-amber-300">
-                    {Math.abs(Math.round(difUlt * 100))}% menos
-                  </b>{" "}
-                  que a média das outras faixas. Estamos dando desconto de última hora: com a
-                  ocupação boa perto da retirada, dá para segurar o preço.
+                  <b className="text-amber-300">{Math.abs(Math.round(difUlt * 100))}% menos</b> que
+                  a média das outras faixas. Estamos dando desconto de última hora: com a ocupação
+                  boa perto da retirada, dá para segurar o preço.
                 </p>
               ) : (
                 <p>
                   Quem reserva em cima da hora (até 7 dias) paga <b>{usd(ult.adr)}</b>,{" "}
-                  <b className="text-emerald-700 dark:text-emerald-300">
-                    {Math.round(difUlt * 100)}% mais
-                  </b>{" "}
-                  que a média das outras faixas: o preço de última hora está funcionando.
+                  <b className="text-emerald-300">{Math.round(difUlt * 100)}% mais</b> que a média
+                  das outras faixas: o preço de última hora está funcionando.
                 </p>
               )}
             </div>
