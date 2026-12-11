@@ -549,6 +549,10 @@ export type Decisao = DecisaoEntrada & {
   padraoMotivo: string | null;
   /** Texto quando a época que lota mudou a ação (Baixar → Manter, ou Manter → Subir pouco). */
   epocaMotivo?: string | null;
+  /** 30 p.p.+ abaixo do esperado: Baixar forte (mesmo já abaixo do mercado). */
+  forteMotivo?: string | null;
+  /** 15 p.p.+ abaixo: a trava "já esgotou cedo"/"época que lota" foi liberada. */
+  travaLiberada?: string | null;
   /** Ocupação dentro da esperada mas pendendo para baixo e muito acima do mercado (vira Baixar pouco ou Manter com alerta). */
   alertaDentro?: string | null;
   /** Abaixo do esperado sozinha (as vizinhas não): Baixar/Revisar canais virou Manter. */
@@ -845,6 +849,8 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     manterMotivo,
     padraoMotivo,
     epocaMotivo,
+    forteMotivo,
+    travaLiberada: grupoDe(regra.acao) === "baixar" ? travaLiberada : null,
     alertaDentro,
     isolado,
     sinalPickup: sp,
@@ -1620,6 +1626,8 @@ export function explicarConfianca(
         | "padraoMotivo"
         | "manterMotivo"
         | "epocaMotivo"
+        | "forteMotivo"
+        | "travaLiberada"
         | "sinalPickup"
         | "evPickup"
         | "pickupCat"
@@ -1636,6 +1644,13 @@ export function explicarConfianca(
         `${d.manterMotivo.charAt(0).toUpperCase()}${d.manterMotivo.slice(1)}.`,
         "Se as vizinhas também caírem, a decisão muda sozinha para Baixar ou Revisar canais.",
       ],
+    };
+  if (d.forteMotivo || d.travaLiberada)
+    return {
+      resumo: `Confiança ${nivel}: a ação vem do tamanho do atraso. A data está muito abaixo do esperado, e isso pesa mais que os outros sinais.`,
+      linhas: [d.forteMotivo, d.travaLiberada]
+        .filter((x): x is string => !!x)
+        .map((x) => `${x.charAt(0).toUpperCase()}${x.slice(1)}.`),
     };
   if (d.epocaMotivo)
     return {

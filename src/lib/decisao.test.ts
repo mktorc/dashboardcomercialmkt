@@ -1346,6 +1346,15 @@ describe("30 p.p. abaixo: Baixar forte", () => {
     expect(d.acao).toBe("baixar");
     expect(d.sugerido!.min).toBeLessThanOrEqual(85);
   });
+  it("explicação e etiqueta mostram o motivo do atraso", () => {
+    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+    const d = decidir(ent({ tarifa: 90, gapPp: -35, padrao: { tipo: "nao-baixar" } }))!;
+    expect(decidir(ent({ tarifa: 90, gapPp: -35, mercado: m }))!.forteMotivo).toBeTruthy();
+    expect(d.forteMotivo).toContain("pelo menos 15%");
+    expect(explicarConfianca(d).resumo).toContain("tamanho do atraso");
+    expect(explicarConfianca(d).linhas.join(" ")).toContain("trava de não baixar foi liberada");
+    expect(etiquetaAcao(agruparBlocos([d])[0]!).texto).toContain("Baixar");
+  });
   it("dia isolado continua Manter", () => {
     const viz = { raio: 2, n: 4, abaixo: 0, ruim: false, datas: [] };
     expect(decidir(ent({ tarifa: 100, gapPp: -40, viz }))!.acao).toBe("manter");

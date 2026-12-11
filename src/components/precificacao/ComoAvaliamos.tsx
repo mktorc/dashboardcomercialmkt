@@ -1,7 +1,7 @@
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { JANELA_PADRAO } from "@/lib/captura-categoria";
 import { DEFAULT_PRICE_BANDS, MAX_AGE_DAYS } from "@/lib/competitiveness";
-import { DECISAO_PADRAO } from "@/lib/decisao";
+import { BAIXAR_FORTE_PCT, BAIXAR_FORTE_PP, DECISAO_PADRAO, TRAVA_ATRASO_PP } from "@/lib/decisao";
 import { CFG, MIN_BASE_SEMANA } from "@/lib/demanda-preco";
 import { DEFAULT_BANDS } from "@/lib/occupancy-pace";
 import { ACAO_ATE, ACAO_DE } from "@/lib/pricing-range";
@@ -44,6 +44,11 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
         <AjudaItem nome="Revisar canais">
           ocupação abaixo com tarifa já alinhada ou abaixo do mercado: o preço não explica, olhar
           canais e demanda.
+        </AjudaItem>
+        <AjudaItem nome="Muito abaixo">
+          {TRAVA_ATRASO_PP} p.p. ou mais abaixo do esperado: as travas do passado (mês que já
+          esgotou cedo, época que lota) não seguram Baixar. {BAIXAR_FORTE_PP} p.p. ou mais: Baixar
+          pelo menos {BAIXAR_FORTE_PCT}%, mesmo já abaixo do mercado (Revisar canais vira Baixar).
         </AjudaItem>
         <AjudaItem nome="Subir">
           ocupação acima com tarifa abaixo do mercado (ou alinhada e não acima do histórico). Passo
@@ -138,8 +143,8 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
         </AjudaItem>
         <AjudaItem nome="ADR">diária média paga, com desconto, sem taxas e extras.</AjudaItem>
         <AjudaItem nome="Procura × preço">
-          cada mês contra a média dos 12 meses em volta dele (sem a distorção do crescimento). Preço subindo menos que a procura no pico = espaço
-          para cobrar mais.
+          cada mês contra a média dos 12 meses em volta dele (sem a distorção do crescimento). Preço
+          subindo menos que a procura no pico = espaço para cobrar mais.
         </AjudaItem>
       </Ajuda>
     );

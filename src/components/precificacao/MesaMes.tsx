@@ -38,7 +38,14 @@ function fundo(d: DiaMes): React.CSSProperties | undefined {
 
 function motivo(d: DiaMes["decisao"]): string | null {
   if (!d) return null;
-  return d.alertaDentro ?? d.manterMotivo ?? d.padraoMotivo ?? d.confianca.motivos[0] ?? null;
+  return (
+    d.alertaDentro ??
+    d.forteMotivo ??
+    d.manterMotivo ??
+    d.padraoMotivo ??
+    d.confianca.motivos[0] ??
+    null
+  );
 }
 
 function Resumo({ rotulo, valor, sub }: { rotulo: string; valor: string; sub?: string }) {
