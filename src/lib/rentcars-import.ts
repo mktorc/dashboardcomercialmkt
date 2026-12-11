@@ -164,9 +164,15 @@ export function parseLista(text: string, dias: number): RentcarsOffer[] {
     // Total: "US$ 410,64" seguido de "Por 7 dias" (às vezes "US$" e o valor vêm em linhas separadas).
     const iPor = card.findIndex((l) => /^Por \d+ dias?$/i.test(l));
     if (iPor < 1) continue;
+    // Layout novo (dez/2026): "Por 7 dias" e o total logo depois ("US$ 301,99", depois "ou US$ … no Pix").
+    const depois = card[iPor + 1] ?? "";
     const precoTxt = /US\$/.test(card[iPor - 1]!)
       ? card[iPor - 1]!
-      : `${card[iPor - 2] ?? ""} ${card[iPor - 1]}`;
+      : /US\$/.test(card[iPor - 2] ?? "")
+        ? `${card[iPor - 2] ?? ""} ${card[iPor - 1]}`
+        : /^US\$\s*[\d.,]+$/.test(depois)
+          ? depois
+          : `${card[iPor - 2] ?? ""} ${card[iPor - 1]}`;
     if (!/US\$/.test(precoTxt)) continue; // só USD
     const total = brNumber(precoTxt.replace(/^.*US\$/, ""));
     if (!total) continue;

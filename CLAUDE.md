@@ -9,3 +9,4 @@ Pode usar o APIFY_TOKEN do .env.local só para LER execuções e datasets antigo
 Pode usar a FILA_API_KEY do .env.local para testar a Fila de Leads só no modo de teste (/api/fila/proximo?teste=1, que não grava nem move a fila). Nunca chamar sem teste=1.
 
 Pode usar CLICKMASSA_BASE_URL, CLICKMASSA_EMAIL e CLICKMASSA_PASSWORD do .env.local para ler (GET) o ClickMassa e para a automação do funil Sucesso do Cliente (mover etapa e enviar pesquisa por template). Envio a cliente real só depois de o usuário ligar a automação.
+Pode usar o RENTCARS_IMPORT_TOKEN do .env.local para enviar as buscas da Rentcars (feitas no Chrome do usuário) para /api/public/rentcars.

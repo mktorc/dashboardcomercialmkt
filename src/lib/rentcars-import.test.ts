@@ -126,3 +126,11 @@ describe("rentcars", () => {
     expect(categoriaPorModelo("Kia Carnival", 8, "Minivan")).toBeNull();
   });
 });
+
+describe("parseLista: layout com o total depois de 'Por 7 dias'", () => {
+  it("lê o total da linha seguinte", () => {
+    const t = ["5% OFF PIX","[logo:Toyota RAV4]","[logo:Avis Rent a Car]","Toyota RAV4","ou SUV similar","5","A/C","Proteções inclusas","Condutor Adicional","Pague agora","Por 7 dias","US$ 301,99","ou US$ 286,89 no Pix","Continuar"].join("\n");
+    const [o] = parseLista(t, 7);
+    expect(o).toMatchObject({ locadora: "Avis", modelo: "Toyota RAV4", total: 301.99, categoria: "Midsize Suv", lugares: 5 });
+  });
+});
