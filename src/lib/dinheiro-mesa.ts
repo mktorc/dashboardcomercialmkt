@@ -1026,6 +1026,12 @@ export function porqueMesa(
   }
 }
 
+/** Datas do mês muito atrás do ritmo normal: nelas a trava "não baixar" não vale (mesma linha de 15 p.p. da fila). */
+export const datasAtrasadas = (
+  sit: Pick<Situacao, "porData"> | null,
+  ppMax = ACAO_MESA_PADRAO.ppAtrasado,
+) => (sit?.porData ?? []).filter((d) => d.pp <= -ppMax).map((d) => d.date);
+
 /** Datas do mês que estão pelo menos `ppMin` p.p. acima do ritmo normal. */
 export const datasAcima = (
   sit: Pick<Situacao, "porData"> | null,

@@ -34,6 +34,7 @@ import {
   type Faixa,
   type Perda,
   ACAO_MESA_PADRAO,
+  datasAtrasadas,
   MESA_PADRAO,
   type AcaoMesa,
 } from "@/lib/dinheiro-mesa";
@@ -571,6 +572,20 @@ function OndeRepete({
                   sub={`perda ${faixaTxt(l.perda.max ? l.perda : null)}`}
                 />
               </div>
+              {(acao.tipo === "risco" ||
+                acao.tipo === "acelerado" ||
+                acao.tipo === "desacelerou") &&
+              datasAtrasadas(sit).length ? (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  {datasAtrasadas(sit).length} de {sit!.datas.length} datas estão{" "}
+                  {ACAO_MESA_PADRAO.ppAtrasado} p.p. ou mais atrás do ritmo normal (
+                  {datasAtrasadas(sit)
+                    .map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`)
+                    .join(", ")}
+                  ): nelas a trava &quot;não baixar&quot; não vale e a Prioridades pode mandar
+                  baixar.
+                </p>
+              ) : null}
               {acao.tipo === "repetindo" && sit ? (
                 <p className="text-xs text-muted-foreground">
                   Datas acima do normal: {intervalosTxt(datasAcima(sit))}

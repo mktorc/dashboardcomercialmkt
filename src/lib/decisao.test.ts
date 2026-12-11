@@ -40,6 +40,8 @@ import {
   evidencias,
   faixaOtima,
   firmeza,
+  firmezaSubir,
+  pisoBaixar,
   precoSugerido,
   regraAcao,
   resumoDia,
@@ -259,16 +261,21 @@ describe("preço sugerido", () => {
     confMercado: "alta" as const,
     confHist: "baixa" as const,
   };
-  it("limita o passo (10% × ¾ em D-30)", () => {
+  it("Baixar: passo cheio (10%) em qualquer antecedência", () => {
     expect(precoSugerido({ ...e, acao: "baixar" })).toMatchObject({
-      min: 93,
-      max: 93,
-      passoPct: 7.5,
+      min: 90,
+      max: 90,
+      passoPct: 10,
     });
+    expect(precoSugerido({ ...e, acao: "baixar", lead: 90 })).toMatchObject({ min: 90, max: 90 });
   });
-  it("passo cheio perto da data, metade longe", () => {
-    expect(precoSugerido({ ...e, acao: "baixar", lead: 5 })).toMatchObject({ min: 90, max: 90 });
-    expect(precoSugerido({ ...e, acao: "baixar", lead: 90 })).toMatchObject({ min: 95, max: 95 });
+  it("Subir: firmeza contínua pela curva de captura, sem o degrau de D-60", () => {
+    const sub = { ...e, acao: "subir" as const, mediana: 130 };
+    expect(precoSugerido({ ...sub, falta: 0 })).toMatchObject({ min: 110 });
+    expect(precoSugerido({ ...sub, falta: 1 })).toMatchObject({ min: 105 });
+    expect(precoSugerido({ ...sub, falta: 0.5 })).toMatchObject({ min: 108 });
+    expect(firmezaSubir(59, null)).toBe(0.75);
+    expect(firmezaSubir(60, null)).toBe(0.5);
   });
   it("um número só: vai até o centro do alvo quando cabe no passo", () => {
     // mediana 95 → alvo 90,25–99,75, centro 95; passo cheio (10%) alcança
@@ -290,10 +297,10 @@ describe("preço sugerido", () => {
       max: 140,
     });
   });
-  it("baixar até 5% nunca passa de 5%", () => {
+  it("baixar pouco nunca passa de 8%", () => {
     expect(precoSugerido({ ...e, acao: "baixar-pouco", lead: 5 })).toMatchObject({
-      min: 95,
-      max: 95,
+      min: 92,
+      max: 92,
     });
   });
   it("baixar até a mediana vai até a mediana", () => {
@@ -342,7 +349,7 @@ const ent = (o: Partial<DecisaoEntrada>): DecisaoEntrada => ({
   vagos: 6,
   tarifa: 100,
   occ: "abaixo",
-  gapPp: -15,
+  gapPp: -8,
   gapCarros: -6,
   ritmo: "abaixo",
   ritmoAtual: 1,
@@ -359,7 +366,7 @@ describe("decidir e blocos", () => {
     const d = decidir(ent({}))!;
     expect(d.acao).toBe("baixar");
     expect(d.confianca.nivel).toBe("alta");
-    expect(d.sugerido).toMatchObject({ min: 93, max: 93 });
+    expect(d.sugerido).toMatchObject({ min: 90, max: 90 });
     expect(d.receita).toBe(600);
     expect(d.urgencia).toBe("alta");
     expect(evidencias(d)).toEqual({ ocupacao: "favor", historico: "favor", mercado: "favor" });
@@ -447,12 +454,12 @@ describe("totais", () => {
       }),
     )!;
     expect(sub.acao).toBe("subir");
-    expect(sub.sugerido).toMatchObject({ min: 110 });
+    expect(sub.sugerido).toMatchObject({ min: 108 }); // falta 50% das reservas: 3/4 do passo
     const man = decidir(ent({ date: "2026-12-21", occ: "dentro", gapCarros: -1 }))!;
     const ver = decidir(ent({ date: "2026-12-22", tarifa: null, gapCarros: -3 }))!;
     const r = resumoDia(agruparBlocos([sub, man, ver, decidir(ent({}))!]));
     expect(r.carroDias).toBe(4 + 6);
-    expect(r.receitaPotencial).toBe(40);
+    expect(r.receitaPotencial).toBe(32); // 4 carros × (108 − 100)
     expect(r.receitaRisco).toBe(600);
   });
 });
@@ -506,7 +513,7 @@ describe("Decidir hoje", () => {
         ent({
           category: "D",
           gapCarros: -4,
-          tarifa: 90,
+          tarifa: 96,
           captura: cap({ prox14: 0.05, janela: "ultima" }),
         }),
       )!,
@@ -594,7 +601,7 @@ describe("frases", () => {
     ]);
     const f = frases(b!);
     expect(f.titulo).toBe(
-      "SUV · 10/12 a 11/12 (2 dias) · faltam 23 dias → Baixar para US$ 93 (hoje US$ 100)",
+      "SUV · 10/12 a 11/12 (2 dias) · faltam 23 dias → Baixar para US$ 90 (hoje US$ 100)",
     );
     expect(f.sinais).toBe(
       "~5 carros/dia abaixo do esperado · nenhuma reserva nova em 14 dias; 2025 teve 2 no mesmo período · tarifa 12% acima do mercado, mediana US$ 89, 2 concorrentes · 18% acima da faixa que mais rendeu em dezembro, US$ 80–85",
@@ -892,7 +899,7 @@ describe("cartão de leitura rápida", () => {
   });
   it("etiqueta de cada ação", () => {
     const um = (o: Partial<DecisaoEntrada>) => agruparBlocos([decidir(ent(o))!])[0]!;
-    expect(etiquetaAcao(um({}))).toMatchObject({ texto: "Baixar para US$ 93", icone: "baixar" });
+    expect(etiquetaAcao(um({}))).toMatchObject({ texto: "Baixar para US$ 90", icone: "baixar" });
     expect(
       etiquetaAcao(
         um({
@@ -903,7 +910,7 @@ describe("cartão de leitura rápida", () => {
           hist: { faixa: { de: 120, ate: 125, datas: 6, revVeic: 1 }, fonte: "mes" },
         }),
       ),
-    ).toMatchObject({ texto: "Subir para US$ 110", icone: "subir" });
+    ).toMatchObject({ texto: "Subir para US$ 108", icone: "subir" });
     expect(
       etiquetaAcao(um({ tarifa: 82, mercado: { n: 4, idadeDias: 1, pct: 0, mediana: 82 } })),
     ).toMatchObject({
@@ -921,7 +928,7 @@ describe("cartão de leitura rápida", () => {
     ).toBe("Verificar: sem mercado e sem histórico");
     expect(
       etiquetaAcao(um({ tarifa: 84, mercado: { n: 1, idadeDias: 1, pct: 20, mediana: 70 } })).texto,
-    ).toBe("Baixar para US$ 78");
+    ).toBe("Baixar para US$ 76"); // passo cheio de 10%: 84 → 76
     expect(etiquetaAcao(um({ occ: "dentro" })).texto).toBe("Manter");
   });
   it("cabeçalho e linha de contexto", () => {
@@ -977,7 +984,7 @@ describe("explicação da confiança", () => {
 });
 
 describe("casos do print", () => {
-  it("Baixar até 5% sem interseção dos alvos ainda dá preço (Midsize Sedan: 61 → 58)", () => {
+  it("Baixar pouco sem interseção dos alvos ainda dá preço (Midsize Sedan: 61 → 56)", () => {
     const d = decidir(
       ent({
         tarifa: 61,
@@ -987,7 +994,7 @@ describe("casos do print", () => {
       }),
     )!;
     expect(d.acao).toBe("baixar-pouco");
-    expect(d.sugerido).toMatchObject({ min: 58, max: 58 });
+    expect(d.sugerido).toMatchObject({ min: 56, max: 56 });
   });
   it("sem interseção, usa o pilar que aponta no sentido da ação", () => {
     // mercado (confiança alta) aponta para cima, mas a ação é baixar: usa o histórico
@@ -1334,7 +1341,7 @@ describe("muito abaixo do esperado solta as travas do passado", () => {
 describe("30 p.p. abaixo: Baixar forte", () => {
   it("Revisar canais vira Baixar 15%", () => {
     const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
-    const antes = decidir(ent({ tarifa: 90, gapPp: -20, mercado: m }))!;
+    const antes = decidir(ent({ tarifa: 90, gapPp: -10, mercado: m }))!;
     expect(antes.acao).toBe("acao-comercial");
     const d = decidir(ent({ tarifa: 90, gapPp: -35, mercado: m }))!;
     expect(d.acao).toBe("baixar");
@@ -1358,6 +1365,41 @@ describe("30 p.p. abaixo: Baixar forte", () => {
   it("dia isolado continua Manter", () => {
     const viz = { raio: 2, n: 4, abaixo: 0, ruim: false, datas: [] };
     expect(decidir(ent({ tarifa: 100, gapPp: -40, viz }))!.acao).toBe("manter");
+  });
+});
+
+describe("degraus do atraso, pickup e subir forte", () => {
+  it("pisoBaixar: 8/10/15 e o pickup sobe um degrau", () => {
+    expect(pisoBaixar(-10, null)).toBeNull();
+    expect(pisoBaixar(-15, null)).toBe(10);
+    expect(pisoBaixar(-30, null)).toBe(15);
+    expect(pisoBaixar(-10, 0.5)).toBe(8);
+    expect(pisoBaixar(-20, 0.5)).toBe(15);
+    expect(pisoBaixar(-40, 0.5)).toBe(15);
+    expect(pisoBaixar(-10, 0.9)).toBeNull();
+  });
+  it("15–30 p.p. abaixo e já abaixo do mercado: Baixar 10%", () => {
+    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+    const d = decidir(ent({ tarifa: 90, gapPp: -20, mercado: m }))!;
+    expect(d.acao).toBe("baixar");
+    expect(d.sugerido!.min).toBe(81);
+  });
+  it("pickup da categoria muito atrás: Revisar canais vira Baixar 8%", () => {
+    const m = { n: 4, idadeDias: 1, pct: -13, mediana: 103 };
+    const pickupCat = { razao: 0.5, otb: 5, otbAnoAnterior: 10 };
+    const d = decidir(ent({ tarifa: 90, gapPp: -10, mercado: m, pickupCat }))!;
+    expect(d.acao).toBe("baixar");
+    expect(d.sugerido!.min).toBe(83);
+    expect(d.forteMotivo).toContain("50% atrás do ano anterior");
+  });
+  it("30 p.p. acima: Subir 15%, salvo muito acima do mercado", () => {
+    const base = { occ: "acima" as const, gapPp: 35, gapCarros: 6 };
+    const d = decidir(ent({ ...base, mercado: { n: 4, idadeDias: 1, pct: -5, mediana: 105 } }))!;
+    expect(d.acao).toBe("subir");
+    expect(d.sugerido!.min).toBe(115);
+    expect(d.forteMotivo).toContain("subir pelo menos 15%");
+    const caro = decidir(ent({ ...base, mercado: { n: 4, idadeDias: 1, pct: 35, mediana: 74 } }))!;
+    expect(caro.acao).toBe("manter");
   });
 });
 

@@ -1,7 +1,17 @@
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { JANELA_PADRAO } from "@/lib/captura-categoria";
 import { DEFAULT_PRICE_BANDS, MAX_AGE_DAYS } from "@/lib/competitiveness";
-import { BAIXAR_FORTE_PCT, BAIXAR_FORTE_PP, DECISAO_PADRAO, TRAVA_ATRASO_PP } from "@/lib/decisao";
+import {
+  BAIXAR_FORTE_PCT,
+  BAIXAR_FORTE_PP,
+  BAIXAR_MEDIO_PCT,
+  BAIXAR_MEDIO_PP,
+  DECISAO_PADRAO,
+  PICKUP_MUITO_ATRAS,
+  SUBIR_FORTE_PCT,
+  SUBIR_FORTE_PP,
+  TRAVA_ATRASO_PP,
+} from "@/lib/decisao";
 import { CFG, MIN_BASE_SEMANA } from "@/lib/demanda-preco";
 import { DEFAULT_BANDS } from "@/lib/occupancy-pace";
 import { ACAO_ATE, ACAO_DE } from "@/lib/pricing-range";
@@ -45,14 +55,32 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
           ocupação abaixo com tarifa já alinhada ou abaixo do mercado: o preço não explica, olhar
           canais e demanda.
         </AjudaItem>
-        <AjudaItem nome="Muito abaixo">
-          {TRAVA_ATRASO_PP} p.p. ou mais abaixo do esperado: as travas do passado (mês que já
-          esgotou cedo, época que lota) não seguram Baixar. {BAIXAR_FORTE_PP} p.p. ou mais: Baixar
-          pelo menos {BAIXAR_FORTE_PCT}%, mesmo já abaixo do mercado (Revisar canais vira Baixar).
+        <AjudaItem nome="Tamanho do Baixar">
+          até {BAIXAR_MEDIO_PP} p.p. abaixo do esperado: passo de até {d.passoMaxPct}% rumo ao
+          mercado e ao histórico (&quot;Baixar pouco&quot;: até {d.baixarPoucoPct}%). De{" "}
+          {BAIXAR_MEDIO_PP} a {BAIXAR_FORTE_PP} p.p. abaixo: pelo menos {BAIXAR_MEDIO_PCT}%.{" "}
+          {BAIXAR_FORTE_PP} p.p. ou mais: pelo menos {BAIXAR_FORTE_PCT}%. Nesses dois degraus,
+          Revisar canais vira Baixar mesmo com o preço já abaixo do mercado.
+        </AjudaItem>
+        <AjudaItem nome="Pickup muito atrás">
+          categoria com {Math.round(PICKUP_MUITO_ATRAS * 100)}% ou menos das reservas do ano
+          anterior no mês: o Baixar sobe um degrau (Revisar canais vira Baixar {d.baixarPoucoPct}%).
+        </AjudaItem>
+        <AjudaItem nome="Travas do passado">
+          &quot;mês que já esgotou cedo&quot; e &quot;época que lota&quot; (da própria categoria)
+          seguram o Baixar, mas não a {TRAVA_ATRASO_PP} p.p. ou mais abaixo do esperado.
+        </AjudaItem>
+        <AjudaItem nome="Dia isolado">
+          abaixo do esperado sozinho (as vizinhas no esperado): Manter, qualquer que seja o atraso.
+        </AjudaItem>
+        <AjudaItem nome="Mudança mínima">
+          Subir ou Baixar menos de US$ {d.minMudanca} vira Manter: não muda a venda.
         </AjudaItem>
         <AjudaItem nome="Subir">
           ocupação acima com tarifa abaixo do mercado (ou alinhada e não acima do histórico). Passo
-          máximo de {d.passoMaxPct}% por vez.
+          de até {d.passoMaxPct}%, menor quando ainda falta entrar muita reserva (curva de captura).{" "}
+          {SUBIR_FORTE_PP} p.p. ou mais acima do esperado: pelo menos {SUBIR_FORTE_PCT}%, salvo se
+          já estamos {d.mercadoMuitoPct}% ou mais acima do mercado.
         </AjudaItem>
         <AjudaItem nome="Manter">
           ocupação dentro da esperada, ou acima já com tarifa acima do mercado.

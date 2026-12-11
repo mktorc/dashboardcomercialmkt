@@ -142,9 +142,23 @@ export function DemandaPreco({
   const rolou = useRef(false);
   const { hoje, dados: m } = q;
   const pace = usePace();
+  // Ocupação por quinzena: frota inteira ou uma categoria (a trava "época que lota" da fila usa a da categoria).
+  const catsPace = useMemo(
+    () => [...new Set((pace.data?.payload?.linhas ?? []).map((l) => l.c))].sort(),
+    [pace.data],
+  );
+  const [catQuinzena, setCatQuinzena] = useState<string>(foco?.category ?? TODAS);
   const quinzenas = useMemo(
-    () => (pace.data?.payload ? ocupacaoQuinzenal(pace.data.payload.linhas, hoje) : null),
-    [pace.data, hoje],
+    () =>
+      pace.data?.payload
+        ? ocupacaoQuinzenal(
+            catQuinzena === TODAS
+              ? pace.data.payload.linhas
+              : pace.data.payload.linhas.filter((l) => l.c === catQuinzena),
+            hoje,
+          )
+        : null,
+    [pace.data, hoje, catQuinzena],
   );
   // O pickup só muda a confiança da fila (4º pilar): o efeito dele nas próximas datas, com o mesmo decisor da fila.
   const fila = useDecisorPadrao(pace.data?.payload ?? null);
@@ -599,7 +613,11 @@ export function DemandaPreco({
 
         <Card className="space-y-3 p-4">
           <Titulo
-            texto="Ocupação da frota ao longo do ano"
+            texto={
+              catQuinzena === TODAS
+                ? "Ocupação da frota ao longo do ano"
+                : `Ocupação de ${nomeCategoria(catQuinzena)} ao longo do ano`
+            }
             sub={`Quanto da frota fica alugada em cada quinzena (média dos anos desde fev/2024). Acima de ${Math.round(LOTADO * 100)}% a frota está lotada: a procura é maior do que conseguimos atender e o sinal aparece no preço, não aqui.`}
             info={
               <>
@@ -607,9 +625,26 @@ export function DemandaPreco({
                 existiam na época (inclusive os vendidos depois). Mesma base da Gestão de ocupação.
                 Por quinzena para não dividir picos curtos entre dois meses, como o fim de ano
                 (20/12 a 06/01). Passe o mouse numa barra para ver os dias lotados e a diária média.
+                A trava &quot;época que lota&quot; da fila usa a ocupação da própria categoria.
               </>
             }
-          />
+          >
+            <Select value={catQuinzena} onValueChange={setCatQuinzena}>
+              <SelectTrigger
+                className="h-8 w-48 text-xs"
+                aria-label="Categoria da ocupação por quinzena"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[TODAS, ...catsPace].map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {nomeCategoria(c)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Titulo>
           {pace.isLoading ? (
             <p className="text-sm text-muted-foreground">Carregando ocupação…</p>
           ) : !quinzenas || !quinzenas.some((x) => x.ocupacao != null) ? (

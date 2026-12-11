@@ -125,6 +125,9 @@ export function criarPrecoDe(o: {
 export type LinhaDecisao = PriorityRow;
 
 /** Decisor com cache: ocupação da Gestão, faixa ótima da Faixa de preço, mercado da Competitividade, lição da Dinheiro na mesa. */
+/** Mínimo de dias da quinzena nos anos anteriores para a época contar (categoria com pouca história não trava). */
+const EPOCA_MIN_DIAS = 10;
+
 export function criarDecisor(ctx: {
   model: PaceModel;
   base: string;
@@ -177,12 +180,19 @@ export function criarDecisor(ctx: {
       datas,
     };
   };
-  // Quinzenas em que a frota inteira costuma lotar (anos anteriores, até hoje).
-  const quinzenas = ocupacaoQuinzenal(payload.linhas, now.slice(0, 10));
-  const epocaDe = (date: string): EpocaLota | null => {
-    const x =
-      quinzenas[(Number(date.slice(5, 7)) - 1) * 2 + (Number(date.slice(8, 10)) > 15 ? 1 : 0)];
-    return x && x.ocupacao != null && x.ocupacao >= EPOCA_LOTA_MIN
+  // Quinzenas em que a CATEGORIA costuma lotar (anos anteriores, até hoje): a frota inteira lotar não trava uma categoria que sobra.
+  const quinzenasCat = new Map<string, ReturnType<typeof ocupacaoQuinzenal>>();
+  const epocaDe = (date: string, category: string): EpocaLota | null => {
+    let qs = quinzenasCat.get(category);
+    if (!qs) {
+      qs = ocupacaoQuinzenal(
+        payload.linhas.filter((l) => l.c === category),
+        now.slice(0, 10),
+      );
+      quinzenasCat.set(category, qs);
+    }
+    const x = qs[(Number(date.slice(5, 7)) - 1) * 2 + (Number(date.slice(8, 10)) > 15 ? 1 : 0)];
+    return x && x.ocupacao != null && x.dias >= EPOCA_MIN_DIAS && x.ocupacao >= EPOCA_LOTA_MIN
       ? { rotulo: x.rotulo, ocupacao: x.ocupacao, diasLotados: x.diasLotados, dias: x.dias }
       : null;
   };
@@ -261,7 +271,7 @@ export function criarDecisor(ctx: {
           pickupCat:
             pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
           hist: h,
-          epoca: epocaDe(r.date),
+          epoca: epocaDe(r.date, r.category),
           viz: vizDe(r.date, r.category),
           evento: !!payload.cal[r.date]?.[1],
           mercado: {

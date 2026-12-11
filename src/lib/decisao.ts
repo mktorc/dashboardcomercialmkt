@@ -8,7 +8,7 @@ import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captur
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-11.2"; // 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-11.3"; // 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -27,7 +27,7 @@ export type DecisaoConfig = {
   firmezaPerto: number;
   leadLonge: number;
   leadPerto: number;
-  /** "Baixar até 5%". */
+  /** "Baixar pouco": até este %. */
   baixarPoucoPct: number;
   /** Mudança mínima (US$) para Subir/Baixar; abaixo disso a decisão vira Manter. */
   minMudanca: number;
@@ -57,8 +57,8 @@ export const DECISAO_PADRAO: DecisaoConfig = {
   firmezaPerto: 1,
   leadLonge: 60,
   leadPerto: 15,
-  baixarPoucoPct: 5,
-  minMudanca: 2,
+  baixarPoucoPct: 8,
+  minMudanca: 5,
   minConcorrentes: 3,
   idadeMaxDias: 3,
   frotaMin: 30,
@@ -170,7 +170,7 @@ export type Acao =
 export const ACAO_TXT: Record<Acao, string> = {
   baixar: "Baixar",
   "baixar-mediana": "Baixar até a mediana",
-  "baixar-pouco": "Baixar até 5%",
+  "baixar-pouco": "Baixar pouco (até 8%)",
   "acao-comercial": "Revisar canais e demanda",
   manter: "Manter",
   subir: "Subir",
@@ -336,15 +336,34 @@ export type EpocaLota = { rotulo: string; ocupacao: number; diasLotados: number;
 export const EPOCA_LOTA_MIN = 0.9;
 /** Data tantos p.p. abaixo do esperado: as travas do passado ("já esgotou cedo", "época que lota") não seguram Baixar. */
 export const TRAVA_ATRASO_PP = 15;
-/** Data tantos p.p. abaixo do esperado: Baixar forte (mesmo já abaixo do mercado), pelo menos BAIXAR_FORTE_PCT. */
+/**
+ * Degraus do Baixar pelo atraso da data: até 15 p.p. abaixo, passo de até 8% (rumo ao mercado/histórico); de 15 a 30 p.p., pelo
+ * menos 10%; 30 p.p. ou mais, pelo menos 15% (mesmo já abaixo do mercado: Revisar canais vira Baixar).
+ */
+export const BAIXAR_MEDIO_PP = TRAVA_ATRASO_PP;
+export const BAIXAR_MEDIO_PCT = 10;
 export const BAIXAR_FORTE_PP = 30;
 export const BAIXAR_FORTE_PCT = 15;
-export const textoBaixarForte = (gapPp: number) =>
-  `${Math.abs(Math.round(gapPp))} p.p. abaixo do esperado: baixar pelo menos ${BAIXAR_FORTE_PCT}%, um passo pequeno não muda a venda`;
+/** Ocupação 30 p.p.+ acima do esperado: Subir pelo menos 15%, exceto se já estamos muito acima do mercado. */
+export const SUBIR_FORTE_PP = 30;
+export const SUBIR_FORTE_PCT = 15;
+/** Pickup da categoria no mês nesta fração do ano anterior ou menos: reforça o Baixar (sobe um degrau). */
+export const PICKUP_MUITO_ATRAS = 0.6;
+/** Piso do Baixar (%) pelo atraso e pelo pickup; null = sem piso (vale o passo normal rumo ao alvo). */
+export function pisoBaixar(gapPp: number | null, pickupRazao: number | null): number | null {
+  const degraus = [0, DECISAO_PADRAO.baixarPoucoPct, BAIXAR_MEDIO_PCT, BAIXAR_FORTE_PCT];
+  let i = gapPp == null ? 0 : gapPp <= -BAIXAR_FORTE_PP ? 3 : gapPp <= -BAIXAR_MEDIO_PP ? 2 : 0;
+  if (pickupRazao != null && pickupRazao <= PICKUP_MUITO_ATRAS) i = Math.min(3, Math.max(1, i + 1));
+  return i ? degraus[i]! : null;
+}
+export const textoBaixarForte = (gapPp: number, pct: number, pickup: PickupCategoria | null) =>
+  `${Math.abs(Math.round(gapPp))} p.p. abaixo do esperado${pickup && pickup.razao <= PICKUP_MUITO_ATRAS ? ` e a categoria ${Math.round((1 - pickup.razao) * 100)}% atrás do ano anterior no mês` : ""}: baixar pelo menos ${pct}%, um passo pequeno não muda a venda`;
+export const textoSubirForte = (gapPp: number) =>
+  `${Math.round(gapPp)} p.p. acima do esperado: subir pelo menos ${SUBIR_FORTE_PCT}%, um passo pequeno deixa dinheiro na mesa`;
 export const textoTravaLiberada = (gapPp: number, motivo: string) =>
   `${motivo}, mas hoje está ${Math.abs(Math.round(gapPp))} p.p. abaixo do esperado: a trava de não baixar foi liberada`;
 export const epocaTxt = (x: EpocaLota) =>
-  `${x.rotulo} costuma lotar (${Math.round(x.ocupacao * 100)}% de ocupação, ${x.diasLotados} de ${x.dias} dias com a frota cheia nos anos anteriores)`;
+  `${x.rotulo} costuma lotar nesta categoria (${Math.round(x.ocupacao * 100)}% de ocupação, ${x.diasLotados} de ${x.dias} dias com a frota cheia nos anos anteriores)`;
 
 export type PadraoMesa = { tipo: "repetindo"; subirPct: number } | { tipo: "nao-baixar" };
 
@@ -370,7 +389,25 @@ export type PrecoEntrada = {
   /** Confiança de cada pilar (para escolher sem interseção). */
   confMercado: Nivel;
   confHist: Nivel;
+  /** Fração das reservas que ainda falta entrar (curva de captura da categoria); null usa a antecedência. */
+  falta?: number | null;
 };
+
+/**
+ * Firmeza do Subir: contínua pela curva de captura (falta muito entrar → metade do passo; quase tudo dentro → passo cheio), sem o
+ * degrau de D-60/D-15. Sem curva, a antecedência.
+ */
+export const firmezaSubir = (
+  lead: number,
+  falta: number | null | undefined,
+  cfg = DECISAO_PADRAO,
+) =>
+  falta == null
+    ? firmeza(lead, cfg)
+    : Math.min(
+        1,
+        Math.max(cfg.firmezaLonge, cfg.firmezaLonge + (1 - cfg.firmezaLonge) * (1 - falta)),
+      );
 export type PrecoSugerido = {
   min: number;
   max: number;
@@ -446,8 +483,13 @@ export function precoSugerido(
   // Só no sentido da ação: o que ficaria do outro lado da tarifa sai.
   if (g === "baixar") alvo = { de: Math.min(alvo.de, t), ate: Math.min(alvo.ate, t) };
   else alvo = { de: Math.max(alvo.de, t), ate: Math.max(alvo.ate, t) };
-  let passoPct = cfg.passoMaxPct * firmeza(e.lead, cfg);
-  if (e.acao === "baixar-pouco") passoPct = Math.min(passoPct, cfg.baixarPoucoPct);
+  // Baixar: passo cheio (data abaixo do esperado não espera); "Baixar pouco" até baixarPoucoPct. Subir: firmeza pela captura.
+  const passoPct =
+    g === "baixar"
+      ? e.acao === "baixar-pouco"
+        ? cfg.baixarPoucoPct
+        : cfg.passoMaxPct
+      : cfg.passoMaxPct * firmezaSubir(e.lead, e.falta, cfg);
   const passo = (t * passoPct) / 100;
   const mover = (x: number) => t + Math.max(-passo, Math.min(passo, x - t));
   const b = Math.round(mover(centro));
@@ -679,6 +721,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       faixa: e.hist.faixa,
       confMercado,
       confHist,
+      falta: e.captura?.falta ?? null,
     },
     cfg,
   );
@@ -752,6 +795,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
           faixa: e.hist.faixa,
           confMercado,
           confHist,
+          falta: e.captura?.falta ?? null,
         },
         cfg,
       );
@@ -773,23 +817,43 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     epocaMotivo = null;
     isolado = true;
   }
-  // Muito atrás (30 p.p.+): Revisar canais vira Baixar e o passo é de pelo menos BAIXAR_FORTE_PCT.
+  // Degraus do atraso: 15 p.p.+ abaixo (ou pickup da categoria muito atrás) dá piso ao Baixar, e Revisar canais vira Baixar;
+  // 30 p.p.+ acima dá piso ao Subir. Dia isolado e Verificar dados ficam como estão.
   let forteMotivo: string | null = null;
   const gf = grupoDe(regra.acao);
+  const piso = e.occ === "abaixo" ? pisoBaixar(e.gapPp, e.pickupCat?.razao ?? null) : null;
   if (
+    piso != null &&
     e.gapPp != null &&
-    e.gapPp <= -BAIXAR_FORTE_PP &&
     e.tarifa != null &&
     !verificarMotivo &&
     !isolado &&
     (gf === "baixar" || regra.acao === "acao-comercial")
   ) {
-    const v = Math.round(e.tarifa * (1 - BAIXAR_FORTE_PCT / 100));
+    const v = Math.round(e.tarifa * (1 - piso / 100));
     const min = sugerido && gf === "baixar" ? Math.min(sugerido.min, v) : v;
     const pct = Math.round((1 - min / e.tarifa) * 100);
     regra = { acao: "baixar", forca: "media", umPilar: regra.umPilar };
     sugerido = { min, max: min, alvo: { de: min, ate: min }, centro: min, passoPct: pct };
-    forteMotivo = textoBaixarForte(e.gapPp);
+    forteMotivo = textoBaixarForte(e.gapPp, piso, e.pickupCat ?? null);
+  }
+  const gs = grupoDe(regra.acao);
+  if (
+    e.occ === "acima" &&
+    e.gapPp != null &&
+    e.gapPp >= SUBIR_FORTE_PP &&
+    e.tarifa != null &&
+    !verificarMotivo &&
+    !(sinalMerc === "acima" && (e.mercado.pct ?? 0) >= cfg.mercadoMuitoPct) &&
+    (gs === "subir" || gs === "manter")
+  ) {
+    const v = Math.round(e.tarifa * (1 + SUBIR_FORTE_PCT / 100));
+    const min = sugerido && gs === "subir" ? Math.max(sugerido.min, v) : v;
+    const pct = Math.round((min / e.tarifa - 1) * 100);
+    regra = { acao: "subir", forca: "media", umPilar: regra.umPilar };
+    sugerido = { min, max: min, alvo: { de: min, ate: min }, centro: min, passoPct: pct };
+    forteMotivo = textoSubirForte(e.gapPp);
+    manterMotivo = null;
   }
   // Subir/Baixar sempre com preço: sem preço, ou mudança menor que minMudanca, vira Manter.
   const g2 = grupoDe(regra.acao);
@@ -1645,13 +1709,6 @@ export function explicarConfianca(
         "Se as vizinhas também caírem, a decisão muda sozinha para Baixar ou Revisar canais.",
       ],
     };
-  if (d.forteMotivo || d.travaLiberada)
-    return {
-      resumo: `Confiança ${nivel}: a ação vem do tamanho do atraso. A data está muito abaixo do esperado, e isso pesa mais que os outros sinais.`,
-      linhas: [d.forteMotivo, d.travaLiberada]
-        .filter((x): x is string => !!x)
-        .map((x) => `${x.charAt(0).toUpperCase()}${x.slice(1)}.`),
-    };
   if (d.epocaMotivo)
     return {
       resumo: `Confiança ${nivel}: a ação vem da época do ano (a frota inteira costuma lotar nesta quinzena), não só dos três sinais de hoje.`,
@@ -1727,6 +1784,14 @@ export function explicarConfianca(
     linhas.push(linha("Pickup da categoria", evP, txt, false));
   }
   const n = d.confianca.nivel;
+  const atraso = [d.forteMotivo, d.travaLiberada]
+    .filter((x): x is string => !!x)
+    .map((x) => `${x.charAt(0).toUpperCase()}${x.slice(1)}.`);
+  if (atraso.length)
+    return {
+      resumo: `Confiança ${nivel}: a ação vem do tamanho do atraso (ou da folga). A data está muito longe do esperado, e isso pesa mais que os outros sinais.`,
+      linhas: [...atraso, ...linhas],
+    };
   const resumo =
     n === "alta"
       ? evP === "favor"
