@@ -119,7 +119,8 @@ function useDados(ligado: boolean | undefined) {
   });
 }
 
-export function ResultadoDecisoes() {
+/** Avaliações das sugestões registradas (mesma conta da aba Resultados), para outras telas usarem. */
+export function useAvaliacoes() {
   const pace = usePace();
   const ligado = useRegistroSugestoesLigado();
   const dados = useDados(ligado.data);
@@ -144,6 +145,11 @@ export function ResultadoDecisoes() {
           a.s.pickupDate.localeCompare(b.s.pickupDate),
       );
   }, [model, hoje, dados.data]);
+  return { pace, ligado, dados, avs };
+}
+
+export function ResultadoDecisoes() {
+  const { pace, ligado, dados, avs } = useAvaliacoes();
   const resumo = useMemo(() => resumir(avs), [avs]);
   const calib = useMemo(() => calibrar(avs), [avs]);
 

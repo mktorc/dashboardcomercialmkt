@@ -9,11 +9,16 @@ import { nomeCategoria } from "@/lib/demanda-preco";
 import { usePace } from "@/lib/occupancy-pace";
 import {
   CAMPOS_EDITAVEIS,
+  diffRegras,
+  useHistoricoRegras,
   useRegrasPrecificacao,
   useSalvarRegras,
   versaoRegras,
   type RegrasPrecificacao as Regras,
 } from "@/lib/regras-precificacao";
+import { pisosSugeridos, sugerirAjustes, type SugestaoAjuste } from "@/lib/ajustes-regras";
+import { calibrar } from "@/lib/resultado-decisoes";
+import { useAvaliacoes } from "@/components/precificacao/ResultadoDecisoes";
 
 type Campo = (typeof CAMPOS_EDITAVEIS)[number];
 
@@ -142,6 +147,34 @@ export function RegrasPrecificacao() {
     if (q.data) setRascunho(q.data);
   }, [q.data]);
   const ef = regrasDe(rascunho);
+  const hist = useHistoricoRegras();
+  const { avs } = useAvaliacoes();
+  const ajustes = useMemo(
+    () => sugerirAjustes(calibrar(avs), q.data, q.data?._ignoradas ?? {}),
+    [avs, q.data],
+  );
+  const pisosSug = useMemo(
+    () =>
+      pace.data?.payload ? pisosSugeridos(pace.data.payload.linhas, pace.data.payload.hoje) : {},
+    [pace.data],
+  );
+  // Sugestão aceita/ignorada grava na hora (com motivo no histórico), sem depender do Salvar.
+  const aplicarAjuste = async (a: SugestaoAjuste, aceitar: boolean) => {
+    const atual = q.data ?? {};
+    const hoje = new Date().toISOString().slice(0, 10);
+    const novo: Regras = aceitar
+      ? { ...atual, [a.campo]: a.para }
+      : { ...atual, _ignoradas: { ...(atual._ignoradas ?? {}), [a.chave]: hoje } };
+    const erro = await salvar(
+      novo,
+      atual,
+      aceitar
+        ? `Sugestão aceita: ${a.titulo} ${a.de}% → ${a.para}%. ${a.porque}`
+        : `Sugestão ignorada: ${a.titulo} ${a.de}% → ${a.para}%`,
+    );
+    if (erro) toast.error(erro);
+    else toast.success(aceitar ? "Regra ajustada" : "Sugestão ignorada por 30 dias");
+  };
   const mudou = JSON.stringify(rascunho) !== JSON.stringify(q.data ?? {});
 
   const setCampo = (k: Campo, v: string) => {
@@ -166,7 +199,7 @@ export function RegrasPrecificacao() {
   };
   const gravar = async () => {
     setSalvando(true);
-    const erro = await salvar(rascunho);
+    const erro = await salvar(rascunho, q.data ?? {}, "Ajuste manual na aba Regras");
     setSalvando(false);
     if (erro) toast.error(erro);
     else toast.success("Regras salvas: todas as abas já usam os números novos");
@@ -174,6 +207,36 @@ export function RegrasPrecificacao() {
 
   return (
     <div className="space-y-4">
+      <Card className="space-y-2 p-4 text-sm">
+        <div className="font-medium">Sugestões de ajuste</div>
+        {ajustes.length ? (
+          ajustes.map((a) => (
+            <div
+              key={a.chave}
+              className="space-y-1 rounded-md border border-amber-500/50 bg-amber-500/5 p-3"
+            >
+              <div className="font-medium">
+                💡 {a.titulo}: {a.de}% → {a.para}%
+              </div>
+              <p className="text-xs text-muted-foreground">{a.porque}</p>
+              <div className="flex gap-2">
+                <Button size="sm" onClick={() => void aplicarAjuste(a, true)}>
+                  Aplicar
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void aplicarAjuste(a, false)}>
+                  Ignorar
+                </Button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Nenhuma por enquanto. O sistema compara os resultados das sugestões seguidas (aba
+            Resultados) e propõe ajustes quando há pelo menos 20 decisões avaliadas em cada faixa.
+            Nada muda sem você aplicar.
+          </p>
+        )}
+      </Card>
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
         <div>
           <div className="font-medium">Regras da decisão de preço</div>
@@ -226,8 +289,27 @@ export function RegrasPrecificacao() {
         <div className="text-sm font-medium">Piso de preço por categoria</div>
         <p className="text-xs text-muted-foreground">
           A fila nunca sugere baixar abaixo deste valor (diária, US$). Onde a Dinheiro na mesa tem
-          um mínimo histórico maior para a época, vale o maior.
+          um mínimo histórico maior para a época, vale o maior. &quot;Sugestão&quot; = a menor
+          diária média (10% mais baixas) das datas que encheram 80%+ da frota nos anos anteriores; é
+          a diária paga nas reservas, não a cotação do site.
         </p>
+        {Object.keys(pisosSug).length ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              setRascunho((r) => ({
+                ...r,
+                pisos: {
+                  ...Object.fromEntries(Object.entries(pisosSug).map(([c, x]) => [c, x.valor])),
+                  ...(r.pisos ?? {}),
+                },
+              }))
+            }
+          >
+            Preencher os vazios com a sugestão
+          </Button>
+        ) : null}
         <div className="grid gap-2 md:grid-cols-3">
           {categorias.map((c) => (
             <label key={c} className="flex items-center gap-2 text-sm">
@@ -240,9 +322,42 @@ export function RegrasPrecificacao() {
                 value={ef.pisos[c] != null ? String(ef.pisos[c]) : ""}
                 onChange={(e) => setPiso(c, e.target.value)}
               />
+              {pisosSug[c] ? (
+                <button
+                  type="button"
+                  className="text-xs text-primary hover:underline"
+                  title={`${pisosSug[c]!.datas} datas cheias nos anos anteriores`}
+                  onClick={() => setPiso(c, String(pisosSug[c]!.valor))}
+                >
+                  sugestão US$ {pisosSug[c]!.valor}
+                </button>
+              ) : null}
             </label>
           ))}
         </div>
+      </Card>
+      <Card className="space-y-2 p-4 text-sm">
+        <div className="font-medium">Histórico de mudanças</div>
+        {hist.data?.length ? (
+          <ul className="space-y-2 text-xs">
+            {hist.data.map((h) => {
+              const d = diffRegras(h.antes ?? {}, h.depois ?? {});
+              return (
+                <li key={h.changed_at} className="border-t border-border pt-2">
+                  <div className="text-muted-foreground">
+                    {new Date(h.changed_at).toLocaleString("pt-BR")} · {h.changed_by_email ?? "—"}
+                  </div>
+                  {h.motivo ? <div>{h.motivo}</div> : null}
+                  {d.length ? <div className="text-muted-foreground">{d.join(" · ")}</div> : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Nenhuma mudança registrada ainda (ou a tabela de histórico ainda não foi criada).
+          </p>
+        )}
       </Card>
     </div>
   );

@@ -53,6 +53,10 @@ import {
   mapaNossas,
 } from "@/lib/decisao-pipeline";
 import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
+import { sugerirAjustes } from "@/lib/ajustes-regras";
+import { calibrar } from "@/lib/resultado-decisoes";
+import { useAvaliacoes } from "@/components/precificacao/ResultadoDecisoes";
+import { Link } from "@tanstack/react-router";
 import { useRegistrarSugestoes } from "@/components/precificacao/registro-sugestoes";
 import {
   agruparBlocos,
@@ -508,6 +512,12 @@ function Painel({
     [filaRows, decisaoDe],
   );
   const resumoDecisoes = useMemo(() => resumoDia(blocos), [blocos]);
+  // Sugestões de ajuste das regras (aba Regras): só aviso, nada muda sem o clique lá.
+  const { avs: avaliacoes } = useAvaliacoes();
+  const ajustesRegras = useMemo(
+    () => sugerirAjustes(calibrar(avaliacoes), regras.data, regras.data?._ignoradas ?? {}),
+    [avaliacoes, regras.data],
+  );
 
   const filtroTxt = [filtroDia ? dataBR(filtroDia) : null].filter(Boolean).join(" · ");
   const byDate = useMemo(
@@ -621,6 +631,18 @@ function Painel({
       ) : (
         <>
           <ResumoDecisoes r={resumoDecisoes} moeda={moeda} />
+          {ajustesRegras.length ? (
+            <Link
+              to="/precificacao"
+              search={{ aba: "regras" }}
+              className="block rounded-md border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+            >
+              💡 {ajustesRegras.length === 1 ? "1 sugestão" : `${ajustesRegras.length} sugestões`}{" "}
+              de ajuste nas regras, com base nos resultados das decisões:{" "}
+              {ajustesRegras.map((a) => `${a.titulo} ${a.de}% → ${a.para}%`).join(" · ")}. Ver na
+              aba Regras →
+            </Link>
+          ) : null}
 
           <FilaDecisoes
             blocos={blocos}
