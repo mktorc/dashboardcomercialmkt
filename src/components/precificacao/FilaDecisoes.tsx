@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ABA_DO_PILAR, type AbrirPorque } from "@/components/precificacao/foco";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { useServerFn } from "@tanstack/react-start";
 import { aplicarPrecoNoHq, type ResultadoPreco } from "@/lib/hq-precos.functions";
 import { AlertTriangle, ArrowDown, ArrowUp, Info, Megaphone, Minus, Plane } from "lucide-react";
@@ -489,19 +490,50 @@ async function salvar(
 
 const NOTA_REGISTRO = "Só registra a decisão; não altera tarifas.";
 
-/** Datas do bloco com a tarifa de hoje e a nova (sugestão da regra de cada data; com o ajuste do padrão, se houver). */
-export function itensParaHq(b: Bloco, ajuste: AjustePreco | null) {
+/** Primeiro dia do Rate Calendar do HQ (antes dele, a tarifa é da temporada no Seasons e muda o período inteiro). */
+function useInicioCalendarioHq() {
+  return useQuery({
+    queryKey: ["hq-rate-calendar-inicio"],
+    staleTime: 60 * 60_000,
+    queryFn: async () => {
+      const { data } = await (supabase as unknown as SupabaseClient)
+        .from("our_rate_snapshots")
+        .select("pickup_date")
+        .eq("source", "hq_rate_calendar")
+        .order("pickup_date", { ascending: true })
+        .limit(1);
+      return ((data ?? []) as { pickup_date: string }[])[0]?.pickup_date ?? null;
+    },
+  });
+}
+
+/**
+ * Datas do bloco que dá para mudar no calendário do HQ (a partir de `inicio`), com a tarifa de hoje e a nova: a sugestão da
+ * regra de cada data (com o ajuste do padrão, se houver) ou um preço fixo ("Outro preço").
+ */
+export function itensParaHq(
+  b: Bloco,
+  ajuste: AjustePreco | null,
+  inicio: string | null,
+  precoFixo: number | null = null,
+) {
+  if (!inicio) return [];
   return b.itens
-    .filter((x) => x.tarifa != null && x.sugerido != null)
+    .filter(
+      (x) => x.date >= inicio && x.tarifa != null && (precoFixo != null || x.sugerido != null),
+    )
     .map((x) => ({
       date: x.date,
       atual: x.tarifa!,
-      novo: Math.round(x.sugerido!.min * (ajuste?.razao ?? 1)),
+      novo: precoFixo ?? Math.round(x.sugerido!.min * (ajuste?.razao ?? 1)),
     }))
     .filter((x) => x.novo > 0 && x.novo !== Math.round(x.atual));
 }
 
-/** "Aplicar no HQ": confirmação com cada data (de → para); só muda a tarifa depois do clique em confirmar. */
+/**
+ * Aplicar no HQ (sugestão ou outro preço): confirmação com cada data (de → para); só muda a tarifa depois do clique em
+ * confirmar, e já registra a decisão (Seu padrão e Resultados).
+ */
 function AplicarHq({
   b,
   original,
@@ -509,6 +541,9 @@ function AplicarHq({
   tarifaEm,
   moeda,
   onFeito,
+  inicio,
+  rotulo,
+  livre = false,
 }: {
   b: Bloco;
   original: Bloco;
@@ -516,25 +551,32 @@ function AplicarHq({
   tarifaEm: string | null;
   moeda: string;
   onFeito: (t: Tomada) => void;
+  inicio: string;
+  rotulo: string;
+  /** "Outro preço": o usuário digita a diária, a mesma para todas as datas. */
+  livre?: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
   const [enviando, setEnviando] = useState(false);
+  const [preco, setPreco] = useState("");
+  const [motivo, setMotivo] = useState("");
   const [resultado, setResultado] = useState<ResultadoPreco | null>(null);
   const aplicar = useServerFn(aplicarPrecoNoHq);
-  const itens = itensParaHq(b, ajuste);
-  if (!itens.length) return null;
+  const fixo = livre ? (Number(preco) > 0 ? Number(preco) : null) : null;
+  const itens = livre && fixo == null ? [] : itensParaHq(b, livre ? null : ajuste, inicio, fixo);
+  const antes = b.itens.filter((x) => x.date < inicio).length;
+  const tomada: Tomada = livre || ajuste ? "ajustou" : "aceitou";
   const confirmar = async () => {
     setEnviando(true);
     try {
       const r = await aplicar({ data: { category: b.category, itens } });
       setResultado(r);
       if (r.aplicados.length) {
-        // Também registra a decisão (alimenta Seu padrão e Resultados): aceitou a sugestão, ou outro preço se havia ajuste.
         await salvar(
           b,
-          ajuste ? "ajustou" : "aceitou",
-          r.aplicados[0]!.para,
-          `aplicado no HQ: ${r.aplicados.length} data(s)`,
+          tomada,
+          fixo ?? r.aplicados[0]!.para,
+          [`aplicado no HQ: ${r.aplicados.length} data(s)`, motivo].filter(Boolean).join(" · "),
           tarifaEm,
           original,
           ajuste,
@@ -542,7 +584,7 @@ function AplicarHq({
         toast.success(r.message);
         if (!r.falhas.length) {
           setAberto(false);
-          onFeito(ajuste ? "ajustou" : "aceitou");
+          onFeito(tomada);
         }
       } else toast.error(r.message);
     } catch (e) {
@@ -556,39 +598,75 @@ function AplicarHq({
       <PopoverTrigger asChild>
         <Button
           size="sm"
-          variant="secondary"
+          variant={livre ? "outline" : "default"}
           title="Muda a tarifa no calendário do HQ, depois de confirmar"
         >
-          Aplicar no HQ
+          {rotulo}
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-80 space-y-2 text-sm" onClick={(e) => e.stopPropagation()}>
         <p className="font-semibold">Mudar a tarifa no HQ · {b.category}</p>
+        {livre ? (
+          <>
+            <label className="block text-xs text-muted-foreground">
+              Nova diária (a mesma para todas as datas)
+            </label>
+            <Input
+              type="number"
+              min={1}
+              value={preco}
+              onChange={(e) => (setPreco(e.target.value), setResultado(null))}
+            />
+            <Input
+              placeholder="Motivo (opcional)"
+              value={motivo}
+              onChange={(e) => setMotivo(e.target.value)}
+            />
+          </>
+        ) : null}
         <p className="text-xs text-muted-foreground">
-          Muda a diária no calendário de tarifas do HQ (vale para o site e para novas reservas).
-          Antes de mudar, o sistema lê o HQ de novo: data com tarifa diferente da daqui ou mudança
-          acima de 30% fica de fora.
+          Muda a diária no Rate Calendar do HQ (vale para o site e para novas reservas). Antes de
+          mudar, o sistema lê o HQ de novo: data com tarifa diferente da daqui ou mudança acima de
+          30% fica de fora.
         </p>
-        <ul className="max-h-48 space-y-0.5 overflow-y-auto text-xs tabular-nums">
-          {itens.map((x) => {
-            const f = resultado?.falhas.find((y) => y.date === x.date);
-            const ok = resultado?.aplicados.some((y) => y.date === x.date);
-            return (
-              <li key={x.date}>
-                {dataCurta(x.date)}: {dinheiro(x.atual, moeda)} → <b>{dinheiro(x.novo, moeda)}</b>
-                {ok ? <span className="text-emerald-600"> ✓</span> : null}
-                {f ? <span className="text-destructive"> ✗ {f.motivo}</span> : null}
-              </li>
-            );
-          })}
-        </ul>
-        {ajuste ? <p className="text-[11px] text-indigo-600">Com o ajuste do seu padrão.</p> : null}
+        {itens.length ? (
+          <ul className="max-h-48 space-y-0.5 overflow-y-auto text-xs tabular-nums">
+            {itens.map((x) => {
+              const f = resultado?.falhas.find((y) => y.date === x.date);
+              const ok = resultado?.aplicados.some((y) => y.date === x.date);
+              return (
+                <li key={x.date}>
+                  {dataCurta(x.date)}: {dinheiro(x.atual, moeda)} → <b>{dinheiro(x.novo, moeda)}</b>
+                  {ok ? <span className="text-emerald-600"> ✓</span> : null}
+                  {f ? <span className="text-destructive"> ✗ {f.motivo}</span> : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : livre ? null : (
+          <p className="text-xs text-muted-foreground">Nenhuma data para mudar.</p>
+        )}
+        {antes ? (
+          <p className="text-[11px] text-amber-700 dark:text-amber-300">
+            {antes} data{antes === 1 ? "" : "s"} antes de {dataCurta(inicio)} fica
+            {antes === 1 ? "" : "m"} de fora: lá a tarifa é da temporada (Seasons) no HQ e mudar
+            altera o período inteiro.
+          </p>
+        ) : null}
+        {ajuste && !livre ? (
+          <p className="text-[11px] text-indigo-600">Com o ajuste do seu padrão.</p>
+        ) : null}
         {resultado ? (
           <p className={`text-xs ${resultado.ok ? "text-emerald-600" : "text-destructive"}`}>
             {resultado.message}
           </p>
         ) : (
-          <Button size="sm" className="w-full" disabled={enviando} onClick={() => void confirmar()}>
+          <Button
+            size="sm"
+            className="w-full"
+            disabled={enviando || !itens.length}
+            onClick={() => void confirmar()}
+          >
             {enviando
               ? "Aplicando…"
               : `Confirmar e mudar ${itens.length} data${itens.length === 1 ? "" : "s"} no HQ`}
@@ -621,6 +699,8 @@ function Acoes({
   const [preco, setPreco] = useState("");
   const [motivo, setMotivo] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const inicioQ = useInicioCalendarioHq();
+  const inicio = inicioQ.data ?? null;
   // "Vou aplicar" grava a ponta da sugestão mais próxima da tarifa atual (o movimento mais conservador).
   const aceitoPreco = b.sugMin == null ? null : grupoDe(b.acao) === "baixar" ? b.sugMax : b.sugMin;
   const go = async (t: Tomada, p: number | null, m: string | null) => {
@@ -649,8 +729,72 @@ function Acoes({
     b.sugMin != null
       ? `${mov != null && mov < 0 ? "−" : "+"}${Math.abs(Math.round(mov ?? 0))}%`
       : null;
+  // Baixar/Subir com alguma data no Rate Calendar: os botões já mudam a tarifa no HQ (e registram a decisão).
+  const g = grupoDe(b.acao);
+  const noHq =
+    (g === "baixar" || g === "subir") &&
+    inicio != null &&
+    itensParaHq(b, ajuste, inicio).length > 0;
+  const soTemporada = inicio != null && (g === "baixar" || g === "subir") && !noHq;
+  const naoMexer = (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={off}
+          title={dica("Registra que você não vai mexer, com motivo opcional.")}
+          className="text-xs text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50"
+        >
+          Não vou mexer
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-56 space-y-2">
+        <Input
+          placeholder="Motivo (opcional)"
+          value={motivo}
+          onChange={(e) => setMotivo(e.target.value)}
+        />
+        <Button
+          size="sm"
+          className="w-full"
+          disabled={enviando}
+          onClick={() => go("ignorou", null, motivo)}
+        >
+          Registrar
+        </Button>
+        <p className="text-[11px] text-muted-foreground">{NOTA_REGISTRO}</p>
+      </PopoverContent>
+    </Popover>
+  );
+  if (noHq)
+    return (
+      <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+        <AplicarHq
+          b={b}
+          original={original}
+          ajuste={ajuste}
+          tarifaEm={tarifaEm}
+          moeda={moeda}
+          onFeito={onFeito}
+          inicio={inicio}
+          rotulo={sug ? `Aplicar no HQ ${sug}` : "Aplicar no HQ"}
+        />
+        <AplicarHq
+          b={b}
+          original={original}
+          ajuste={ajuste}
+          tarifaEm={tarifaEm}
+          moeda={moeda}
+          onFeito={onFeito}
+          inicio={inicio}
+          rotulo="Outro preço no HQ"
+          livre
+        />
+        {naoMexer}
+      </div>
+    );
   return (
-    <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
       <Button
         size="sm"
         disabled={off}
@@ -688,43 +832,12 @@ function Acoes({
           <p className="text-[11px] text-muted-foreground">{NOTA_REGISTRO}</p>
         </PopoverContent>
       </Popover>
-      <Popover>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={off}
-            title={dica("Registra que você não vai mexer, com motivo opcional.")}
-            className="text-xs text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50"
-          >
-            Não vou mexer
-          </button>
-        </PopoverTrigger>
-        <PopoverContent className="w-56 space-y-2">
-          <Input
-            placeholder="Motivo (opcional)"
-            value={motivo}
-            onChange={(e) => setMotivo(e.target.value)}
-          />
-          <Button
-            size="sm"
-            className="w-full"
-            disabled={enviando}
-            onClick={() => go("ignorou", null, motivo)}
-          >
-            Registrar
-          </Button>
-          <p className="text-[11px] text-muted-foreground">{NOTA_REGISTRO}</p>
-        </PopoverContent>
-      </Popover>
-      {grupoDe(b.acao) === "baixar" || grupoDe(b.acao) === "subir" ? (
-        <AplicarHq
-          b={b}
-          original={original}
-          ajuste={ajuste}
-          tarifaEm={tarifaEm}
-          moeda={moeda}
-          onFeito={onFeito}
-        />
+      {naoMexer}
+      {soTemporada ? (
+        <span className="basis-full text-[11px] text-amber-700 dark:text-amber-300">
+          Antes de {dataCurta(inicio)} a tarifa é da temporada no HQ (Seasons): mudar lá altera o
+          período inteiro. Aqui só registra a decisão.
+        </span>
       ) : null}
       {!ativo ? <span className="text-[11px] text-muted-foreground">em breve</span> : null}
     </div>
