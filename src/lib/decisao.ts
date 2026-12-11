@@ -1322,8 +1322,8 @@ export function frases(b: Bloco, cur = "USD"): Frases {
   const g = grupoDe(b.acao);
   const hoje = b.tarifaMin != null ? ` (hoje ${faixaDin(b.tarifaMin, b.tarifaMax!, cur)})` : "";
   const acao =
-    (g === "baixar" || g === "subir") && b.sugMin != null
-      ? `${GRUPO_TXT[g]} para ${faixaDin(b.sugMin, b.sugMax!, cur)}`
+    (g === "baixar" || g === "subir") && sugestaoTxt(b)
+      ? `${GRUPO_TXT[g]} ${sugestaoTxt(b)}`
       : ACAO_TXT[b.acao];
   const titulo = `${b.category} · ${datasBR(b)} (${b.dias} ${b.dias === 1 ? "dia" : "dias"}) · faltam ${b.lead} dias → ${acao}${hoje}`;
 
@@ -1615,12 +1615,11 @@ export function movimentoPct(b: Bloco): number | null {
   return xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : null;
 }
 
-/** Texto do preço sugerido: um valor; num bloco com tarifas diferentes, o % e a faixa "conforme o dia". */
-export function sugestaoTxt(b: Bloco, cur = "USD"): string | null {
+/** Sugestão sempre em percentual sobre a tarifa de hoje (decisão do usuário): "10%"; null sem sugestão. */
+export function sugestaoTxt(b: Bloco, _cur = "USD"): string | null {
   if (b.sugMin == null) return null;
-  if (b.sugMin === b.sugMax) return dinheiro(b.sugMin, cur);
   const p = movimentoPct(b);
-  return `${p != null ? `~${Math.abs(Math.round(p))}% · ` : ""}${dinheiro(b.sugMin, cur)}–${b.sugMax} conforme o dia`;
+  return p == null ? null : `${Math.abs(Math.round(p))}%`;
 }
 
 export function etiquetaAcao(b: Bloco, cur = "USD"): EtiquetaAcao {
@@ -1631,14 +1630,7 @@ export function etiquetaAcao(b: Bloco, cur = "USD"): EtiquetaAcao {
     icone,
     cor: COR_ACAO_ETIQUETA[icone],
   });
-  const varia = b.sugMin != null && b.sugMin !== b.sugMax;
-  const p = movimentoPct(b);
-  const txt = (verbo: string) =>
-    !faixa
-      ? verbo
-      : varia
-        ? `${verbo} ~${Math.abs(Math.round(p ?? 0))}% (${dinheiro(b.sugMin!, cur)}–${b.sugMax} conforme o dia)`
-        : `${verbo} para ${faixa}`;
+  const txt = (verbo: string) => (!faixa ? verbo : `${verbo} ${faixa}`);
   if (g === "baixar") return e(txt("Baixar"), "baixar");
   if (g === "subir") return e(txt("Subir"), "subir");
   if (g === "acao-comercial") return e("Não baixar preço · revisar canais e demanda", "canais");

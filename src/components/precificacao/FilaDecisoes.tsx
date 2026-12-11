@@ -486,9 +486,7 @@ function Acoes({
   const mov = movimentoPct(b);
   const sug =
     b.sugMin != null
-      ? b.sugMin === b.sugMax
-        ? dinheiro(b.sugMin, moeda)
-        : `${mov != null && mov < 0 ? "−" : "+"}${Math.abs(Math.round(mov ?? 0))}%`
+      ? `${mov != null && mov < 0 ? "−" : "+"}${Math.abs(Math.round(mov ?? 0))}%`
       : null;
   return (
     <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
@@ -497,7 +495,7 @@ function Acoes({
         disabled={off}
         title={dica(
           aceitoPreco != null
-            ? `Registra que você vai aplicar ${dinheiro(aceitoPreco, moeda)} (preço sugerido).`
+            ? `Registra que você vai aplicar ${sug ?? "a sugestão"} sobre a tarifa de hoje.`
             : "Registra que você vai seguir a recomendação.",
         )}
         onClick={() => go("aceitou", aceitoPreco, null)}
