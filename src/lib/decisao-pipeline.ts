@@ -22,6 +22,9 @@ import {
   EPOCA_LOTA_MIN,
   RULE_VERSION,
   decidir,
+  descontoDoGrupo,
+  mesmoGrupo,
+  type DecisaoEntrada,
   faixaOtima,
   regrasDe,
   type DecisaoConfig,
@@ -300,6 +303,10 @@ export function criarDecisor(ctx: {
   const perfisNorm = new Map([...(ctx.perfis ?? [])].map(([c, p]) => [normCategoria(c), p]));
   const perfilDe = (category: string) => perfisNorm.get(normCategoria(category)) ?? null;
   const cache = new Map<string, Decisao | null>();
+  // Entrada de cada data e a decisão antes do limite do desconto: as vizinhas do grupo são lidas daqui.
+  const entradas = new Map<string, DecisaoEntrada | null>();
+  const cruas = new Map<string, Decisao | null>();
+  const linhas = new Map<string, LinhaDecisao | null>();
   const hist = new Map<string, HistEscolha>();
   const pts = new Map<string, PontoEpoca[]>();
   const curvas = new Map<string, Curva | null>();
@@ -308,10 +315,10 @@ export function criarDecisor(ctx: {
     if (!v) pts.set(k, (v = pontosEpoca(payload, f)));
     return v;
   };
-  return (r) => {
+  const entradaDe = (r: LinhaDecisao): DecisaoEntrada | null => {
     const k = `${r.date}|${r.category}`;
-    if (cache.has(k)) return cache.get(k)!;
-    let out: Decisao | null = null;
+    if (entradas.has(k)) return entradas.get(k)!;
+    let out: DecisaoEntrada | null = null;
     const pr = model.byKey.get(k);
     if (pr && r.gap != null) {
       const p = priceOf(r.date, r.category);
@@ -350,59 +357,111 @@ export function criarDecisor(ctx: {
           cv = curvaCategoria(payload.linhas, base, payload.de, payload.cal, r.category, mes, saz);
           curvas.set(hk, cv);
         }
-        out = decidir(
-          {
-            date: r.date,
-            category: r.category,
-            lead: r.lead,
-            frota: r.capacity,
-            vagos: r.vacant,
-            tarifa: p.ourRate,
-            occ: sinalOcc(q.ocupacao),
-            gapPp: r.gap,
-            gapCarros: q.gapCarros,
-            ritmo: q.ritmo,
-            ritmoAtual: q.ritmoAtual,
-            ritmoRef: q.ritmoRef,
-            ritmoAno: q.ano,
-            captura: cv ? capturaDecisao(cv, r.lead, base) : null,
-            padrao: padraoParaData(prevPorMes.get(`${r.category}|${mes}`), r.date),
-            pickupCat:
-              pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
-            hist: h,
-            epoca: epocaDe(r.date, r.category),
-            viz: vizDe(r.date, r.category),
-            mudancaRecente:
-              p.mudancaPct != null ? { pct: p.mudancaPct, em: p.mudancaEm ?? null } : null,
-            tarifaIdadeDias: p.ourCollectedAt ? ageDays(p.ourCollectedAt, now) : null,
-            pisoPreco: pisoDe(cfg, ctx.minimos, r.category, r.date, r.lead),
-            meta: metaFaturamento(
-              model,
-              pr,
-              base,
-              p.ourRate,
-              fatorDe(r.category),
-              perfilDe(r.category),
-            ),
-            semHistorico:
-              !!jan.escolhido &&
-              (jan.escolhido.revMedio === 0 ||
-                jan.escolhido.occFinalMedia === 0 ||
-                (jan.escolhido.revMedio == null && temPrecos())),
-            evento: !!payload.cal[r.date]?.[1],
-            mercado: {
-              n: p.n,
-              pct: p.pct,
-              mediana: p.median,
-              idadeDias: p.lastCollectedAt ? ageDays(p.lastCollectedAt, now) : null,
-            },
-          },
-          cfg,
+        const meta = metaFaturamento(
+          model,
+          pr,
+          base,
+          p.ourRate,
+          fatorDe(r.category),
+          perfilDe(r.category),
         );
+        out = {
+          date: r.date,
+          category: r.category,
+          lead: r.lead,
+          frota: r.capacity,
+          vagos: r.vacant,
+          tarifa: p.ourRate,
+          occ: sinalOcc(q.ocupacao),
+          gapPp: r.gap,
+          gapCarros: q.gapCarros,
+          ritmo: q.ritmo,
+          ritmoAtual: q.ritmoAtual,
+          ritmoRef: q.ritmoRef,
+          ritmoAno: q.ano,
+          // QUANDO entra (a janela): média das datas encerradas. QUANTO entra vem sempre do previsto (meta.entra).
+          captura: cv ? capturaDecisao(cv, r.lead, base) : null,
+          padrao: padraoParaData(prevPorMes.get(`${r.category}|${mes}`), r.date),
+          pickupCat:
+            pickupPorCatMes.get(`${normCategoria(r.category)}|${r.date.slice(0, 7)}`) ?? null,
+          hist: h,
+          epoca: epocaDe(r.date, r.category),
+          viz: vizDe(r.date, r.category),
+          mudancaRecente:
+            p.mudancaPct != null ? { pct: p.mudancaPct, em: p.mudancaEm ?? null } : null,
+          tarifaIdadeDias: p.ourCollectedAt ? ageDays(p.ourCollectedAt, now) : null,
+          pisoPreco: pisoDe(cfg, ctx.minimos, r.category, r.date, r.lead),
+          meta,
+          semHistorico:
+            !!jan.escolhido &&
+            (jan.escolhido.revMedio === 0 ||
+              jan.escolhido.occFinalMedia === 0 ||
+              (jan.escolhido.revMedio == null && temPrecos())),
+          evento: !!payload.cal[r.date]?.[1],
+          mercado: {
+            n: p.n,
+            pct: p.pct,
+            mediana: p.median,
+            idadeDias: p.lastCollectedAt ? ageDays(p.lastCollectedAt, now) : null,
+          },
+        };
       }
     }
-    cache.set(k, out);
+    entradas.set(k, out);
     return out;
+  };
+  const linhaDe = (date: string, category: string) => {
+    const k = `${date}|${category}`;
+    if (!linhas.has(k))
+      linhas.set(
+        k,
+        date < base
+          ? null
+          : (priorityRows(model, base, {
+              from: date,
+              to: date,
+              category,
+              minLead: 0,
+              maxLead: 400,
+            })[0] ?? null),
+      );
+    return linhas.get(k)!;
+  };
+  const cruaDe = (r: LinhaDecisao) => {
+    const k = `${r.date}|${r.category}`;
+    if (cruas.has(k)) return cruas.get(k)!;
+    const e = entradaDe(r);
+    const d = e ? decidir({ ...e, semLimite: true }, cfg) : null;
+    cruas.set(k, d);
+    return d;
+  };
+  return (r) => {
+    const k = `${r.date}|${r.category}`;
+    if (cache.has(k)) return cache.get(k)!;
+    const e = entradaDe(r);
+    const crua = cruaDe(r);
+    if (!e || !crua || !mesmoGrupo(crua, crua)) {
+      const out = e ? decidir(e, cfg) : null;
+      cache.set(k, out);
+      return out;
+    }
+    // Dias seguidos que pedem baixar: junta para os dois lados enquanto nenhum for diferente, e decide todos com um desconto só.
+    const ds = [crua];
+    for (const passo of [-1, 1])
+      for (;;) {
+        const ponta = passo < 0 ? ds[0]! : ds[ds.length - 1]!;
+        const l = linhaDe(addDays(ponta.date, passo), r.category);
+        const v = l && cruaDe(l);
+        if (!v || !mesmoGrupo(ponta, v)) break;
+        if (passo < 0) ds.unshift(v);
+        else ds.push(v);
+      }
+    const grupo = ds.length > 1 ? descontoDoGrupo(ds, cfg) : null;
+    for (const d of ds) {
+      const kd = `${d.date}|${d.category}`;
+      cache.set(kd, decidir({ ...entradas.get(kd)!, grupo }, cfg));
+    }
+    return cache.get(k)!;
   };
 }
 

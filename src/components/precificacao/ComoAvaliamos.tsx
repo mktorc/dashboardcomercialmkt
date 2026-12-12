@@ -81,6 +81,11 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
         <AjudaItem nome="Mudança mínima">
           Subir ou Baixar menos de {d.minMudancaPct}% vira Manter: não muda a venda.
         </AjudaItem>
+        <AjudaItem nome="Dias seguidos">
+          dias seguidos da mesma categoria que pedem para baixar recebem um desconto só, com o
+          limite calculado pela soma das metas e dos carros livres. Feriado e data quase esgotada
+          ficam separados.
+        </AjudaItem>
         <AjudaItem nome="Subir">
           vendendo à frente do melhor ano e com carro livre, mesmo já acima do mercado: pelo menos{" "}
           {SUBIR_PASSO_PCT}%, {SUBIR_MEDIO_PCT}% a partir de {SUBIR_MEDIO_PP} p.p. e{" "}

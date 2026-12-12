@@ -178,8 +178,8 @@ export const SECOES_DOC: SecaoDoc[] = [
     id: "aberto",
     titulo: "O que ainda não fecha",
     grupo: "Consulta",
-    resumo: "Pontos em que a lógica tem limite ou em que uma regra não conversa com a outra.",
-    parteDe: ["decisao", "previsto", "mercado"],
+    resumo: "O que ainda depende de mais dados para ser resolvido.",
+    parteDe: ["desconto", "depois"],
   },
   {
     id: "glossario",

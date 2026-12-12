@@ -18,7 +18,7 @@ import {
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-12.3"; // 12-12.3: ocupação no ritmo com faturamento previsto abaixo da meta → Subir até 8% rumo à diária do melhor ano, só quando a falta vem da diária (mesma quantidade de carros, sem mercado nem histórico pedindo baixar). 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-12.4"; // 12-12.4: uma quantidade só de carros por entrar (a do previsto, ano mais parecido) também no dinheiro em jogo; a média das datas encerradas só diz quando; desconto e limite calculados pelo grupo de dias seguidos que pedem baixar. 12-12.3: ocupação no ritmo com faturamento previsto abaixo da meta → Subir até 8% rumo à diária do melhor ano, só quando a falta vem da diária (mesma quantidade de carros, sem mercado nem histórico pedindo baixar). 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -444,8 +444,8 @@ export const textoAguardando = (pct: number, em: string | null) =>
   `${pct < 0 ? "baixamos" : "subimos"} ${Math.abs(Math.round(pct))}%${em ? ` em ${em.slice(8, 10)}/${em.slice(5, 7)}` : " há poucos dias"}: aguardando a reação das reservas antes de mexer de novo`;
 export const textoPiso = (piso: number, fonte: string) =>
   `parou no piso de US$ ${Math.round(piso)} (${fonte})`;
-export const textoLimite = (pedido: number, pct: number, ano: string) =>
-  `a regra pediria ${pedido}%, mas o desconto para em ${pct}%: com mais que isso, nem vendendo todos os carros livres bate ${ano}`;
+export const textoLimite = (pedido: number, pct: number, ano: string, dias = 1) =>
+  `a regra pediria ${pedido}%, mas o desconto para em ${pct}%: com mais que isso, nem vendendo todos os carros livres${dias > 1 ? ` dos ${dias} dias` : ""} bate ${ano}`;
 export const textoSemDesconto = (ano: string) =>
   `com qualquer desconto, nem vendendo todos os carros livres bate ${ano}; no preço de hoje ainda dá`;
 export const textoTravaLiberada = (gapPp: number, motivo: string) =>
@@ -605,8 +605,8 @@ export type JogoEntrada = {
 };
 
 /** Carros que ainda dá para vender na data: o que costuma entrar até a retirada, sem passar dos carros livres. */
-export const carrosPorVir = (e: Pick<JogoEntrada, "frota" | "vagos" | "captura">) =>
-  Math.min(Math.max(0, e.vagos), (e.captura?.falta ?? 1) * e.frota);
+export const carrosPorVir = (e: Pick<JogoEntrada, "frota" | "vagos" | "captura" | "meta">) =>
+  Math.min(Math.max(0, e.vagos), (e.meta?.entra ?? e.captura?.falta ?? 1) * e.frota);
 
 /**
  * Dinheiro em jogo numa data (US$): quanto da distância até a meta ainda dá para buscar, e quanto disso se decide nos próximos 14
@@ -619,7 +619,10 @@ export const carrosPorVir = (e: Pick<JogoEntrada, "frota" | "vagos" | "captura">
 export function dinheiroEmJogo(e: JogoEntrada): number {
   if (!COM_ACAO(e.acao) || e.tarifa == null) return 0;
   const fator = e.meta ? e.meta.diariaPaga / e.tarifa : FATOR_PAGO_PADRAO;
-  const porVir = carrosPorVir(e);
+  const previstos = carrosPorVir(e);
+  // Baixar e Revisar canais buscam venda ALÉM do previsto: pelo menos um carro livre, mesmo quando nada mais costuma entrar.
+  const porVir =
+    grupoDe(e.acao) === "subir" ? previstos : Math.max(previstos, Math.min(1, e.vagos));
   const total =
     grupoDe(e.acao) === "subir"
       ? porVir * Math.max(0, (e.sugerido?.min ?? e.tarifa) - e.tarifa) * fator
@@ -658,6 +661,77 @@ export function limiteDesconto(
     .filter((p) => p >= R.minMudancaPct && p < pedido)
     .sort((a, b) => b - a);
   return degraus.find((p) => bate(Math.round(e.tarifa * (1 - p / 100)))) ?? 0;
+}
+
+/** Um desconto só para dias seguidos: o % do grupo, o que a regra pediria sem o limite e os dias que entraram na conta. */
+export type GrupoDesconto = {
+  /** % final; 0 = nenhum desconto cabe (Revisar canais). */
+  pct: number;
+  pedido: number;
+  limitado: boolean;
+  de: string;
+  ate: string;
+  dias: number;
+};
+
+/** Quase esgotado (1 carro livre ou até 10% da frota): tem pouco a ganhar e muito a perder com desconto, fica fora do grupo. */
+export const quaseEsgotado = (e: { frota: number; vagos: number }) =>
+  e.vagos <= Math.max(1, e.frota * 0.1);
+
+/** Dois dias seguidos podem dividir o mesmo desconto? Os dois pedem baixar, têm meta, e nenhum é diferente (feriado, esgotando). */
+export const mesmoGrupo = (a: Decisao, b: Decisao) => {
+  const ok = (d: Decisao) =>
+    grupoDe(d.acao) === "baixar" &&
+    !!d.meta &&
+    !!d.sugerido &&
+    d.tarifa != null &&
+    !quaseEsgotado(d);
+  return ok(a) && ok(b) && a.category === b.category && a.evento === b.evento;
+};
+
+/**
+ * Desconto do grupo. Pedido = média do que cada dia pediria, pesada pelos carros livres. Limite = a soma: com esse desconto em todos
+ * os dias e todos os carros livres vendidos, o grupo ainda bate a soma das metas? Senão, o maior degrau com que dá (ver limiteDesconto).
+ * `ds` são as decisões ANTES do limite (entrada com `semLimite`).
+ */
+export function descontoDoGrupo(
+  ds: Decisao[],
+  cfg: DecisaoConfig = DECISAO_PADRAO,
+): GrupoDesconto | null {
+  const xs = ds.filter((d) => d.meta && d.sugerido && d.tarifa);
+  const livres = xs.reduce((s, d) => s + d.vagos, 0);
+  if (!xs.length || livres <= 0) return null;
+  const R = regrasDe(cfg);
+  const pedido = Math.round(
+    xs.reduce((s, d) => s + d.vagos * (1 - d.sugerido!.min / d.tarifa!) * 100, 0) / livres,
+  );
+  const meta = xs.reduce((s, d) => s + d.meta!.revMeta * d.frota, 0);
+  const bate = (p: number) =>
+    xs.reduce(
+      (s, d) =>
+        s +
+        d.frota *
+          tetoVendendoTudo(
+            { frota: d.frota, vagos: d.vagos, tarifa: d.tarifa!, meta: d.meta! },
+            p ? Math.round(d.tarifa! * (1 - p / 100)) : d.tarifa!,
+          ),
+      0,
+    ) >= meta;
+  let pct = pedido;
+  if (!bate(pedido) && bate(0))
+    pct =
+      [R.baixarFortePct, R.baixarMedioPct, R.baixarPoucoPct, R.minMudancaPct]
+        .filter((p) => p >= R.minMudancaPct && p < pedido)
+        .sort((a, b) => b - a)
+        .find(bate) ?? 0;
+  return {
+    pct,
+    pedido,
+    limitado: pct !== pedido,
+    de: xs[0]!.date,
+    ate: xs[xs.length - 1]!.date,
+    dias: xs.length,
+  };
 }
 
 /** Nível pelo dinheiro em jogo (já com o peso da confiança): o mesmo número que ordena a fila. */
@@ -718,6 +792,10 @@ export type DecisaoEntrada = {
   semHistorico?: boolean;
   /** Meta de faturamento da data (passar o melhor ano) e a previsão pela curva mais parecida; null sem base (evento, sem tarifa). */
   meta?: MetaFaturamento | null;
+  /** Primeira passada do grupo: decide sem o limite do desconto (ver descontoDoGrupo). */
+  semLimite?: boolean;
+  /** Desconto já calculado para os dias seguidos: vale no lugar do desconto e do limite desta data sozinha. */
+  grupo?: GrupoDesconto | null;
 };
 
 /** Vizinhança de uma data: o sinal de ocupação (mesma régua da ação) das datas ao redor e se a janela toda está abaixo. */
@@ -1166,6 +1244,24 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   // Limite do desconto: não baixar além do ponto em que a meta ainda é possível (pedido do comercial em 12/12).
   let limiteMotivo: string | null = null;
   if (
+    e.grupo &&
+    e.grupo.pct > 0 &&
+    grupoDe(regra.acao) === "baixar" &&
+    sugerido &&
+    e.tarifa != null &&
+    e.meta
+  ) {
+    // Dias seguidos: um desconto só. O piso de preço continua valendo data a data.
+    const doPct = Math.round(e.tarifa * (1 - e.grupo.pct / 100));
+    const p = e.pisoPreco && pisoVale ? Math.round(e.pisoPreco.valor) : null;
+    const v = p != null ? Math.max(doPct, p) : doPct;
+    regra = { acao: "baixar", forca: "media", umPilar: regra.umPilar };
+    sugerido = { min: v, max: v, alvo: { de: v, ate: v }, centro: v, passoPct: e.grupo.pct };
+    pisoMotivo = p != null && p > doPct ? textoPiso(p, e.pisoPreco!.fonte) : null;
+    if (e.grupo.limitado)
+      limiteMotivo = textoLimite(e.grupo.pedido, e.grupo.pct, e.meta.anoMeta, e.grupo.dias);
+  } else if (
+    !e.semLimite &&
     grupoDe(regra.acao) === "baixar" &&
     sugerido &&
     e.tarifa != null &&
@@ -1174,7 +1270,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     sugerido.min < e.tarifa
   ) {
     const x = { frota: e.frota, vagos: e.vagos, tarifa: e.tarifa, meta: e.meta };
-    const lim = limiteDesconto(x, sugerido.min, cfg);
+    const lim = e.grupo ? 0 : limiteDesconto(x, sugerido.min, cfg);
     if (lim) {
       const v = Math.round(e.tarifa * (1 - lim / 100));
       limiteMotivo = textoLimite(
@@ -1356,7 +1452,12 @@ const proximoDia = (iso: string) => {
 /** `quebra`: chave extra que separa datas seguidas com a mesma ação (ex.: nível das Prioridades, para um trecho em Atenção não sumir dentro de um bloco maior). */
 /** % sugerido inteiro de uma data (null sem sugestão): bloco só junta dias com o mesmo %. */
 const pctDe = (d: Decisao) =>
-  d.sugerido && d.tarifa ? Math.round((d.sugerido.min / d.tarifa - 1) * 100) : null;
+  // Mesmo grupo, mesmo desconto: o dólar cheio não pode separar o bloco (9% num dia, 10% no outro).
+  d.grupo && d.sugerido && !d.pisoMotivo
+    ? -d.grupo.pct
+    : d.sugerido && d.tarifa
+      ? Math.round((d.sugerido.min / d.tarifa - 1) * 100)
+      : null;
 
 export function agruparBlocos(ds: Decisao[], quebra?: (d: Decisao) => string): Bloco[] {
   const ord = [...ds].sort((a, b) =>
@@ -2005,7 +2106,10 @@ export const COR_ACAO_ETIQUETA: Record<IconeAcao, string> = {
 export function movimentoPct(b: Bloco): number | null {
   const xs = b.itens
     .filter((x) => x.sugerido && x.tarifa)
-    .map((x) => (x.sugerido!.min / x.tarifa! - 1) * 100);
+    // Desconto do grupo: o % combinado, sem o arredondamento do dólar cheio de cada dia.
+    .map((x) =>
+      x.grupo?.pct && !x.pisoMotivo ? -x.grupo.pct : (x.sugerido!.min / x.tarifa! - 1) * 100,
+    );
   return xs.length ? xs.reduce((a, v) => a + v, 0) / xs.length : null;
 }
 

@@ -189,8 +189,42 @@ function concluirBaixar(b: Bloco, ano: string, cur: string): string {
       ? falta >= livres
         ? `Para bater ${ano}, precisa vender ${livres === 1 ? "o carro livre" : `os ${livres} carros livres`}${dia}.`
         : `Para bater ${ano}, precisa vender mais ${falta} dos ${livres} livres${dia}.`
-      : `Vendendo todos os ${livres} livres chegaria a ${dinheiro(c.chega, cur)}: não bate ${ano}, mas reduz a diferença.`;
+      : `Vendendo todos os ${livres} livres chegaria a ${dinheiro(c.chega, cur)}: não bate ${ano}${proxima(b).grupo?.limitado ? " nestes dias, mas a soma dos dias do grupo bate" : ", mas reduz a diferença"}.`;
   return `O desconto se paga com ${carros(compensa)} além do previsto${dia}. ${meta}`;
+}
+
+/**
+ * Carros a mais que o desconto deve trazer por dia, pela reação já medida da categoria (só quando a medida é estável). Só informa:
+ * não muda a decisão nem o tamanho do desconto. null = ainda sem dados para prever.
+ */
+export function carrosDoDesconto(b: Bloco): number | null {
+  const xs = b.itens.filter((x) => x.meta && x.tarifa && x.sugerido);
+  if (!xs.length || xs.some((x) => x.meta!.elasticidade == null)) return null;
+  return media(
+    xs.map((x) => {
+      const viriam = Math.min(x.vagos, x.meta!.entra * x.frota);
+      const corte = Math.max(0, 1 - x.sugerido!.min / x.tarifa!);
+      return Math.min(x.vagos - viriam, viriam * Math.abs(x.meta!.elasticidade!) * corte);
+    }),
+  );
+}
+
+function efeitoTxt(b: Bloco): string {
+  const n = carrosDoDesconto(b);
+  if (n == null) return "ainda sem dados para prever nesta categoria";
+  const c = contaDoDia(b);
+  const dia = b.dias > 1 ? " por dia" : "";
+  const num = n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const quanto =
+    n < 0.05 ? `quase nenhum carro a mais${dia}` : `cerca de ${num} carro a mais${dia}`;
+  const paga = c ? (c.prev * c.dif) / c.nova : null;
+  return `${quanto}, pelo que já medimos nesta categoria (estimativa)${
+    paga == null
+      ? ""
+      : n >= paga
+        ? ". É o bastante para o desconto se pagar"
+        : `. Para se pagar, precisa de ${paga.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}`
+  }`;
 }
 
 function concluirSubir(b: Bloco, ano: string, cur: string): string {
@@ -295,6 +329,14 @@ function tamanhoTxt(b: Bloco): string | null {
   const degrau = Math.max(0, ...nums(b.itens.map((x) => x.degrauPct)));
   const anos = [...new Set(b.itens.flatMap((x) => (x.meta ? [x.meta.anoMeta] : [])))];
   const ano = anos.length === 1 ? anos[0]! : "o melhor ano";
+  const gr = d.grupo;
+  if (gr && gr.pct > 0) {
+    const junto = `os ${gr.dias} dias de ${dataCurta(gr.de)} a ${dataCurta(gr.ate)} recebem o mesmo desconto`;
+    if (d.pisoMotivo) return `${junto}. ${frase(d.pisoMotivo)}`;
+    return gr.limitado
+      ? `${junto}. A média do que cada dia pediria é ${gr.pedido}%. Parou em ${gr.pct}% porque, com mais desconto, nem vendendo todos os carros livres desses dias bate ${ano}`
+      : `${junto}: ${gr.pct}% é a média do que cada dia pediria, pesada pelos carros livres`;
+  }
   if (b.itens.some((x) => x.limiteMotivo))
     return degrau
       ? `${atraso}, a regra pediria ${degrau}%. Parou em ${pct}% porque, com mais desconto, nem vendendo todos os carros livres bate ${ano}`
@@ -319,6 +361,7 @@ function detalhesDe(b: Bloco, cur: string): Leitura["detalhes"] {
   add("Sem mudar o preço", previsaoTxt(b, cur));
   if (g === "baixar") {
     add("Se baixar", seBaixarTxt(b, cur));
+    add("O que o desconto deve trazer", efeitoTxt(b));
     add("Por que este %", tamanhoTxt(b));
   } else if (g === "subir" && d.noRitmo?.caso === "subir")
     add(
@@ -394,7 +437,7 @@ export function lerDecisao(b: Bloco, cur = "USD"): Leitura {
   const tarifa = (a: number | null, z: number | null) =>
     a == null
       ? null
-      : a === z || z == null
+      : z == null || Math.round(a) === Math.round(z)
         ? dinheiro(a, cur)
         : `${dinheiro(a, cur)}–${Math.round(z)}`;
   const mudar = escolha !== "manter" && pct != null;

@@ -160,4 +160,6 @@ export const EXEMPLO: DecisaoEntrada = {
     mediana: 56.875,
     idadeDias: 0,
   },
+  // Desconto dos dias seguidos (31/01 a 03/02), calculado com os dados do mesmo dia.
+  grupo: { pct: 10, pedido: 15, limitado: true, de: "2027-01-31", ate: "2027-02-03", dias: 4 },
 };

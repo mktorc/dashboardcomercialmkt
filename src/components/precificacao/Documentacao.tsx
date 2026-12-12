@@ -9,6 +9,7 @@ import { JANELA_MUDANCA_DIAS } from "@/lib/competitive-data";
 import {
   ACAO_TXT,
   agruparBlocos,
+  dataCurta,
   decidir,
   dinheiro,
   EPOCA_LOTA_MIN,
@@ -351,13 +352,25 @@ function Conteudo({
             iguais, usamos a média.
           </p>
           <p>
-            O previsto responde a uma pergunta só: <b>e se eu não mexer no preço?</b> Ele não tenta
-            adivinhar quantos carros a mais um desconto traria. Por isso o cartão de baixar mostra,
-            em “Se baixar”, quanto daria com os mesmos carros, com 2 a mais e com todos vendidos.
+            O previsto responde a uma pergunta só: <b>e se eu não mexer no preço?</b> Ele não conta
+            os carros a mais que um desconto traria. Por isso o cartão de baixar mostra, em “Se
+            baixar”, quanto daria com os mesmos carros, com 2 a mais e com todos vendidos.
           </p>
           <p>
-            Comparando com a {L("meta", "meta")}: de {pct(1 - META_TOLERANCIA)} a{" "}
-            {pct(1 + META_TOLERANCIA)} dela conta como “no alvo”.
+            Essa quantidade de carros é a única do sistema: a {L("fila", "fila")} usa a mesma para
+            calcular o dinheiro em jogo.
+          </p>
+          <h4 className="pt-2 font-semibold">
+            Por que {pct(1 - META_TOLERANCIA)} da meta já segura o preço
+          </h4>
+          <p>
+            A {L("meta", "meta")} continua sendo 100%. Mas, quando vendemos menos carros que o
+            melhor ano e o previsto já chega a {pct(1 - META_TOLERANCIA)} dela, não baixamos.
+          </p>
+          <p>
+            Exemplo: a meta é US$ 60 por carro e o previsto é US$ 57. Faltam US$ 3. Para buscá-los
+            com desconto, todos os carros que ainda vão entrar pagariam menos, e poderíamos terminar
+            abaixo dos US$ 57. Tão perto da meta, o desconto arrisca mais do que pode trazer.
           </p>
         </>
       );
@@ -624,12 +637,22 @@ function Conteudo({
             Se as reservas da categoria no mês estão em {pct(d.pickupMuitoAtras)} ou menos do ano
             anterior, o desconto sobe um degrau.
           </p>
+          <h4 className="pt-2 font-semibold">Dias seguidos, um desconto só</h4>
+          <p>
+            Dias seguidos da mesma categoria que pedem para baixar formam um grupo e recebem o mesmo
+            desconto: a média do que cada dia pediria. Quem tem mais carro livre pesa mais.
+          </p>
+          <p>
+            Um dia fica fora do grupo quando é diferente: feriado ou evento ao lado de dia comum, ou
+            data quase esgotada, com 1 carro livre ou até 10% da frota. O piso de preço continua
+            valendo para cada data.
+          </p>
           <h4 className="pt-2 font-semibold">O limite: a meta precisa continuar possível</h4>
           <p>
             Antes de sugerir, fazemos uma conta: se eu vender <b>todos</b> os carros livres com esse
-            desconto, bato a {L("meta", "meta")}? Se não, o desconto desce para o maior destes com
-            que ainda dá: {d.baixarFortePct}%, {d.baixarMedioPct}%, {d.baixarPoucoPct}% ou{" "}
-            {d.minMudancaPct}%.
+            desconto, bato a {L("meta", "meta")}? No grupo, somamos as metas e os carros livres de
+            todos os dias. Se não bate, o desconto desce para o maior destes com que ainda dá:{" "}
+            {d.baixarFortePct}%, {d.baixarMedioPct}%, {d.baixarPoucoPct}% ou {d.minMudancaPct}%.
           </p>
           <Termos
             itens={[
@@ -640,6 +663,16 @@ function Conteudo({
               ],
             ]}
           />
+          <h4 className="pt-2 font-semibold">Quantos carros o desconto traz</h4>
+          <p>
+            Em “Ver detalhes”, o cartão estima os carros a mais e compara com quantos são precisos
+            para o desconto se pagar. A conta usa a reação que a categoria já teve a mudanças de
+            preço, e só aparece quando essa medida é estável. Senão, o cartão diz “ainda sem dados
+            para prever”.
+          </p>
+          <p>
+            É uma informação para você decidir. Ela não muda a sugestão nem o tamanho do desconto.
+          </p>
         </>
       );
     }
@@ -759,8 +792,8 @@ function Conteudo({
         <>
           <p>
             Cada categoria tem seu costume: em alguns meses o cliente reserva cedo, em outros em
-            cima da hora. Com as datas já encerradas, sabemos quanto das reservas ainda costuma
-            entrar a partir de hoje.
+            cima da hora. A média das datas já encerradas mostra <b>quando</b> as reservas entram.{" "}
+            <b>Quantos</b> carros entram vem sempre do {L("previsto", "previsto")}.
           </p>
           <Tabela
             legenda="Janelas de ação"
@@ -819,9 +852,14 @@ function Conteudo({
             de baixo que ordena a fila.
           </p>
           <Conta>
-            Valor de baixo = o que falta para a meta, limitado aos carros que ainda dá para vender ×
+            Valor de baixo = o que falta para a meta, limitado aos carros que ainda devem entrar ×
             parte das reservas que entra em 14 dias
           </Conta>
+          <p>
+            Os carros que ainda devem entrar são os mesmos do {L("previsto", "previsto")}. Em baixar
+            e revisar canais contamos pelo menos 1 carro livre, porque a ação busca justamente uma
+            venda além do previsto.
+          </p>
           <p>
             Em “subir” conta só o aumento, porque a tarifa atual entraria de qualquer jeito. Por
             isso as subidas costumam ficar mais abaixo.
@@ -924,56 +962,18 @@ function Conteudo({
     case "aberto":
       return (
         <>
-          <p>
-            Pontos que a lógica ainda não resolve. Nenhum muda sem uma decisão sua. As contagens são
-            de 12/12/2026, em 1.267 combinações de data e categoria.
-          </p>
+          <p>O que a lógica ainda não resolve por inteiro, com a situação de 12/12/2026.</p>
           <Passos
             itens={[
-              {
-                nome: "Um concorrente vale como mercado",
-                texto: (
-                  <>
-                    O {L("mercado", "sinal de mercado")} pede para baixar mesmo com 1 ou 2 cotações.
-                    De 123 datas para baixar, 73 estavam assim. O cartão mostra quantos são, mas a
-                    confiança não cai por isso.
-                  </>
-                ),
-              },
-              {
-                nome: "95% da meta já segura o preço",
-                texto: (
-                  <>
-                    O objetivo é passar o melhor ano, mas com {pct(1 - META_TOLERANCIA)} da meta a
-                    decisão já vira manter. São 44 casos entre 95% e 100%.
-                  </>
-                ),
-              },
               {
                 nome: "O efeito do desconto",
                 texto: (
                   <>
-                    O sistema não prevê quantos carros a mais um desconto traz. Ele diz quantos
-                    seriam necessários. A aba Resultados é o que vai permitir medir isso.
-                  </>
-                ),
-              },
-              {
-                nome: "Dias vizinhos com preços diferentes",
-                texto: (
-                  <>
-                    O {L("desconto", "limite do desconto")} é calculado data por data. Um dia pode
-                    pedir 10% e o seguinte, manter.
-                  </>
-                ),
-              },
-              {
-                nome: "Duas curvas de reserva",
-                texto: (
-                  <>
-                    O {L("previsto", "previsto")} usa o ano mais parecido. A {L("quando", "janela")}{" "}
-                    e a {L("fila", "fila")} usam a média das datas encerradas. Às vezes uma diz que
-                    ainda entram reservas e a outra diz que não.
+                    O cartão já estima quantos carros a mais o desconto traz, mas só onde a reação
+                    ao preço é estável no histórico. Hoje, só a Mini Van 8 Seats. Nas outras, ele
+                    diz quantos carros seriam necessários. As mudanças de preço registradas na aba
+                    Resultados vão permitir medir as demais. Até lá, a estimativa não muda a
+                    decisão. {L("desconto", "Ver a estimativa")}.
                   </>
                 ),
               },
@@ -1092,13 +1092,22 @@ function Exemplo({ d, ir }: { d: ReturnType<typeof regrasDe>; ir: Ir }) {
                   nome: "Limite da meta",
                   texto: (
                     <>
-                      Vendendo todos os {EXEMPLO.vagos} carros livres com {degrau}% de desconto,
-                      daria {dinheiro(teto(degrau))}. A meta é {dinheiro(m.revMeta)}.{" "}
+                      {EXEMPLO.grupo ? (
+                        <>
+                          Os {EXEMPLO.grupo.dias} dias de {dataCurta(EXEMPLO.grupo.de)} a{" "}
+                          {dataCurta(EXEMPLO.grupo.ate)} pedem para baixar e recebem um desconto
+                          só.{" "}
+                        </>
+                      ) : null}
+                      Nesta data, vendendo todos os {EXEMPLO.vagos} carros livres com {degrau}% de
+                      desconto, daria {dinheiro(teto(degrau))}. A meta é {dinheiro(m.revMeta)}.{" "}
                       {dec.limiteMotivo && dec.sugerido ? (
                         <>
-                          Não chega, então o desconto para em{" "}
-                          <b>{Math.round((1 - dec.sugerido.min / t) * 100)}%</b>: com a tarifa a{" "}
-                          {dinheiro(dec.sugerido.min)}, daria{" "}
+                          Não chega. Somando os dias, o maior desconto que ainda permite a meta é{" "}
+                          <b>
+                            {EXEMPLO.grupo?.pct ?? Math.round((1 - dec.sugerido.min / t) * 100)}%
+                          </b>
+                          : aqui, com a tarifa a {dinheiro(dec.sugerido.min)}, daria{" "}
                           {dinheiro(tetoVendendoTudo(x, dec.sugerido.min))}.
                         </>
                       ) : (
