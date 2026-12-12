@@ -113,7 +113,6 @@ import {
   fatos,
   priorityRows,
   rhythmPooled,
-  histContext,
   type Confianca,
   type CritConfig,
   type HistCtx,
@@ -124,13 +123,10 @@ import {
   type MarketBucket,
 } from "@/lib/prioridades";
 
-/** Linha do recorte para o detalhe: ocupação (Gestão) com ritmo, captura, histórico e preço. Ação e nível vêm da decisão. */
-type LinhaTela = PriorityRow & {
-  ritmo: Rhythm | null;
-  capture: CaptureInfo | null;
-  hist: HistCtx | null;
-  price: PriceCtx;
-};
+/** Linha do recorte: ocupação (Gestão) e preço. Ação e nível vêm da decisão. */
+type LinhaBase = PriorityRow & { price: PriceCtx };
+/** A linha aberta no detalhe, com ritmo e captura. */
+type LinhaTela = LinhaBase & { ritmo: Rhythm | null; capture: CaptureInfo | null };
 
 const ALL = "__all__";
 const mercB = (d: Decisao | null): MarketBucket =>
@@ -145,7 +141,7 @@ const leadBands = (c: CritConfig) => {
       key: "acao",
       min: ACAO_DE,
       max: ACAO_ATE,
-      label: `D-${ACAO_DE} a D-${ACAO_ATE} (padrão)`,
+      label: `D-${ACAO_DE} a D-${ACAO_ATE} (janela de ação)`,
     },
     { key: "curto", min: 0, max: c.leadRecup - 1, label: rangeLabel("curto") },
     { key: "recup", min: c.leadRecup, max: c.leadInterv - 1, label: rangeLabel("recup") },
@@ -189,6 +185,11 @@ export function Prioridades({
     | undefined;
 }) {
   const q = usePace();
+  // Pedidas já aqui, junto com a ocupação (o Painel só monta depois dela): tudo chega em paralelo, não em fila.
+  useCompetitorSnapshots();
+  useOurRates();
+  useRegrasPrecificacao();
+  useDemandaPreco();
   if (q.isLoading) return <Carregando texto="Carregando…" />;
   if (q.error || !q.data)
     return (
@@ -250,8 +251,7 @@ function Painel({
   const perfis = useMemo(() => perfisPreco(demanda.dados?.rs ?? []), [demanda.dados]);
   // Preço com 1 motorista adicional e 1 bebê conforto (alguns concorrentes cobram): desligado = só o preço do veículo.
   const [comExtras, setComExtras] = useState(false);
-  // Vindo do link "Conferir já" (categoria e período escolhidos), não troca o período pela faixa padrão.
-  const [leadKey, setLeadKey] = useState(categoriaInicial ? "all" : "acao");
+  const [leadKey, setLeadKey] = useState("all");
   // Faixa livre: quando o período escolhido não coincide com nenhuma faixa pronta, a antecedência vira "D-x a D-y".
   const [custom, setCustom] = useState<{ min: number; max: number } | null>(null);
   const [acaoF, setAcaoF] = useState<string>(ALL);
@@ -289,7 +289,7 @@ function Painel({
   ];
   const lead = bands.find((b) => b.key === leadKey) ?? bands[0]!;
   // O período de retirada acompanha a antecedência escolhida: D-60+ = retiradas de base+60 até o fim da base de ocupação.
-  // "Todas" não mexe no período.
+  // "Todas" = de hoje até a última data da base (o padrão ao abrir).
   const periodoDaFaixa = (b: { min: number; max: number }): Range => ({
     from: addDays(base, b.min),
     to: b.max >= 400 ? payload.ate : addDays(base, Math.min(b.max, daysBetween(base, payload.ate))),
@@ -297,28 +297,31 @@ function Painel({
   const aplicarAntecedencia = (key: string) => {
     setLeadKey(key);
     const b = bands.find((x) => x.key === key);
-    if (b && key !== "all") onRangeChange(periodoDaFaixa(b));
+    if (b) onRangeChange(periodoDaFaixa(b));
   };
   // Mudar o período muda a antecedência: o mesmo intervalo, lido a partir da data de referência. Se coincide com uma faixa pronta,
   // seleciona a faixa; senão, cria a faixa livre "D-x a D-y".
-  const aplicarPeriodo = (r: Range) => {
-    onRangeChange(r);
+  const ajustarAntecedencia = (r: Range) => {
     const min = Math.max(0, daysBetween(base, r.from));
     const max = Math.max(min, daysBetween(base, r.to));
     const aberto = r.to >= payload.ate;
     const hit = leadBands(crit).find(
-      (b) => b.key !== "all" && b.min === min && (b.max >= 400 ? aberto : b.max === max),
+      (b) => b.min === min && (b.max >= 400 ? aberto : b.max === max),
     );
     if (hit) setLeadKey(hit.key);
     else {
       setCustom({ min, max: aberto ? Math.max(max, 400) : max });
       setLeadKey("custom");
     }
+  };
+  const aplicarPeriodo = (r: Range) => {
+    onRangeChange(r);
+    ajustarAntecedencia(r);
     setShown(PAGE);
   };
-  // Ao abrir, o período manda (padrão: a janela de ação, D-8 a D-60): a antecedência se ajusta a ele, não o contrário.
+  // Ao abrir, o período manda (padrão: de hoje até a última data da base): a antecedência se ajusta a ele, não o contrário.
   useEffect(() => {
-    if (leadKey !== "all") aplicarPeriodo(range);
+    ajustarAntecedencia(range);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const nFiltrosExtras = [acaoF !== ALL, urgF !== ALL, mktF !== ALL, comExtras].filter(
@@ -356,8 +359,10 @@ function Painel({
     [ours, rates.data, groups, now, moeda, comExtras],
   );
 
-  // Linhas do recorte (data × categoria) com ritmo, captura, histórico e preço para o detalhe. Nível e ação vêm só da decisão.
-  const base_rows = useMemo(
+  // Tudo o que a decisão usa já chegou? Antes disso nada é calculado: cada fonte que chegava refazia a conta de todas as datas.
+  const pronto = !snaps.isLoading && !rates.isLoading && !demanda.isLoading && !regras.isLoading;
+  // Linhas do recorte (data × categoria). Nível e ação vêm só da decisão; ritmo e captura são lidos só no detalhe aberto.
+  const linhas = useMemo(
     () =>
       priorityRows(
         model,
@@ -370,14 +375,13 @@ function Painel({
           maxLead: lead.max,
         },
         crit,
-      ).map((r) => {
-        const pr = model.byKey.get(rowKey(r));
-        const rh = pr ? rhythmPooled(modelRitmo, r.date, r.category, base, crit) : null;
-        const hs = pr ? histContext(modelRitmo, pr, r.date, base) : null;
-        const cp = pr ? captureInfo(modelRitmo, pr, r.date, base) : null;
-        return { ...r, ritmo: rh, capture: cp, hist: hs, price: priceOf(r.date, r.category) };
-      }),
-    [model, modelRitmo, base, range, cat, lead, crit, priceOf],
+      ),
+    // `lead` é recriado a cada render: o que importa são os limites.
+    [model, base, range.from, range.to, cat, lead.min, lead.max, crit],
+  );
+  const base_rows = useMemo(
+    () => (pronto ? linhas.map((r) => ({ ...r, price: priceOf(r.date, r.category) })) : []),
+    [pronto, linhas, priceOf],
   );
   const mesa = useMemo(() => analisarMesa(payload), [payload]);
   const minimos = useMemo(() => precoMinimo(mesa, payload), [mesa, payload]);
@@ -510,12 +514,7 @@ function Painel({
     [infoPorDia, model, base],
   );
   const blocos = useMemo(
-    () =>
-      // Datas seguidas com a mesma ação mas nível diferente (ex.: Crítica × Atenção) ficam em blocos separados.
-      agruparBlocos(
-        filaRows.map(decisaoDe).filter((d): d is Decisao => d != null),
-        nivelDe,
-      ),
+    () => agruparBlocos(filaRows.map(decisaoDe).filter((d): d is Decisao => d != null)),
     [filaRows, decisaoDe],
   );
   const resumoDecisoes = useMemo(() => resumoDia(blocos), [blocos]);
@@ -533,7 +532,16 @@ function Painel({
     () => calendarioAcoes(rows.map(decisaoDe).filter((d): d is Decisao => d != null)),
     [rows, decisaoDe],
   );
-  const sel = selKey ? (base_rows.find((r) => rowKey(r) === selKey) ?? null) : null;
+  const sel = useMemo<LinhaTela | null>(() => {
+    const r = selKey ? base_rows.find((x) => rowKey(x) === selKey) : undefined;
+    if (!r) return null;
+    const pr = model.byKey.get(rowKey(r));
+    return {
+      ...r,
+      ritmo: pr ? rhythmPooled(modelRitmo, r.date, r.category, base, crit) : null,
+      capture: pr ? captureInfo(modelRitmo, pr, r.date, base) : null,
+    };
+  }, [selKey, base_rows, model, modelRitmo, base, crit]);
 
   return (
     <div className="space-y-4">
@@ -620,7 +628,7 @@ function Painel({
         <AvisoDadosParados fontes={fontes} geradoEm={geradoEm} />
       ) : null}
 
-      {snaps.isLoading || rates.isLoading ? (
+      {!pronto ? (
         <Card className="p-6 text-sm text-muted-foreground">
           Carregando cotações de mercado e a nossa tarifa… a fila aparece em seguida (sem elas, as
           decisões sairiam incompletas).
@@ -632,7 +640,7 @@ function Painel({
           range={range}
           base={base}
           crit={crit}
-          onTodas={() => setLeadKey("all")}
+          onTodas={() => aplicarAntecedencia("all")}
           onProximos={() =>
             aplicarPeriodo({ from: addDays(base, crit.leadInterv), to: addDays(base, 180) })
           }
@@ -979,7 +987,8 @@ function AjudaAntecedencia({ crit }: { crit: CritConfig }) {
           </AjudaItem>
         ))}
       <p>
-        A tela abre em D-{ACAO_DE} a D-{ACAO_ATE} (padrão): antes de D-{ACAO_DE} quase todas as
+        A tela abre em todas as antecedências, de hoje até a última data analisada. Para ver só a
+        janela de ação, escolha D-{ACAO_DE} a D-{ACAO_ATE}: antes de D-{ACAO_DE} quase todas as
         reservas já entraram e o preço pouco muda o resultado; até D-{ACAO_ATE} estão as datas em
         “Agora” e “Última chance” da maioria das categorias. As faixas são editáveis em “Níveis”.
       </p>
@@ -1334,8 +1343,8 @@ function Detalhe({
   row: LinhaTela | null;
   /** A mesma decisão da fila (ação, nível, pilares). */
   decisao: Decisao | null;
-  siblings: LinhaTela[];
-  onSwitch: (r: LinhaTela) => void;
+  siblings: LinhaBase[];
+  onSwitch: (r: LinhaBase) => void;
   onClose: () => void;
   model: PaceModel;
   modelRitmo: PaceModel;

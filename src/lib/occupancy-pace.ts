@@ -76,13 +76,22 @@ export const BENCH_LEVEL_LABEL: Record<BenchLevel, string> = {
   aniversario: "mesmo dia da semana em períodos anteriores",
 };
 
+// Datas viram número de dias (e voltam) com cache: a fila faz centenas de milhares dessas contas com os mesmos ~2 mil dias,
+// e criar um Date em cada uma era parte grande da espera para abrir a Prioridades.
+const diaNum = new Map<string, number>();
+const diaIso = new Map<number, string>();
+const numDe = (iso: string) => {
+  let v = diaNum.get(iso);
+  if (v === undefined) diaNum.set(iso, (v = Date.parse(`${iso}T00:00:00Z`) / 86400000));
+  return v;
+};
 export function addDays(iso: string, n: number) {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
+  const d = Math.floor(numDe(iso)) + n;
+  let v = diaIso.get(d);
+  if (v === undefined) diaIso.set(d, (v = new Date(d * 86400000).toISOString().slice(0, 10)));
+  return v;
 }
-export const daysBetween = (from: string, to: string) =>
-  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
+export const daysBetween = (from: string, to: string) => Math.round(numDe(to) - numDe(from));
 const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay();
 
 /**
@@ -321,16 +330,30 @@ export function benchmarkFor(
  *  - data comum: o mesmo dia da semana nos períodos anteriores (PERIODOS_ANTERIORES).
  */
 export type RefDates = { evento: string | null; posicao: number | null; datas: string[] };
+/** Datas de cada evento × posição, da mais recente à mais antiga: montado uma vez por calendário (antes, varrido a cada chamada). */
+const eventosPorCal = new WeakMap<PacePayload["cal"], Map<string, string[]>>();
+function datasDoEvento(cal: PacePayload["cal"], ev: string, rel: number): string[] {
+  let idx = eventosPorCal.get(cal);
+  if (!idx) {
+    idx = new Map();
+    for (const [d, c] of Object.entries(cal)) {
+      if (!c[1] || c[2] == null) continue;
+      const k = `${c[1]}|${c[2]}`;
+      const l = idx.get(k);
+      if (l) l.push(d);
+      else idx.set(k, [d]);
+    }
+    for (const l of idx.values()) l.sort().reverse();
+    eventosPorCal.set(cal, idx);
+  }
+  return idx.get(`${ev}|${rel}`) ?? [];
+}
 export function referenceDates(model: PaceModel, date: string, base: string): RefDates {
   const info = model.payload.cal[date];
   const ev = info?.[1] ?? null;
   const rel = info?.[2] ?? null;
   if (ev && rel != null) {
-    const datas = Object.entries(model.payload.cal)
-      .filter(([d, c]) => c[1] === ev && c[2] === rel && d < date && d < base)
-      .map(([d]) => d)
-      .sort()
-      .reverse();
+    const datas = datasDoEvento(model.payload.cal, ev, rel).filter((d) => d < date && d < base);
     return { evento: ev, posicao: rel, datas };
   }
   return { evento: null, posicao: null, datas: PERIODOS_ANTERIORES.map((n) => addDays(date, -n)) };
@@ -861,6 +884,8 @@ export function pickupCurve(model: PaceModel, rows: PaceRow[], date: string, bas
 export function usePace() {
   return useQuery({
     queryKey: ["pricing-occupancy-pace"],
+    // Publicado 1x por dia e pesa ~1,7 MB: não baixar de novo a cada troca de aba ou foco da janela.
+    staleTime: 5 * 60_000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("pricing_occupancy_pace")

@@ -26,7 +26,7 @@ const somaDias = (iso: string, n: number) => {
 export const ACAO_DE = 8;
 export const ACAO_ATE = 60;
 
-/** Período padrão da Prioridades e da Gestão de Ocupação: a janela de ação (D-8 a D-60). */
+/** Período padrão da Gestão de Ocupação: a janela de ação (D-8 a D-60). A Prioridades abre de hoje até o fim da base. */
 export const defaultRange = (today: string): Range => ({
   from: somaDias(today, ACAO_DE),
   to: somaDias(today, ACAO_ATE),

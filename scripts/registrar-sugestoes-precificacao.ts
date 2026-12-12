@@ -20,16 +20,13 @@ import { perfisPreco } from "@/lib/meta-faturamento";
 import {
   agruparBlocos,
   decidirHoje,
-  nivelDe,
-  NIVEL_DECISAO_TXT,
   sugestaoTxt,
   GRUPO_TXT,
   grupoDe,
   type Decisao,
 } from "@/lib/decisao";
 import { priorityRows, DEFAULT_CRIT } from "@/lib/prioridades";
-import { ACAO_ATE, ACAO_DE } from "@/lib/pricing-range";
-import { addDays, type PacePayload } from "@/lib/occupancy-pace";
+import type { PacePayload } from "@/lib/occupancy-pace";
 
 const TABELA = "pricing_suggestion_log";
 const LOTE = 500;
@@ -101,33 +98,33 @@ async function main() {
       gravadas += count ?? 0;
     }
 
-  // "Decidir hoje" na janela padrão da tela (D-8 a D-60), na mesma ordem dos cartões.
+  // "Decidir hoje" no período padrão da tela (de hoje até o fim da base), na mesma ordem dos cartões.
   const rows = priorityRows(
     model,
     payload.hoje,
     {
-      from: addDays(payload.hoje, ACAO_DE),
-      to: addDays(payload.hoje, ACAO_ATE),
+      from: payload.hoje,
+      to: payload.ate,
       category: null,
-      minLead: ACAO_DE,
-      maxLead: ACAO_ATE,
+      minLead: 0,
+      maxLead: 400,
     },
     DEFAULT_CRIT,
   );
   const ds = rows.map(decide).filter((d): d is Decisao => d != null);
-  const top = decidirHoje(agruparBlocos(ds, nivelDe), 10);
+  const top = decidirHoje(agruparBlocos(ds), 10);
   const linhasTop = top.map((b, i) => {
     const periodo = b.de === b.ate ? dataBR(b.de) : `${dataBR(b.de)}–${dataBR(b.ate)}`;
     const sug = sugestaoTxt(b, moeda);
-    return `| ${i + 1} | ${NIVEL_DECISAO_TXT[nivelDe(b.itens[0])]} | ${b.category} | ${periodo} | ${GRUPO_TXT[grupoDe(b.acao)]}${sug ? ` ${sug}` : ""} | D-${b.lead} |`;
+    return `| ${i + 1} | ${b.urgencia === "alta" ? "Crítica" : "Atenção"} | US$ ${Math.round(b.emJogo)} | ${b.category} | ${periodo} | ${GRUPO_TXT[grupoDe(b.acao)]}${sug ? ` ${sug}` : ""} | D-${b.lead} |`;
   });
   const resumo = [
     `## Fila de decisões de ${dataBR(payload.hoje)}`,
     "",
     `${linhas.length} sugestões na janela de ação${seco ? " (teste: nada gravado)" : `, ${gravadas} novas gravadas no registro`}.`,
     "",
-    "| # | Nível | Categoria | Retirada | Ação | Antecedência |",
-    "|---|---|---|---|---|---|",
+    "| # | Nível | Em jogo (14 dias) | Categoria | Retirada | Ação | Antecedência |",
+    "|---|---|---|---|---|---|---|",
     ...linhasTop,
     "",
   ].join("\n");

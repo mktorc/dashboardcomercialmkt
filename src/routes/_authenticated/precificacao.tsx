@@ -45,6 +45,7 @@ import {
   type PricingNavItem,
 } from "@/components/precificacao/PrecificacaoSidebar";
 import { guardPricingPage } from "@/lib/roles";
+import { usePace } from "@/lib/occupancy-pace";
 import { defaultRange, semanaRange, todayIso, type Range } from "@/lib/pricing-range";
 import { pricingTabDocument, splitPricingReport, type PricingTab } from "@/lib/pricing-report";
 
@@ -63,8 +64,9 @@ export const Route = createFileRoute("/_authenticated/precificacao")({
     typeof s["aba"] === "string" && (SECOES as readonly string[]).includes(s["aba"])
       ? { aba: s["aba"] as Section }
       : {},
-  // Só ao entrar na página: trocar de aba muda só o ?aba= ("stay") e não precisa refazer a checagem de acesso (até 3 consultas).
-  beforeLoad: ({ cause }) => (cause === "stay" ? undefined : guardPricingPage()),
+  // Só ao entrar na página: trocar de aba muda só o ?aba= ("stay") e não precisa refazer a checagem de acesso.
+  beforeLoad: ({ cause, context }) =>
+    cause === "stay" ? undefined : guardPricingPage(context.user),
   component: PricingHub,
 });
 
@@ -197,8 +199,12 @@ export function PricingHubView({
   const [aba, setAba] = useState<string | null>(null);
   const ativa = aba ?? parsed?.tabs[0]?.id ?? "";
 
-  // Período de retirada compartilhado entre Prioridades e Gestão de Ocupação: abre na janela de ação (D-8 a D-60).
-  const [range, setRange] = useState<Range>(() => defaultRange(todayIso()));
+  // Período de retirada compartilhado entre Prioridades e Gestão de Ocupação. Enquanto ninguém escolhe (null), cada aba abre no
+  // seu padrão: a Prioridades de hoje até a última data da base de ocupação; a Gestão na janela de ação (D-8 a D-60).
+  const [range, setRange] = useState<Range | null>(null);
+  const pace = usePace().data?.payload;
+  const rangeGestao = range ?? defaultRange(todayIso());
+  const rangeFila = range ?? (pace ? { from: pace.hoje, to: pace.ate } : rangeGestao);
   // A Competitividade lê o período como UMA locação (retirada → devolução): tem o seu, de 7 diárias.
   const [rangeComp, setRangeComp] = useState<Range>(() => semanaRange(todayIso()));
   const ultimaAtualizacao = useUltimaAtualizacaoPrecificacao();
@@ -220,7 +226,7 @@ export function PricingHubView({
   } | null>(null);
   // "Por quê?" de um pilar: a aba de apoio abre filtrada na data × categoria; `volta` guarda o período e a categoria da fila.
   const [foco, setFoco] = useState<
-    (FocoDecisao & { n: number; volta: { range: Range; cat: string | null } }) | null
+    (FocoDecisao & { n: number; volta: { range: Range | null; cat: string | null } }) | null
   >(null);
   // Links "Ver nas Prioridades" das abas de apoio: período e categoria (null = todas).
   const abrirPrioridades = (cat: string | null, r: Range) => {
@@ -323,7 +329,7 @@ export function PricingHubView({
           {secao === "prioridades" ? (
             <Prioridades
               key={catPrioridades?.n ?? 0}
-              range={range}
+              range={rangeFila}
               onRangeChange={setRange}
               categoriaInicial={catPrioridades?.cat ?? null}
               detalheInicial={catPrioridades?.sel ?? null}
@@ -338,7 +344,7 @@ export function PricingHubView({
           ) : secao === "gestao" ? (
             <GestaoOcupacao
               key={focoAqui?.n ?? 0}
-              range={range}
+              range={rangeGestao}
               onRangeChange={setRange}
               onAbrirPrioridades={abrirPrioridades}
               foco={focoAqui}

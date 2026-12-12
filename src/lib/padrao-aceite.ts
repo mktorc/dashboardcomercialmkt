@@ -258,20 +258,12 @@ export function ajustarBloco(
   return { bloco: { ...b, sugMin: f(b.sugMin), sugMax: f(b.sugMax) }, ajuste: aj };
 }
 
-/**
- * Reordena (ordem estável) pela posição original ponderada pelo fator do padrão, só DENTRO da mesma urgência: o padrão nunca põe
- * uma Atenção acima de uma Crítica (a ordem tem de bater com o nível do cartão).
- */
+/** Reordena pelo dinheiro em jogo multiplicado pelo fator do padrão (o que o usuário costuma ignorar desce; o que aceita sobe). */
 export function ordenarPorPadrao(lista: Bloco[], perfil: Perfil): Bloco[] {
   if (!perfil.config.pesoOrdem) return lista;
-  const n = lista.length;
-  const NV = { alta: 2, media: 1, baixa: 0 } as const;
   return lista
-    .map((b, i) => {
-      const l = lerPadrao(perfil, tipoDoBloco(b));
-      return { b, i, s: ((n - i) / n) * (l?.fator ?? 1) };
-    })
-    .sort((a, b) => NV[b.b.urgencia] - NV[a.b.urgencia] || b.s - a.s || a.i - b.i)
+    .map((b, i) => ({ b, i, s: b.prioridade * (lerPadrao(perfil, tipoDoBloco(b))?.fator ?? 1) }))
+    .sort((a, b) => b.s - a.s || a.i - b.i)
     .map((x) => x.b);
 }
 
