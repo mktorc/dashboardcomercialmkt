@@ -146,9 +146,9 @@ export function ResumoDecisoes({ r, moeda }: { r: ResumoDia; moeda: string }) {
                 </div>
               </TooltipTrigger>
               <TooltipContent className="max-w-xs text-xs">
-                Ganho extra ao subir o preço nas datas que estão vendendo acima do esperado: carros
-                acima do esperado × (preço sugerido − preço de hoje). É pequeno porque cada sugestão
-                sobe só um passo de cada vez (5% a 10%, conforme a antecedência).
+                Ganho extra ao subir o preço: carros acima do esperado × (preço sugerido − preço de
+                hoje). Nas datas no ritmo, contam os carros que ainda costumam entrar. É pequeno
+                porque cada sugestão sobe só um passo de cada vez (no máximo 25%).
                 {r.receitaPotencialTotal > r.receitaPotencial
                   ? ` Contando as datas ainda cedo: ${dinheiro(r.receitaPotencialTotal, moeda)}.`
                   : ""}

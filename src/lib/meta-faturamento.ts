@@ -155,6 +155,8 @@ export type MetaFaturamento = {
   /** Ano da meta (maior faturamento por veículo) e o faturamento dele (US$ por carro por dia). */
   anoMeta: string;
   revMeta: number;
+  /** Ocupação final do ano da meta (fração): separa "faturou menos por carro vendido" de "vai vender menos carros". */
+  occMeta?: number | null;
   /** Ano usado na previsão; null quando os dois empatam na parecença (média dos dois). */
   anoParecido: string | null;
   /** Ocupação que ainda costuma entrar daqui até a retirada (fração). */
@@ -270,6 +272,7 @@ export function metaFaturamento(
     tetoTarifa: teto != null ? Math.round(teto / fator) : null,
     anoMeta: esc.label,
     revMeta,
+    occMeta: esc.occFinalMedia,
     anoParecido: empate ? null : anos[0]!.ano,
     entra,
     occAtual,
@@ -355,4 +358,75 @@ export function textoSubir(
   if (r.porque === "mercado")
     return `${sobra}: o mercado está mais caro, subir até ele, ${de}${max}`;
   return `Vendendo à frente do melhor ano: subir ${de}. Se continuar à frente, sobe de novo na próxima rodada`;
+}
+
+/**
+ * Ocupação NO RITMO do melhor ano, mas faturamento previsto abaixo dele (pedido do comercial em 12/12): vender a mesma quantidade
+ * faturando menos é diária baixa, e os carros livres sobem um pouco. Só quando a falta vem mesmo da diária:
+ *  - "subir": cobramos menos por carro do que o melhor ano cobrou e nada pede para baixar;
+ *  - "esgotada": não há carro livre;
+ *  - "menos-carros": a previsão é terminar com menos carros do que aquele ano; preço maior afastaria ainda mais venda;
+ *  - "diaria-ok": a diária de hoje já está no nível daquele ano (a falta vem de reservas antigas ou de um carro a menos);
+ *  - "mercado" / "historico": já estamos acima do mercado ou da nossa melhor faixa, e a venda está só no ritmo.
+ */
+export type CasoNoRitmo =
+  "subir" | "esgotada" | "menos-carros" | "diaria-ok" | "mercado" | "historico";
+export type NoRitmo = { caso: CasoNoRitmo; pct: number; diariaMelhorAno: number };
+
+/** Diferença de carros no fim que ainda conta como "mesma quantidade": 5% da frota ou 1 carro, o que for maior (como no ritmo). */
+const MESMOS_CARROS = 0.05;
+
+export function analisarNoRitmo(
+  m: MetaFaturamento,
+  x: {
+    tarifa: number;
+    vagos: number;
+    /** Maior aumento de uma vez e menor mudança que vale a pena (%). */
+    passoPct: number;
+    minPct: number;
+    maisCaroQueMercado: boolean;
+    acimaDoHistorico: boolean;
+  },
+): NoRitmo | null {
+  if (m.sinal !== "abaixo" || m.occMeta == null || !(m.occMeta > 0) || !(m.diariaPaga > 0))
+    return null;
+  const diariaMelhorAno = m.revMeta / m.occMeta;
+  // Até a diária do melhor ano, sem passar dela; no máximo um passo por vez.
+  const pct = Math.min(x.passoPct, Math.floor((diariaMelhorAno / m.diariaPaga - 1) * 100 + 1e-9));
+  const menos = (m.occMeta - m.occPrevista) * m.frota;
+  const caso: CasoNoRitmo =
+    x.vagos <= 0
+      ? "esgotada"
+      : menos > Math.max(1, m.frota * MESMOS_CARROS) + 1e-9
+        ? "menos-carros"
+        : pct < x.minPct
+          ? "diaria-ok"
+          : x.maisCaroQueMercado
+            ? "mercado"
+            : x.acimaDoHistorico
+              ? "historico"
+              : "subir";
+  return { caso, pct: caso === "subir" ? pct : 0, diariaMelhorAno };
+}
+
+/** Frase do caso "no ritmo, faturando menos", com os números da data. */
+export function textoNoRitmo(m: MetaFaturamento, r: NoRitmo): string {
+  const diarias = `${usd(m.diariaPaga)} por carro alugado contra ${usd(r.diariaMelhorAno)} em ${m.anoMeta}`;
+  const menos = (m.occMeta! - m.occPrevista) * m.frota;
+  switch (r.caso) {
+    case "subir":
+      return `Vendendo no ritmo de ${m.anoMeta}, mas mais barato: ${diarias}`;
+    case "esgotada":
+      return `Todos os carros já estão reservados, com faturamento abaixo de ${m.anoMeta}: não há carro livre para vender mais caro`;
+    case "menos-carros":
+      return `Está no ritmo hoje, mas a previsão é terminar com ${Math.round(menos)} ${Math.round(menos) === 1 ? "carro" : "carros"} a menos que ${m.anoMeta}. Subir o preço afastaria mais venda`;
+    case "diaria-ok":
+      return menos > 0.5
+        ? `A diária já está no nível de ${m.anoMeta} (${diarias}). O que falta é vender mais 1 carro, não subir o preço`
+        : `A diária já está no nível de ${m.anoMeta} (${diarias}). A diferença vem das reservas já feitas, que saíram mais baratas`;
+    case "mercado":
+      return `Cobramos menos que em ${m.anoMeta} (${diarias}), mas já somos mais caros que o mercado e a venda está só no ritmo. Subir agora pode travar a venda`;
+    case "historico":
+      return `Cobramos menos que em ${m.anoMeta} (${diarias}), mas a tarifa já está acima da faixa que mais rendeu nesta época`;
+  }
 }

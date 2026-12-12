@@ -5,6 +5,7 @@
  */
 import {
   ACAO_TXT,
+  SUBIR_PASSO_PCT,
   TEXTO_MUDANCA_PEQUENA,
   TEXTO_PADRAO_NAO_BAIXAR,
   TEXTO_SEM_HISTORICO,
@@ -22,7 +23,7 @@ import {
   type Decisao,
   type SinalOcc,
 } from "./decisao";
-import { FATOR_PAGO_PADRAO } from "./meta-faturamento";
+import { FATOR_PAGO_PADRAO, META_TOLERANCIA } from "./meta-faturamento";
 
 export type Escolha = "baixar" | "manter" | "subir";
 export type Voto = Escolha | "sem-dado";
@@ -194,17 +195,41 @@ function concluirBaixar(b: Bloco, ano: string, cur: string): string {
 
 function concluirSubir(b: Bloco, ano: string, cur: string): string {
   const c = contaDoDia(b);
+  const d = proxima(b);
+  if (d.occ === "dentro") {
+    // Não está à frente: sobe porque cobramos menos que o melhor ano, ou porque a época costuma lotar.
+    const ganho = c ? ` Cada carro livre vendido paga ${dinheiro(c.dif, cur)} a mais por dia.` : "";
+    const r = d.noRitmo;
+    return r?.caso === "subir"
+      ? `Vendendo no ritmo ${deAno(ano)}, mas mais barato: o cliente paga ${dinheiro(media(nums(b.itens.map((x) => x.meta?.diariaPaga))), cur)} por dia, e ${/^\d/.test(ano) ? `em ${ano}` : "no melhor ano"} pagou ${dinheiro(media(nums(b.itens.map((x) => x.noRitmo?.diariaMelhorAno))), cur)}.${ganho}`
+      : `Vendendo no ritmo, numa época que costuma lotar: dá para subir um pouco.${ganho}`;
+  }
   if (!c) return "Vendendo à frente do ritmo: dá para cobrar mais pelos carros que restam.";
   const livres = Math.max(1, Math.round(c.livres));
-  const maisCaros = proxima(b).sinalMerc === "acima";
+  const maisCaros = d.sinalMerc === "acima";
   return `Vendendo à frente ${deAno(ano)}: ${livres === 1 ? "o carro livre que resta paga" : `os ${livres} carros livres que restam pagam`} ${dinheiro(c.dif, cur)} a mais por dia cada.${maisCaros ? " Já somos mais caros que o mercado e, mesmo assim, está vendendo." : ""}`;
+}
+
+/** No ritmo com o previsto abaixo da meta (na média do bloco, como a barra do cartão): o motivo de não subir. */
+function casoNoRitmo(b: Bloco) {
+  const ms = b.itens.flatMap((x) => (x.meta ? [x.meta] : []));
+  if (!ms.length) return null;
+  const alcanca =
+    media(ms.map((m) => m.revPrevista)) >= media(ms.map((m) => m.revMeta)) * (1 - META_TOLERANCIA);
+  if (alcanca) return null;
+  return proxima(b).noRitmo ?? b.itens.find((x) => x.noRitmo)?.noRitmo ?? null;
 }
 
 /** Motivo de manter, curto: sem repetir a previsão (que já está na linha do dinheiro). */
 function concluirManter(b: Bloco, ano: string): string {
   const d = b.itens.find((x) => x.manterMotivo) ?? proxima(b);
   const m = d.manterMotivo;
-  if (!m) return `Vendendo no ritmo ${deAno(ano)}: não há motivo para mexer no preço.`;
+  if (!m) {
+    const r = casoNoRitmo(b);
+    return r
+      ? frase(r.texto)
+      : `Vendendo no ritmo ${deAno(ano)}: não há motivo para mexer no preço.`;
+  }
   if (m.includes("o preço compensa"))
     return `Vendemos menos carros, mas a diária compensa: o faturamento previsto alcança ${ano}.`;
   if (m === TEXTO_MUDANCA_PEQUENA)
@@ -295,7 +320,12 @@ function detalhesDe(b: Bloco, cur: string): Leitura["detalhes"] {
   if (g === "baixar") {
     add("Se baixar", seBaixarTxt(b, cur));
     add("Por que este %", tamanhoTxt(b));
-  } else if (g === "subir" && d.metaMotivo?.includes(". Previsão:"))
+  } else if (g === "subir" && d.noRitmo?.caso === "subir")
+    add(
+      "Por que este %",
+      `sobe em direção à diária do melhor ano, no máximo ${SUBIR_PASSO_PCT}% por vez, porque a venda está no ritmo e não à frente`,
+    );
+  else if (g === "subir" && d.metaMotivo?.includes(". Previsão:"))
     add("Por que este %", d.metaMotivo.split(". Previsão:")[0]!.replace(/ \(\+\d+%\)/, ""));
   else if (d.limiteMotivo) add("Por que não baixar", d.limiteMotivo);
   if (d.travaLiberada)

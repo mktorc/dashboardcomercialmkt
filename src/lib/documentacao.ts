@@ -11,6 +11,7 @@ export type SecaoDocId =
   | "mercado"
   | "historico"
   | "decisao"
+  | "ritmo"
   | "baixar"
   | "desconto"
   | "aumento"
@@ -95,6 +96,14 @@ export const SECOES_DOC: SecaoDoc[] = [
     parteDe: ["meta", "previsto", "ocupacao"],
   },
   {
+    id: "ritmo",
+    titulo: "No ritmo, mas faturando menos",
+    grupo: "A decisão",
+    resumo:
+      "Se vendemos igual ao melhor ano e faturamos menos, a diária está baixa: o preço dos carros livres sobe um pouco.",
+    parteDe: ["decisao", "previsto", "ocupacao", "mercado", "historico"],
+  },
+  {
     id: "baixar",
     titulo: "Baixar ou revisar canais",
     grupo: "A decisão",
@@ -114,7 +123,7 @@ export const SECOES_DOC: SecaoDoc[] = [
     titulo: "Quanto subir",
     grupo: "A decisão",
     resumo: "Quanto maior o adiantamento, maior o aumento. Se vai faltar carro, sobe mais.",
-    parteDe: ["decisao", "ocupacao", "previsto"],
+    parteDe: ["decisao", "ritmo", "ocupacao", "previsto"],
   },
   {
     id: "travas",

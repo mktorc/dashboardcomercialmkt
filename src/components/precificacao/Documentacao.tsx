@@ -191,7 +191,7 @@ const CAMINHO: { pergunta: string; ids: SecaoDocId[] }[] = [
   { pergunta: "Quanto queremos faturar?", ids: ["meta"] },
   { pergunta: "Onde vamos terminar assim?", ids: ["previsto"] },
   { pergunta: "O que os sinais dizem?", ids: ["ocupacao", "mercado", "historico"] },
-  { pergunta: "Mexe no preço?", ids: ["decisao", "baixar"] },
+  { pergunta: "Mexe no preço?", ids: ["decisao", "ritmo", "baixar"] },
   { pergunta: "Quanto?", ids: ["desconto", "aumento", "travas"] },
   { pergunta: "Qual vem primeiro?", ids: ["quando", "confianca", "fila"] },
 ];
@@ -444,9 +444,9 @@ function Conteudo({
               [
                 "No ritmo",
                 <>
-                  <Acao g="manter">Manter</Acao>
+                  <Acao g="subir">Subir pouco</Acao> ou <Acao g="manter">manter</Acao>
                   <br />
-                  {L("aberto", "Este é um ponto em aberto")}
+                  Depende do que falta: {L("ritmo", "diária ou carros")}
                 </>,
                 <>
                   <Acao g="manter">Manter</Acao>
@@ -475,8 +475,9 @@ function Conteudo({
           </p>
           <p>
             Três situações saem do quadro quando a ocupação está no ritmo: época que costuma lotar e
-            mês que já esgotou cedo podem pedir para subir ({L("travas", "ver regras")}), e preço
-            bem acima do mercado e do nosso histórico pode pedir para baixar um pouco.
+            mês que já esgotou cedo podem pedir para subir mesmo com a meta no alvo (
+            {L("travas", "ver regras")}), e preço bem acima do mercado e do nosso histórico pode
+            pedir para baixar um pouco.
           </p>
           <p>
             Categoria que não vendeu nesta época nos anos anteriores não tem meta. Nesse caso o
@@ -484,6 +485,76 @@ function Conteudo({
           </p>
         </>
       );
+    case "ritmo": {
+      const casos: [string, ReactNode, ReactNode][] = [
+        [
+          "Vamos vender a mesma quantidade de carros, cobrando menos que o melhor ano",
+          <Acao key="a" g="subir">
+            Subir até {SUBIR_PASSO_PCT}%
+          </Acao>,
+          "Vender igual e faturar menos é diária baixa",
+        ],
+        [
+          "A previsão é terminar com menos carros",
+          <Acao key="b" g="manter">
+            Manter
+          </Acao>,
+          "Falta venda. Preço maior afastaria mais clientes",
+        ],
+        [
+          "A diária de hoje já é a do melhor ano",
+          <Acao key="c" g="manter">
+            Manter
+          </Acao>,
+          "A diferença vem de reservas antigas, mais baratas, ou de um carro a menos",
+        ],
+        [
+          "Já somos mais caros que o mercado, ou acima da nossa melhor faixa",
+          <Acao key="d" g="manter">
+            Manter
+          </Acao>,
+          "A venda está só no ritmo: subir poderia travar",
+        ],
+        [
+          "Não há carro livre",
+          <Acao key="e" g="manter">
+            Manter
+          </Acao>,
+          "Não há o que vender mais caro",
+        ],
+      ];
+      return (
+        <>
+          <p>
+            Chegamos aqui com a {L("ocupacao", "ocupação")} no ritmo e o {L("previsto", "previsto")}{" "}
+            abaixo da {L("meta", "meta")}. O faturamento por carro é a quantidade vendida vezes a
+            diária, então falta quantidade, diária ou as duas. Para saber, calculamos:
+          </p>
+          <Conta>
+            Diária do melhor ano = faturamento por carro ÷ ocupação com que ele terminou
+          </Conta>
+          <p>
+            Exemplo: o melhor ano rendeu US$ 134 por carro e terminou com 93% da frota alugada. Cada
+            carro alugado pagou US$ 144. Se hoje o cliente paga US$ 126, estamos vendendo mais
+            barato.
+          </p>
+          <Tabela
+            legenda="O que fazer com a ocupação no ritmo e o previsto abaixo da meta"
+            colunas={["O que está acontecendo", "Decisão", "Por quê"]}
+            linhas={casos}
+          />
+          <p>
+            “Mesma quantidade” aceita até 1 carro ou 5% da frota de diferença, o que for maior. O
+            aumento vai em direção à diária do melhor ano e nunca passa dela. É menor que o de quem
+            está à frente, porque aqui a procura não está sobrando.
+          </p>
+          <p>
+            Se depois do aumento a venda sair do ritmo, a data passa para “atrás” e a decisão é
+            refeita por {L("baixar", "baixar ou revisar canais")}.
+          </p>
+        </>
+      );
+    }
     case "baixar":
       return (
         <>
@@ -575,6 +646,10 @@ function Conteudo({
     case "aumento":
       return (
         <>
+          <p>
+            <b>Vendendo à frente do melhor ano</b>, o tamanho sai do adiantamento da{" "}
+            {L("ocupacao", "ocupação")}:
+          </p>
           <Tabela
             legenda="Aumento pelo adiantamento da ocupação"
             colunas={["Adiantamento", "Aumento de pelo menos"]}
@@ -591,8 +666,13 @@ function Conteudo({
             pagaram já pagaram nesta época, ou até o preço do mercado, o que for maior.
           </p>
           <p>
-            Todo aumento é de pelo menos US$ {SUBIR_MIN_USD} e no máximo {SUBIR_MAX_PCT}% de uma
-            vez. Se continuar vendendo à frente, a próxima rodada sobe de novo.
+            À frente, todo aumento é de pelo menos US$ {SUBIR_MIN_USD} e no máximo {SUBIR_MAX_PCT}%
+            de uma vez. Se continuar vendendo à frente, a próxima rodada sobe de novo.
+          </p>
+          <p>
+            <b>Vendendo no ritmo, mas mais barato que o melhor ano</b>, o aumento é de{" "}
+            {d.minMudancaPct}% a {SUBIR_PASSO_PCT}%, até a diária daquele ano.{" "}
+            {L("ritmo", "Ver quando vale")}.
           </p>
         </>
       );
@@ -845,22 +925,11 @@ function Conteudo({
       return (
         <>
           <p>
-            Escrever a lógica inteira mostrou estes pontos. Nenhum foi alterado: são decisões suas.
-            As contagens são de 12/12/2026, em 1.267 combinações de data e categoria.
+            Pontos que a lógica ainda não resolve. Nenhum muda sem uma decisão sua. As contagens são
+            de 12/12/2026, em 1.267 combinações de data e categoria.
           </p>
           <Passos
             itens={[
-              {
-                nome: "No ritmo, mas faturando menos",
-                texto: (
-                  <>
-                    Quando a ocupação está no ritmo, mantemos o preço mesmo com o previsto abaixo da
-                    meta. Isso acontece em 230 casos, 35 deles com a janela de venda aberta. Se
-                    vendemos a mesma quantidade e faturamos menos, a diária está baixa. Pela lógica
-                    da {L("meta", "meta")}, os carros livres deveriam subir um pouco.
-                  </>
-                ),
-              },
               {
                 nome: "Um concorrente vale como mercado",
                 texto: (

@@ -6,16 +6,19 @@
 import { positionOf, equivalenceAlert } from "./competitiveness-view";
 import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captura-categoria";
 import {
+  analisarNoRitmo,
   FATOR_PAGO_PADRAO,
   tarifaSubir,
   textoMeta,
+  textoNoRitmo,
   textoSubir,
   type MetaFaturamento,
+  type NoRitmo,
 } from "./meta-faturamento";
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-12.2"; // 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-12.3"; // 12-12.3: ocupação no ritmo com faturamento previsto abaixo da meta → Subir até 8% rumo à diária do melhor ano, só quando a falta vem da diária (mesma quantidade de carros, sem mercado nem histórico pedindo baixar). 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -755,6 +758,8 @@ export type Decisao = DecisaoEntrada & {
   degrauPct?: number | null;
   /** Meta de faturamento: previsão até a data contra o faturamento por veículo do melhor ano. */
   metaMotivo?: string | null;
+  /** No ritmo do melhor ano, mas com o faturamento previsto abaixo dele: por que sobe, ou por que não. */
+  noRitmo?: (NoRitmo & { texto: string }) | null;
   /** Mudança recente no mesmo sentido: Manter até ela agir. */
   aguardandoMotivo?: string | null;
   /** 15 p.p.+ abaixo: a trava "já esgotou cedo"/"época que lota" foi liberada. */
@@ -911,9 +916,11 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   // Meta de faturamento (passar o faturamento por veículo do melhor ano), o quadro de 4 casos:
   //  ocupação à frente do melhor ano → Subir (faturando acima ou não: a demanda aguenta preço maior);
   //  ocupação atrás, mas o faturamento previsto passa ou fica no alvo → Manter (o preço compensa);
-  //  ocupação atrás e o faturamento previsto não chega → segue a regra do Baixar (travas, degraus, piso).
+  //  ocupação atrás e o faturamento previsto não chega → segue a regra do Baixar (travas, degraus, piso);
+  //  ocupação no ritmo e o faturamento previsto não chega → Subir um pouco, se a falta vem da diária (ver analisarNoRitmo).
   let metaMotivo: string | null = null;
   let subirPelaMeta = false;
+  let noRitmo: Decisao["noRitmo"] = null;
   if (e.meta && e.tarifa != null && !verificarMotivo) {
     metaMotivo = textoMeta(e.meta);
     if (e.occ === "acima" && e.vagos <= 0) {
@@ -946,6 +953,23 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       regra = { acao: "manter", forca: "media", umPilar: regra.umPilar };
       sugerido = null;
       manterMotivo = `abaixo do esperado em ocupação, mas o preço compensa. ${metaMotivo}`;
+    } else if (e.occ === "dentro" && regra.acao === "manter") {
+      const r = analisarNoRitmo(e.meta, {
+        tarifa: e.tarifa,
+        vagos: e.vagos,
+        passoPct: SUBIR_PASSO_PCT,
+        minPct: cfg.minMudancaPct ?? DECISAO_PADRAO.minMudancaPct!,
+        maisCaroQueMercado: sinalMerc === "acima",
+        acimaDoHistorico: sinalHist === "acima",
+      });
+      if (r) noRitmo = { ...r, texto: textoNoRitmo(e.meta, r) };
+      if (r?.caso === "subir") {
+        // Dólar cheio para baixo: não passa do passo nem da diária do melhor ano.
+        const v = Math.floor(e.tarifa * (1 + r.pct / 100));
+        regra = { acao: "subir-pouco", forca: "media", umPilar: regra.umPilar };
+        sugerido = { min: v, max: v, alvo: { de: v, ate: v }, centro: v, passoPct: r.pct };
+        metaMotivo = `${noRitmo!.texto}. ${metaMotivo}`;
+      }
     }
   }
   const gp = grupoDe(regra.acao);
@@ -1245,7 +1269,13 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   else if (evPickup === "favor" && conf.nivel === "media" && !manterMotivo && !padraoMotivo)
     conf = { nivel: "alta", motivos: [] };
   const carros = e.gapCarros ?? 0;
-  const rc = receitas(regra.acao, carros, e.tarifa, sugerido);
+  // Subir com a ocupação no ritmo: não há carros "a mais"; o ganho vem dos que ainda costumam entrar.
+  const rc = receitas(
+    regra.acao,
+    e.occ === "dentro" && grupoDe(regra.acao) === "subir" ? carrosPorVir(e) : carros,
+    e.tarifa,
+    sugerido,
+  );
   const receita = rc.risco + rc.potencial;
   const emJogo = dinheiroEmJogo({ ...e, acao: regra.acao, sugerido });
   const prioridade = emJogo * PESO_CONFIANCA[conf.nivel];
@@ -1262,6 +1292,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     epocaMotivo,
     forteMotivo,
     metaMotivo,
+    noRitmo,
     pisoMotivo,
     limiteMotivo,
     degrauPct: forteMotivo && grupoDe(regra.acao) === "baixar" ? piso : null,
@@ -1539,7 +1570,9 @@ export function evidencias(d: Pick<Decisao, "acao" | "occ" | "sinalHist" | "sina
         : g === "subir"
           ? d.occ === "acima"
             ? "favor"
-            : "contra"
+            : d.occ === "dentro"
+              ? "neutro" // no ritmo: não pede subir nem baixar
+              : "contra"
           : g === "manter"
             ? d.occ === "dentro"
               ? "favor"
@@ -2060,6 +2093,7 @@ export function explicarConfianca(
         | "padraoMotivo"
         | "manterMotivo"
         | "epocaMotivo"
+        | "noRitmo"
         | "forteMotivo"
         | "travaLiberada"
         | "aguardandoMotivo"
@@ -2169,6 +2203,11 @@ export function explicarConfianca(
     linhas.push(linha("Pickup da categoria", evP, txt, false));
   }
   const n = d.confianca.nivel;
+  if (d.noRitmo?.caso === "subir" && g === "subir")
+    return {
+      resumo: `Confiança ${nivel}: a ação vem da diária do melhor ano. Vendemos no mesmo ritmo, cobrando menos.${n === "baixa" ? " Um dos sinais aponta para o lado contrário: confira antes de seguir." : ""}`,
+      linhas: [`${d.noRitmo.texto}.`, ...linhas],
+    };
   const atraso = [d.forteMotivo, d.travaLiberada, d.pisoMotivo]
     .filter((x): x is string => !!x)
     .map((x) => `${x.charAt(0).toUpperCase()}${x.slice(1)}.`);

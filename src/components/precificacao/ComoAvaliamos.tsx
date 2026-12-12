@@ -84,11 +84,13 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
         <AjudaItem nome="Subir">
           vendendo à frente do melhor ano e com carro livre, mesmo já acima do mercado: pelo menos{" "}
           {SUBIR_PASSO_PCT}%, {SUBIR_MEDIO_PCT}% a partir de {SUBIR_MEDIO_PP} p.p. e{" "}
-          {d.subirFortePct}% a partir de {d.subirFortePp} p.p.
+          {d.subirFortePct}% a partir de {d.subirFortePp} p.p. Vendendo no ritmo, mas com a diária
+          abaixo da do melhor ano: até {SUBIR_PASSO_PCT}%, se nem o mercado nem o histórico pedem
+          baixar.
         </AjudaItem>
         <AjudaItem nome="Manter">
-          ocupação dentro da esperada, ou abaixo dela com o faturamento previsto já no alvo do
-          melhor ano.
+          ocupação dentro da esperada sem diária para recuperar, ou abaixo dela com o faturamento
+          previsto já no alvo do melhor ano.
         </AjudaItem>
         <AjudaItem nome="Verificar dados">sem mercado e sem histórico para comparar.</AjudaItem>
         <AjudaItem nome="Agora / Última chance">
