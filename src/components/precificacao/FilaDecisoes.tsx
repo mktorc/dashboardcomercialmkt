@@ -905,22 +905,21 @@ function Cartao({
           </div>
           <TituloDecisao l={l} />
         </div>
-        {b.emJogo > 0 ? (
+        {l.jogo ? (
           <Tooltip>
             <TooltipTrigger asChild>
               <div className="cursor-help text-right" onClick={(e) => e.stopPropagation()}>
-                <div className="text-lg font-semibold tabular-nums">
-                  {dinheiro(b.emJogo, moeda)}
-                </div>
-                <div className="text-xs text-muted-foreground">em jogo em 14 dias</div>
+                <div className="font-semibold tabular-nums">{l.jogo.titulo}</div>
+                <div className="text-xs tabular-nums text-muted-foreground">{l.jogo.parte}</div>
               </div>
             </TooltipTrigger>
             <TooltipContent className="max-w-xs text-xs">
               {grupo === "subir"
-                ? "O aumento de preço nos carros que ainda dá para vender"
-                : "Quanto falta para a meta nestas datas, limitado ao que os carros que ainda dá para vender pagariam"}
-              , na parte das reservas que costuma entrar nos próximos 14 dias. É a ordem da fila;
-              quando os sinais se contradizem, vale menos na ordem.
+                ? "Em cima: o aumento de preço nos carros que ainda dá para vender nestas datas."
+                : "Em cima: quanto o faturamento previsto fica abaixo da meta, somando a frota e os dias deste cartão."}{" "}
+              Embaixo: a parte que se decide nas reservas dos próximos 14 dias, limitada aos carros
+              que ainda dá para vender. É esse valor de baixo que ordena a fila; quando os sinais se
+              contradizem, vale menos na ordem.
             </TooltipContent>
           </Tooltip>
         ) : null}
@@ -1351,8 +1350,8 @@ export function FilaDecisoes({
                 <div>
                   <h3 className="text-sm font-semibold">Decidir hoje</h3>
                   <p className="text-xs text-muted-foreground">
-                    Do maior para o menor dinheiro em jogo nos próximos 14 dias; quando um sinal
-                    falta ou contradiz os outros, a decisão desce na ordem
+                    Primeiro onde mais dinheiro depende das vendas dos próximos 14 dias; quando um
+                    sinal falta ou contradiz os outros, a decisão desce na ordem
                   </p>
                 </div>
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">

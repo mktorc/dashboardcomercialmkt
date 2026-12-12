@@ -41,33 +41,42 @@ export function TituloDecisao({ l }: { l: Leitura }) {
   );
 }
 
-/** A meta: faturamento por carro por dia previsto × o do melhor ano. */
+/** A meta em três números, na mesma barra: já reservado hoje → previsto → o melhor ano. Tudo em faturamento por carro por dia. */
 function LinhaMeta({ m, moeda }: { m: NonNullable<Leitura["meta"]>; moeda: string }) {
-  const ano = /^\d/.test(m.ano) ? `melhor ano (${m.ano})` : m.ano;
+  const ano = /^\d/.test(m.ano) ? `melhor ano, ${m.ano}` : m.ano;
+  const largura = (v: number) =>
+    `${m.alvo > 0 ? Math.min(100, Math.max(0, (v / m.alvo) * 100)) : 0}%`;
+  const cor = m.bate ? "bg-emerald-500" : "bg-amber-500";
   return (
     <div className="space-y-1.5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span>
-          Previsto <b className="tabular-nums">{dinheiro(m.previsto, moeda)}</b> por carro/dia
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="inline-flex items-center gap-1.5">
+          <span className={`size-2 rounded-full ${cor}`} aria-hidden />
+          Hoje <b className="tabular-nums">{dinheiro(m.hoje, moeda)}</b>
         </span>
-        <span className="text-muted-foreground">
-          Meta: {ano}, <b className="tabular-nums text-foreground">{dinheiro(m.alvo, moeda)}</b>
+        <span className="inline-flex items-center gap-1.5">
+          <span className={`size-2 rounded-full opacity-40 ${cor}`} aria-hidden />
+          Previsto <b className="tabular-nums">{dinheiro(m.previsto, moeda)}</b>
+        </span>
+        <span>
+          Meta <b className="tabular-nums">{dinheiro(m.alvo, moeda)}</b>{" "}
+          <span className="text-muted-foreground">({ano})</span>
         </span>
       </div>
       <div
-        className="h-2 overflow-hidden rounded-full bg-muted"
+        className="relative h-2 overflow-hidden rounded-full bg-muted"
         role="img"
-        aria-label={`${Math.round(m.pct)}% da meta`}
+        aria-label={`Hoje ${dinheiro(m.hoje, moeda)}, previsto ${dinheiro(m.previsto, moeda)}, meta ${dinheiro(m.alvo, moeda)} por carro por dia`}
       >
         <div
-          className={`h-full rounded-full ${m.bate ? "bg-emerald-500" : "bg-amber-500"}`}
-          style={{ width: `${Math.min(100, Math.max(2, m.pct))}%` }}
+          className={`absolute inset-y-0 left-0 opacity-40 ${cor}`}
+          style={{ width: largura(m.previsto) }}
         />
+        <div className={`absolute inset-y-0 left-0 ${cor}`} style={{ width: largura(m.hoje) }} />
       </div>
       <div className="text-xs text-muted-foreground">
-        {m.bate
-          ? `${Math.round(m.pct)}% da meta no ritmo e preço de hoje`
-          : `${Math.round(m.pct)}% da meta no ritmo e preço de hoje: faltam ${dinheiro(Math.max(1, Math.round(m.alvo) - Math.round(m.previsto)), moeda)} por carro/dia`}
+        Faturamento por carro por dia, na frota toda. Hoje = já reservado; previsto = com o que
+        ainda costuma entrar, no preço atual ({Math.round(m.pct)}% da meta).
       </div>
     </div>
   );

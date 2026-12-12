@@ -8,6 +8,8 @@ import {
   TEXTO_MUDANCA_PEQUENA,
   TEXTO_PADRAO_NAO_BAIXAR,
   TEXTO_SEM_HISTORICO,
+  carrosPorVir,
+  dataCurta,
   difFaixaPct,
   dinheiro,
   grupoDe,
@@ -46,8 +48,17 @@ export type Leitura = {
   para: string | null;
   /** O que fazer além do preço ("revisar canais e demanda", "conferir os dados"). */
   alem: string | null;
-  /** Faturamento por carro por dia: previsto no ritmo e preço de hoje × o do melhor ano. null sem meta. */
-  meta: { previsto: number; alvo: number; ano: string; pct: number; bate: boolean } | null;
+  /** Faturamento por carro por dia: já reservado hoje, previsto no ritmo e preço de hoje e o do melhor ano. null sem meta. */
+  meta: {
+    hoje: number;
+    previsto: number;
+    alvo: number;
+    ano: string;
+    pct: number;
+    bate: boolean;
+  } | null;
+  /** O dinheiro do bloco inteiro (frota × dias) e a parte que depende das vendas dos próximos 14 dias (a ordem da fila). */
+  jogo: { titulo: string; parte: string } | null;
   sinais: SinalLeitura[];
   conclusao: string;
   /** Linhas do "ver detalhes", cada uma com o assunto. */
@@ -234,6 +245,37 @@ function detalhesDe(b: Bloco): Leitura["detalhes"] {
   return out;
 }
 
+/** "Faltam US$ 1.200 para a meta" / "US$ 384 dependem das vendas até 26/12". Subir: o ganho do aumento. */
+function dinheiroDoBloco(b: Bloco, cur: string): Leitura["jogo"] {
+  if (b.emJogo < 0.5) return null;
+  const d = proxima(b);
+  const em14 = new Date(Date.parse(`${d.date}T00:00:00Z`) + (14 - d.lead) * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const ate = dataCurta(em14 < b.ate ? em14 : b.ate);
+  const soma = (f: (x: Decisao) => number) => b.itens.reduce((s, x) => s + f(x), 0);
+  if (grupoDe(b.acao) === "subir") {
+    const ganho = soma((x) =>
+      x.tarifa == null || !x.sugerido
+        ? 0
+        : carrosPorVir(x) *
+          Math.max(0, x.sugerido.min - x.tarifa) *
+          (x.meta ? x.meta.diariaPaga / x.tarifa : FATOR_PAGO_PADRAO),
+    );
+    return {
+      titulo: `${dinheiro(ganho, cur)} a mais com o aumento`,
+      parte: `${dinheiro(b.emJogo, cur)} nas vendas até ${ate}`,
+    };
+  }
+  const falta = soma((x) =>
+    x.meta ? Math.max(0, x.meta.revMeta - x.meta.revPrevista) * x.frota : 0,
+  );
+  const parte = `${dinheiro(b.emJogo, cur)} dependem das vendas até ${ate}`;
+  return falta > 0 && b.itens.every((x) => x.meta)
+    ? { titulo: `Faltam ${dinheiro(falta, cur)} para a meta`, parte }
+    : { titulo: `${dinheiro(b.emJogo, cur)} em jogo`, parte: `nas vendas até ${ate}` };
+}
+
 export function lerDecisao(b: Bloco, cur = "USD"): Leitura {
   const g = grupoDe(b.acao);
   const escolha: Escolha = g === "baixar" || g === "subir" ? g : "manter";
@@ -248,6 +290,7 @@ export function lerDecisao(b: Bloco, cur = "USD"): Leitura {
   const metas = b.itens.flatMap((x) => (x.meta ? [x.meta] : []));
   const anos = [...new Set(metas.map((m) => m.anoMeta))];
   const ano = anos.length === 1 ? anos[0]! : "o melhor ano";
+  const hoje = metas.length ? media(metas.map((m) => m.revJa)) : 0;
   const previsto = metas.length ? media(metas.map((m) => m.revPrevista)) : 0;
   const alvo = metas.length ? media(metas.map((m) => m.revMeta)) : 0;
   // Categoria nova ou parada nesta época nos anos anteriores: não há meta, e é isso que falta (não uma cotação).
@@ -278,8 +321,16 @@ export function lerDecisao(b: Bloco, cur = "USD"): Leitura {
           ? `conferir: ${verificar.curto}`
           : null,
     meta: metas.length
-      ? { previsto, alvo, ano, pct: alvo > 0 ? (previsto / alvo) * 100 : 0, bate: previsto >= alvo }
+      ? {
+          hoje,
+          previsto,
+          alvo,
+          ano,
+          pct: alvo > 0 ? (previsto / alvo) * 100 : 0,
+          bate: previsto >= alvo,
+        }
       : null,
+    jogo: dinheiroDoBloco(b, cur),
     sinais: [sinalOcupacao(b), sinalDoMercado(b, cur), sinalDoHistorico(b, cur)],
     conclusao:
       escolha === "baixar"
