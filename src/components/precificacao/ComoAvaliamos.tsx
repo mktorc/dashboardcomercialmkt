@@ -1,7 +1,8 @@
+import { Link } from "@tanstack/react-router";
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { JANELA_PADRAO } from "@/lib/captura-categoria";
 import { DEFAULT_PRICE_BANDS, MAX_AGE_DAYS } from "@/lib/competitiveness";
-import { regrasDe } from "@/lib/decisao";
+import { regrasDe, SUBIR_MEDIO_PCT, SUBIR_MEDIO_PP, SUBIR_PASSO_PCT } from "@/lib/decisao";
 import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
 import { CFG, MIN_BASE_SEMANA } from "@/lib/demanda-preco";
 import { DEFAULT_BANDS } from "@/lib/occupancy-pace";
@@ -51,7 +52,8 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
           {d.baixarMedioPp} a {d.baixarFortePp} p.p. abaixo: pelo menos {d.baixarMedioPct}% (com{" "}
           {d.baixarMedioCarros}+ carros a menos). {d.baixarFortePp} p.p. ou mais: pelo menos{" "}
           {d.baixarFortePct}% (com {d.baixarForteCarros}+ carros). Nesses dois degraus, Revisar
-          canais vira Baixar mesmo com o preço já abaixo do mercado.
+          canais vira Baixar, menos quando já somos mais baratos que o mercado com cotação
+          confiável.
         </AjudaItem>
         <AjudaItem nome="Pickup muito atrás">
           categoria com {Math.round(d.pickupMuitoAtras * 100)}% ou menos das reservas do ano
@@ -80,13 +82,13 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
           Subir ou Baixar menos de {d.minMudancaPct}% vira Manter: não muda a venda.
         </AjudaItem>
         <AjudaItem nome="Subir">
-          ocupação acima com tarifa abaixo do mercado (ou alinhada e não acima do histórico). Passo
-          de até {d.passoMaxPct}%, menor quando ainda falta entrar muita reserva (curva de captura).{" "}
-          {d.subirFortePp} p.p. ou mais acima do esperado: pelo menos {d.subirFortePct}%, salvo se
-          já estamos {d.mercadoMuitoPct}% ou mais acima do mercado.
+          vendendo à frente do melhor ano e com carro livre, mesmo já acima do mercado: pelo menos{" "}
+          {SUBIR_PASSO_PCT}%, {SUBIR_MEDIO_PCT}% a partir de {SUBIR_MEDIO_PP} p.p. e{" "}
+          {d.subirFortePct}% a partir de {d.subirFortePp} p.p.
         </AjudaItem>
         <AjudaItem nome="Manter">
-          ocupação dentro da esperada, ou acima já com tarifa acima do mercado.
+          ocupação dentro da esperada, ou abaixo dela com o faturamento previsto já no alvo do
+          melhor ano.
         </AjudaItem>
         <AjudaItem nome="Verificar dados">sem mercado e sem histórico para comparar.</AjudaItem>
         <AjudaItem nome="Agora / Última chance">
@@ -96,6 +98,13 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
         <AjudaItem nome="Promoção aérea">
           passagem em promoção com ida na data: espere mais procura; segure antes de baixar.
         </AjudaItem>
+        <Link
+          to="/precificacao"
+          search={{ aba: "documentacao" }}
+          className="inline-block pt-1 font-medium text-link hover:underline"
+        >
+          Ver a lógica completa na Documentação
+        </Link>
       </Ajuda>
     );
   if (secao === "resultados")

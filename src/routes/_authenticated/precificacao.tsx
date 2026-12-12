@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  BookOpen,
   CalendarDays,
   CalendarRange,
   ClipboardCheck,
@@ -32,6 +33,7 @@ import { OcupacaoEsperada } from "@/components/precificacao/OcupacaoEsperada";
 import { DemandaPreco } from "@/components/precificacao/DemandaPreco";
 import { ResultadoDecisoes } from "@/components/precificacao/ResultadoDecisoes";
 import { RegrasPrecificacao } from "@/components/precificacao/RegrasPrecificacao";
+import { Documentacao } from "@/components/precificacao/Documentacao";
 import { ComoAvaliamos } from "@/components/precificacao/ComoAvaliamos";
 import {
   ABA_DO_PILAR,
@@ -93,6 +95,7 @@ const SECOES = [
   "competitividade",
   "demanda",
   "regras",
+  "documentacao",
   "estudo",
 ] as const;
 type Section = (typeof SECOES)[number];
@@ -108,6 +111,7 @@ const NAV: PricingNavItem<Section>[] = [
   { key: "competitividade", label: "Competitividade", icon: Swords },
   { key: "demanda", label: "Demanda & Preço", icon: TrendingUp },
   { key: "regras", label: "Regras", icon: SlidersHorizontal },
+  { key: "documentacao", label: "Documentação", icon: BookOpen },
   ...(SHOW_ESTUDO ? [{ key: "estudo" as const, label: "Estudo", icon: FileText }] : []),
 ];
 
@@ -274,7 +278,8 @@ export function PricingHubView({
   return (
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
       <PrecificacaoSidebar items={NAV} active={secao} onSelect={setSecao} />
-      <main className="min-w-0 flex-1 overflow-x-hidden">
+      {/* clip (não hidden): hidden vira uma área de rolagem e quebraria o índice fixo da Documentação. */}
+      <main className="min-w-0 flex-1 overflow-x-clip">
         <header
           className="flex flex-wrap items-end justify-between gap-4 border-b border-border px-4 py-4 sm:px-6 sm:py-5"
           style={{ background: "var(--gradient-brand)" }}
@@ -294,19 +299,21 @@ export function PricingHubView({
                   ? "Orlando: demanda de brasileiros (NTTO) × nossas locações e preço."
                   : secao === "prioridades"
                     ? "O que decidir hoje, cruzando ocupação, nosso histórico de preço e mercado."
-                    : secao === "regras"
-                      ? "Os números que a decisão usa: degraus, mínimos e piso por categoria. Mudou aqui, muda em todas as abas."
-                      : secao === "resultados"
-                        ? "O que aconteceu com a ocupação depois das sugestões da fila: seguidas × não seguidas."
-                        : secao === "mesa"
-                          ? "Os dois lados do erro de preço no passado (vender barato demais e ficar com carro parado) e se estão se repetindo agora."
-                          : secao === "faixa-preco"
-                            ? "Nossa diária por época: que faixa de preço rendeu mais faturamento por veículo."
-                            : secao === "competitividade"
-                              ? "Nossa tarifa de tabela contra os preços coletados dos concorrentes."
-                              : secao === "gestao"
-                                ? "Ocupação atual contra a esperada: o melhor dos 2 últimos anos na mesma semana e antecedência (meta, não previsão)."
-                                : "Ocupação atual e esperada por categoria, data a data."}
+                    : secao === "documentacao"
+                      ? "A lógica por trás de cada sugestão: critérios, contas e o que ainda não fecha."
+                      : secao === "regras"
+                        ? "Os números que a decisão usa: degraus, mínimos e piso por categoria. Mudou aqui, muda em todas as abas."
+                        : secao === "resultados"
+                          ? "O que aconteceu com a ocupação depois das sugestões da fila: seguidas × não seguidas."
+                          : secao === "mesa"
+                            ? "Os dois lados do erro de preço no passado (vender barato demais e ficar com carro parado) e se estão se repetindo agora."
+                            : secao === "faixa-preco"
+                              ? "Nossa diária por época: que faixa de preço rendeu mais faturamento por veículo."
+                              : secao === "competitividade"
+                                ? "Nossa tarifa de tabela contra os preços coletados dos concorrentes."
+                                : secao === "gestao"
+                                  ? "Ocupação atual contra a esperada: o melhor dos 2 últimos anos na mesma semana e antecedência (meta, não previsão)."
+                                  : "Ocupação atual e esperada por categoria, data a data."}
             </p>
           </div>
           <div className="shrink-0">
@@ -339,6 +346,8 @@ export function PricingHubView({
             <ResultadoDecisoes />
           ) : secao === "regras" ? (
             <RegrasPrecificacao />
+          ) : secao === "documentacao" ? (
+            <Documentacao onAbrirAba={setSecao} />
           ) : secao === "ocupacao" ? (
             <OcupacaoEsperada />
           ) : secao === "gestao" ? (
