@@ -3,7 +3,16 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ArrowLeft, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  Inbox,
+  MoveRight,
+  Search,
+  TriangleAlert,
+  Zap,
+} from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -165,11 +174,24 @@ function SucessoClientePage() {
             <ArrowLeft className="mr-1 size-4" /> Voltar aos Módulos
           </Link>
         </Button>
-        <header className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            Sucesso do Cliente
-          </h1>
-          <p className="text-sm text-muted-foreground">
+        <header className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+              Sucesso do Cliente
+            </h1>
+            {cfg && (
+              <Badge
+                variant={cfg.ativo && !cfg.modo_teste ? "default" : "secondary"}
+                className="gap-1.5 rounded-full px-3"
+              >
+                <span
+                  className={`size-1.5 rounded-full ${cfg.ativo ? "bg-emerald-400" : "bg-muted-foreground"}`}
+                />
+                {estado}
+              </Badge>
+            )}
+          </div>
+          <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
             O painel lê a data e hora de entrega e de retorno do contato no ClickMassa e move o card
             do funil. As pesquisas saem pelos fluxos do próprio ClickMassa, ligados a cada etapa.
           </p>
@@ -182,19 +204,39 @@ function SucessoClientePage() {
           </Card>
         )}
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Kpi rotulo="Situação" valor={estado} />
-          <Kpi rotulo="Moveria / moverá agora" valor={d ? contar("mover") : undefined} />
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Kpi
+            icone={<MoveRight className="size-4" />}
+            rotulo="Moveria / moverá agora"
+            valor={d ? contar("mover") : undefined}
+            tom="info"
+          />
+          <Kpi
+            icone={<TriangleAlert className="size-4" />}
             rotulo="Pendências de data"
             valor={d ? Object.keys(PENDENCIAS).reduce((n, s) => n + contar(s), 0) : undefined}
+            tom="alerta"
           />
-          <Kpi rotulo="Última execução" valor={fmtHora(cfg?.ultima_execucao ?? null)} />
+          <Kpi
+            icone={<CheckCircle2 className="size-4" />}
+            rotulo="Em dia"
+            valor={d ? contar("em_dia") + contar("antes_do_corte") : undefined}
+            tom="ok"
+          />
+          <Kpi
+            icone={<Clock className="size-4" />}
+            rotulo="Última execução"
+            valor={fmtHora(cfg?.ultima_execucao ?? null)}
+            pequeno
+          />
         </div>
 
         {cfg && (
-          <Card className="space-y-4 p-4">
-            <div className="flex flex-wrap items-center gap-6">
+          <Card className="space-y-5 p-5">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Zap className="size-4 text-muted-foreground" /> Automação
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
               <Chave
                 rotulo="Automação ligada"
                 ajuda="Desligada, nada é movido: a tela só mostra o que seria feito."
@@ -210,7 +252,7 @@ function SucessoClientePage() {
                 onChange={(v) => salvar.mutate({ modo_teste: v })}
               />
             </div>
-            <div className="grid gap-3 text-sm sm:grid-cols-3">
+            <div className="grid gap-4 border-t pt-5 text-sm sm:grid-cols-3">
               <Numero
                 rotulo="Prévia: dias antes da entrega"
                 valor={cfg.previa_dias_antes}
@@ -234,16 +276,21 @@ function SucessoClientePage() {
                 </p>
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Regra (chegada = data de entrega): Prévia {cfg.previa_dias_antes} dias antes da
-              chegada · Chegada 2 dias antes da chegada · Andamento 1 dia depois da chegada · Saída
-              48 h antes da data e hora de devolução · Concluída 3 h depois da devolução · 1 dia
-              depois, encerra o atendimento com "Encerramento (Pesquisa) CS" (dispara a pesquisa de
-              satisfação) · Ganho {cfg.ganho_dias_apos_retorno} dias depois de entrar em Concluída.
-              Sem horário no campo, conta meio-dia. Move só das 9h às 19h de Orlando. Só avança,
-              nunca volta, e pula direto para a etapa certa. Não mexe em Novas reservas nem em
-              Cancelada. {!d?.admin && "Só Admin muda a configuração."}
-            </p>
+            <details className="group rounded-md border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              <summary className="cursor-pointer select-none font-medium text-foreground">
+                Como a automação decide a etapa
+              </summary>
+              <p className="mt-2 leading-relaxed">
+                Regra (chegada = data de entrega): Prévia {cfg.previa_dias_antes} dias antes da
+                chegada · Chegada 2 dias antes da chegada · Andamento 1 dia depois da chegada ·
+                Saída 48 h antes da data e hora de devolução · Concluída 3 h depois da devolução · 1
+                dia depois, encerra o atendimento com "Encerramento (Pesquisa) CS" (dispara a
+                pesquisa de satisfação) · Ganho {cfg.ganho_dias_apos_retorno} dias depois de entrar
+                em Concluída. Sem horário no campo, conta meio-dia. Move só das 9h às 19h de
+                Orlando. Só avança, nunca volta, e pula direto para a etapa certa. Não mexe em Novas
+                reservas nem em Cancelada. {!d?.admin && "Só Admin muda a configuração."}
+              </p>
+            </details>
           </Card>
         )}
 
@@ -258,15 +305,24 @@ function SucessoClientePage() {
         </div>
 
         <Tabs defaultValue="pendencias">
-          <TabsList className="grid h-11 w-full grid-cols-4">
+          <TabsList className="grid h-auto w-full grid-cols-2 sm:h-11 sm:grid-cols-4">
             <TabsTrigger value="pendencias" className="h-9">
-              Pendências ({pendencias.length})
+              Pendências{" "}
+              <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">
+                {pendencias.length}
+              </span>
             </TabsTrigger>
             <TabsTrigger value="mover" className="h-9">
-              A mover ({mover.length})
+              A mover{" "}
+              <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">
+                {mover.length}
+              </span>
             </TabsTrigger>
             <TabsTrigger value="emdia" className="h-9">
-              Em dia ({emDia.length})
+              Em dia{" "}
+              <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">
+                {emDia.length}
+              </span>
             </TabsTrigger>
             <TabsTrigger value="historico" className="h-9">
               Histórico
@@ -356,7 +412,7 @@ function TabelaPrevia({
   return (
     <Card className="overflow-x-auto">
       <Table>
-        <TableHeader>
+        <TableHeader className="bg-muted/40">
           <TableRow>
             <TableHead>Card</TableHead>
             <TableHead>Etapa atual</TableHead>
@@ -398,7 +454,8 @@ function TabelaPrevia({
           ))}
           {!linhas.length && (
             <TableRow>
-              <TableCell colSpan={6} className="text-center text-muted-foreground">
+              <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
+                <Inbox className="mx-auto mb-2 size-6 opacity-50" />
                 Nada aqui.
               </TableCell>
             </TableRow>
@@ -409,11 +466,39 @@ function TabelaPrevia({
   );
 }
 
-function Kpi({ rotulo, valor }: { rotulo: string; valor: string | number | undefined }) {
+const TOM = {
+  info: "text-sky-600 bg-sky-500/10",
+  alerta: "text-amber-600 bg-amber-500/10",
+  ok: "text-emerald-600 bg-emerald-500/10",
+  neutro: "text-muted-foreground bg-muted",
+};
+
+function Kpi({
+  rotulo,
+  valor,
+  icone,
+  tom = "neutro",
+  pequeno,
+}: {
+  rotulo: string;
+  valor: string | number | undefined;
+  icone: React.ReactNode;
+  tom?: keyof typeof TOM;
+  pequeno?: boolean;
+}) {
   return (
-    <Card className="p-4">
-      <p className="text-xs text-muted-foreground">{rotulo}</p>
-      <p className="mt-1 text-lg font-semibold">{valor ?? "…"}</p>
+    <Card className="flex items-center gap-3 p-4">
+      <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${TOM[tom]}`}>
+        {icone}
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-xs text-muted-foreground">{rotulo}</p>
+        <p
+          className={`mt-0.5 font-semibold tabular-nums ${pequeno ? "text-sm" : "text-2xl leading-none"}`}
+        >
+          {valor ?? "…"}
+        </p>
+      </div>
     </Card>
   );
 }
