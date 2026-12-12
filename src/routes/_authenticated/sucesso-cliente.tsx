@@ -23,6 +23,7 @@ import { getMyAccess, guardPage } from "@/lib/roles";
 import { NOME_ETAPA } from "@/lib/sucesso-cliente";
 import { PesquisaComercial } from "@/components/sucesso-cliente/PesquisaComercial";
 import {
+  Ajuda,
   Busca,
   Card_,
   Chave,
@@ -216,15 +217,15 @@ function SucessoCliente() {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-2">
+      <header>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Sucesso do Cliente</h1>
+          <Ajuda>
+            O painel lê a data e hora de entrega e de retorno do contato no ClickMassa e move o card
+            do funil. As pesquisas saem pelos fluxos do próprio ClickMassa, ligados a cada etapa.
+          </Ajuda>
           {cfg && <Estado {...estadoDe(cfg)} />}
         </div>
-        <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
-          O painel lê a data e hora de entrega e de retorno do contato no ClickMassa e move o card
-          do funil. As pesquisas saem pelos fluxos do próprio ClickMassa, ligados a cada etapa.
-        </p>
       </header>
 
       {q.isError && (

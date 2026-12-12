@@ -13,6 +13,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  Ajuda,
   Busca,
   Card_,
   Chave,
@@ -105,17 +106,17 @@ export function PesquisaComercial({ admin }: { admin: boolean }) {
 
   return (
     <div className="space-y-6">
-      <header className="space-y-2">
+      <header>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">Pesquisa do Comercial</h1>
+          <Ajuda>
+            Quando o card do funil Comercial vai para Ganho, a automação encerra a conversa com
+            "Encerramento (Pesquisa) Comercial", como o vendedor faz, e a pesquisa de satisfação do
+            comercial sai. Só se a conversa ainda estiver aberta na fila Comercial: se já foi para o
+            CS ou foi encerrada, não mexe. Confere a cada 15 min.
+          </Ajuda>
           {cfg && <Estado {...estado} />}
         </div>
-        <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
-          Quando o card do funil Comercial vai para Ganho, a automação encerra a conversa com
-          "Encerramento (Pesquisa) Comercial", como o vendedor faz, e a pesquisa de satisfação do
-          comercial sai. Só se a conversa ainda estiver aberta na fila Comercial: se já foi para o
-          CS ou foi encerrada, não mexe. Confere a cada 15 min.
-        </p>
       </header>
 
       {q.isError && (

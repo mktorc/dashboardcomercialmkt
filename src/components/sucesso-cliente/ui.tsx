@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Inbox, Search } from "lucide-react";
+import { Info, Inbox, Search } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -141,5 +142,25 @@ export function Card_({ nome, id }: { nome: string | null; id: string }) {
       <span className="font-medium">{nome || "—"}</span>
       <span className="text-xs tabular-nums text-muted-foreground">#{id}</span>
     </span>
+  );
+}
+
+/** Ícone de ajuda ao lado do título: o texto explicativo aparece ao passar o mouse ou focar. */
+export function Ajuda({ children }: { children: ReactNode }) {
+  return (
+    <TooltipProvider delayDuration={150}>
+      <Tooltip>
+        <TooltipTrigger
+          type="button"
+          aria-label="Como funciona"
+          className="rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Info className="size-4" />
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="start" className="max-w-sm text-xs leading-relaxed">
+          {children}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
