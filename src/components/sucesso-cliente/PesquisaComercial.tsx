@@ -1,9 +1,9 @@
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -12,6 +12,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  Busca,
+  Card_,
+  Chave,
+  Estado,
+  Numeros,
+  Painel,
+  Vazio,
+  estadoDe,
+  fmtDia,
+  fmtHora,
+} from "./ui";
 import { supabase as typedClient } from "@/integrations/supabase/client";
 
 // Tabelas em sql-para-gravar/pesquisa_comercial_automacao.sql (ainda fora de types.ts).
@@ -46,10 +58,6 @@ const SITUACAO: Record<string, { rotulo: string; cor: Cor }> = {
   erro: { rotulo: "Erro", cor: "destructive" },
 };
 
-const fmtDia = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
-const fmtHora = (d: string | null) =>
-  d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
-
 async function carregar() {
   const [c, l] = await Promise.all([
     supabase.from("com_pesquisa_config").select("*").eq("id", 1).single(),
@@ -64,14 +72,9 @@ async function carregar() {
   return { config: c.data as Config, log: (l.data ?? []) as Log[] };
 }
 
-export function PesquisaComercial({
-  admin,
-  filtra,
-}: {
-  admin: boolean;
-  filtra: (r: { nome: string | null; opportunity_id: string }) => boolean;
-}) {
+export function PesquisaComercial({ admin }: { admin: boolean }) {
   const qc = useQueryClient();
+  const [busca, setBusca] = useState("");
   const q = useQuery({
     queryKey: ["pesquisa-comercial"],
     queryFn: carregar,
@@ -89,145 +92,143 @@ export function PesquisaComercial({
     onError: (e) => toast.error(`Não foi possível salvar: ${(e as Error).message}`),
   });
 
-  if (q.isError)
-    return (
-      <Card className="border-destructive/40 p-4 text-sm text-destructive">
-        Pesquisa do Comercial: não foi possível carregar ({(q.error as Error).message}). Se as
-        tabelas ainda não existem, rode{" "}
-        <code>sql-para-gravar/pesquisa_comercial_automacao.sql</code> no Supabase.
-      </Card>
-    );
   const cfg = q.data?.config;
-  const log = (q.data?.log ?? []).filter(filtra);
-  const semPesquisa = log.filter(
-    (l) => l.situacao === "ja_transferida" || l.situacao === "sem_conversa",
-  ).length;
-  const enviadas = log.filter((l) => l.situacao === "enviada").length;
-  const estado = !cfg
-    ? "…"
-    : !cfg.ativo
-      ? "Desligada (só simula)"
-      : cfg.modo_teste
-        ? `Modo teste (só ${cfg.teste_opportunity_ids.join(", ")})`
-        : "Ligada";
+  const termo = busca.trim().toLowerCase();
+  const todos = q.data?.log ?? [];
+  const log = todos.filter(
+    (r) =>
+      !termo || (r.nome ?? "").toLowerCase().includes(termo) || r.opportunity_id.includes(termo),
+  );
+  const conta = (...s: string[]) =>
+    q.data ? todos.filter((l) => s.includes(l.situacao)).length : undefined;
+  const estado = estadoDe(cfg);
 
   return (
-    <section className="space-y-3">
-      <header className="space-y-1">
-        <h2 className="text-lg font-semibold tracking-tight">Pesquisa do Comercial</h2>
-        <p className="text-sm text-muted-foreground">
+    <div className="space-y-6">
+      <header className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight">Pesquisa do Comercial</h1>
+          {cfg && <Estado {...estado} />}
+        </div>
+        <p className="max-w-[68ch] text-sm leading-relaxed text-muted-foreground">
           Quando o card do funil Comercial vai para Ganho, a automação encerra a conversa com
           "Encerramento (Pesquisa) Comercial", como o vendedor faz, e a pesquisa de satisfação do
           comercial sai. Só se a conversa ainda estiver aberta na fila Comercial: se já foi para o
           CS ou foi encerrada, não mexe. Confere a cada 15 min.
         </p>
       </header>
-      <Card className="space-y-4 p-4">
-        <div className="flex flex-wrap items-center gap-6 text-sm">
-          <Info rotulo="Situação" valor={estado} />
-          <Info rotulo="Enviadas" valor={enviadas} />
-          <Info rotulo="Ganhos sem pesquisa" valor={semPesquisa} />
-          <Info rotulo="Última execução" valor={fmtHora(cfg?.ultima_execucao ?? null)} />
-          <Info
-            rotulo="Ganhos a partir de"
-            valor={cfg?.ligado_em ? fmtDia(cfg.ligado_em) : "o dia em que for ligada"}
+
+      {q.isError && (
+        <Card className="border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+          Não foi possível carregar ({(q.error as Error).message}). Se as tabelas ainda não existem,
+          rode <code>sql-para-gravar/pesquisa_comercial_automacao.sql</code> no Supabase.
+        </Card>
+      )}
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="min-w-0 space-y-4">
+          <Numeros
+            itens={[
+              { rotulo: "Pesquisas enviadas", valor: conta("enviada"), tom: "ok" },
+              { rotulo: "Enviaria (simulação)", valor: conta("simulada"), tom: "info" },
+              {
+                rotulo: "Ganhos sem pesquisa",
+                valor: conta("ja_transferida", "sem_conversa", "ja_encerrada"),
+              },
+              {
+                rotulo: "Última execução",
+                valor: fmtHora(cfg?.ultima_execucao ?? null),
+                pequeno: true,
+              },
+            ]}
           />
-        </div>
-        {cfg && (
-          <div className="flex flex-wrap gap-6">
-            <Chave
-              rotulo="Pesquisa do Comercial ligada"
-              ajuda="Desligada, nada é encerrado: só mostra o que faria."
-              valor={cfg.ativo}
-              desabilitado={!admin || salvar.isPending}
-              onChange={(v) => salvar.mutate({ ativo: v })}
-            />
-            <Chave
-              rotulo="Modo teste"
-              ajuda={`Ligado, encerra de verdade só o(s) card(s) ${cfg.teste_opportunity_ids.join(", ")}.${admin ? "" : " Só Admin muda a configuração."}`}
-              valor={cfg.modo_teste}
-              desabilitado={!admin || salvar.isPending}
-              onChange={(v) => salvar.mutate({ modo_teste: v })}
-            />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-sm font-semibold">Ganhos olhados</h2>
+            <Busca valor={busca} onChange={setBusca} />
           </div>
-        )}
-      </Card>
-      <Card className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Quando</TableHead>
-              <TableHead>Card</TableHead>
-              <TableHead>Vendedor</TableHead>
-              <TableHead>Ganho em</TableHead>
-              <TableHead>Situação</TableHead>
-              <TableHead>Detalhe</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {log.map((l) => {
-              const s = SITUACAO[l.situacao] ?? { rotulo: l.situacao, cor: "outline" as const };
-              return (
-                <TableRow key={l.id}>
-                  <TableCell className="whitespace-nowrap">{fmtHora(l.criado_em)}</TableCell>
-                  <TableCell>
-                    {l.nome || "—"}{" "}
-                    <span className="text-muted-foreground">#{l.opportunity_id}</span>
-                  </TableCell>
-                  <TableCell>{l.vendedor || "—"}</TableCell>
-                  <TableCell>{fmtDia(l.ganho_em)}</TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <Badge variant={s.cor}>{s.rotulo}</Badge>
-                    {l.modo === "teste" && (
-                      <span className="ml-1 text-xs text-muted-foreground">teste</span>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{l.motivo || "—"}</TableCell>
+          <Card className="overflow-x-auto">
+            <Table>
+              <TableHeader className="bg-muted/40">
+                <TableRow>
+                  <TableHead>Card</TableHead>
+                  <TableHead>Vendedor</TableHead>
+                  <TableHead>Ganho em</TableHead>
+                  <TableHead>Situação</TableHead>
+                  <TableHead className="text-right">Quando</TableHead>
                 </TableRow>
-              );
-            })}
-            {!log.length && (
-              <TableRow>
-                <TableCell colSpan={6} className="text-center text-muted-foreground">
-                  Nenhum card ganho no Comercial olhado ainda.
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
-      </Card>
-    </section>
-  );
-}
+              </TableHeader>
+              <TableBody>
+                {log.map((l) => {
+                  const s = SITUACAO[l.situacao] ?? { rotulo: l.situacao, cor: "outline" as const };
+                  return (
+                    <TableRow key={l.id}>
+                      <TableCell>
+                        <Card_ nome={l.nome} id={l.opportunity_id} />
+                      </TableCell>
+                      <TableCell>{l.vendedor || "—"}</TableCell>
+                      <TableCell className="tabular-nums">{fmtDia(l.ganho_em)}</TableCell>
+                      <TableCell>
+                        <div className="flex items-center gap-1.5">
+                          <Badge variant={s.cor}>{s.rotulo}</Badge>
+                          {l.modo === "teste" && (
+                            <span className="text-xs text-muted-foreground">teste</span>
+                          )}
+                        </div>
+                        {l.motivo && (
+                          <p className="mt-1 max-w-[40ch] text-xs text-muted-foreground">
+                            {l.motivo}
+                          </p>
+                        )}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground">
+                        {fmtHora(l.criado_em)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {!log.length && (
+                  <Vazio
+                    colunas={5}
+                    texto={
+                      q.isLoading ? "Carregando…" : "Nenhum card ganho no Comercial olhado ainda."
+                    }
+                  />
+                )}
+              </TableBody>
+            </Table>
+          </Card>
+        </div>
 
-function Info({ rotulo, valor }: { rotulo: string; valor: string | number }) {
-  return (
-    <span>
-      <span className="text-muted-foreground">{rotulo}: </span>
-      <span className="font-medium">{valor}</span>
-    </span>
-  );
-}
-
-function Chave(p: {
-  rotulo: string;
-  ajuda: string;
-  valor: boolean;
-  desabilitado: boolean;
-  onChange: (v: boolean) => void;
-}) {
-  return (
-    <label className="flex items-start gap-3">
-      <Switch
-        checked={p.valor}
-        disabled={p.desabilitado}
-        onCheckedChange={p.onChange}
-        className="mt-0.5"
-      />
-      <span>
-        <span className="block text-sm font-medium">{p.rotulo}</span>
-        <span className="block text-xs text-muted-foreground">{p.ajuda}</span>
-      </span>
-    </label>
+        {cfg && (
+          <aside className="space-y-4 lg:sticky lg:top-6">
+            <Painel titulo="Automação">
+              <Chave
+                rotulo="Pesquisa ligada"
+                ajuda="Desligada, nada é encerrado: só mostra o que faria."
+                valor={cfg.ativo}
+                desabilitado={!admin || salvar.isPending}
+                onChange={(v) => salvar.mutate({ ativo: v })}
+              />
+              <Chave
+                rotulo="Modo teste"
+                ajuda={`Ligado, encerra de verdade só o(s) card(s) ${cfg.teste_opportunity_ids.join(", ")}.`}
+                valor={cfg.modo_teste}
+                desabilitado={!admin || salvar.isPending}
+                onChange={(v) => salvar.mutate({ modo_teste: v })}
+              />
+              <div className="border-t pt-4 text-sm">
+                <p className="text-xs text-muted-foreground">Ganhos a partir de</p>
+                <p className="mt-0.5 font-medium">
+                  {cfg.ligado_em ? fmtDia(cfg.ligado_em) : "o dia em que for ligada"}
+                </p>
+              </div>
+              {!admin && (
+                <p className="text-xs text-muted-foreground">Só Admin muda a configuração.</p>
+              )}
+            </Painel>
+          </aside>
+        )}
+      </div>
+    </div>
   );
 }
