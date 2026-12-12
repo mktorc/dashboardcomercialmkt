@@ -171,6 +171,9 @@ function contaDoDia(b: Bloco) {
   };
 }
 
+/** "de 2025" / "do melhor ano". */
+const deAno = (ano: string) => (/^\d/.test(ano) ? `de ${ano}` : "do melhor ano");
+
 function concluirBaixar(b: Bloco, ano: string, cur: string): string {
   const c = contaDoDia(b);
   if (!c)
@@ -194,14 +197,14 @@ function concluirSubir(b: Bloco, ano: string, cur: string): string {
   if (!c) return "Vendendo à frente do ritmo: dá para cobrar mais pelos carros que restam.";
   const livres = Math.max(1, Math.round(c.livres));
   const maisCaros = proxima(b).sinalMerc === "acima";
-  return `Vendendo à frente de ${ano}: ${livres === 1 ? "o carro livre que resta paga" : `os ${livres} carros livres que restam pagam`} ${dinheiro(c.dif, cur)} a mais por dia cada.${maisCaros ? " Já somos mais caros que o mercado e, mesmo assim, está vendendo." : ""}`;
+  return `Vendendo à frente ${deAno(ano)}: ${livres === 1 ? "o carro livre que resta paga" : `os ${livres} carros livres que restam pagam`} ${dinheiro(c.dif, cur)} a mais por dia cada.${maisCaros ? " Já somos mais caros que o mercado e, mesmo assim, está vendendo." : ""}`;
 }
 
 /** Motivo de manter, curto: sem repetir a previsão (que já está na linha do dinheiro). */
 function concluirManter(b: Bloco, ano: string): string {
   const d = b.itens.find((x) => x.manterMotivo) ?? proxima(b);
   const m = d.manterMotivo;
-  if (!m) return `Vendendo no ritmo de ${ano}: não há motivo para mexer no preço.`;
+  if (!m) return `Vendendo no ritmo ${deAno(ano)}: não há motivo para mexer no preço.`;
   if (m.includes("o preço compensa"))
     return `Vendemos menos carros, mas a diária compensa: o faturamento previsto alcança ${ano}.`;
   if (m === TEXTO_MUDANCA_PEQUENA)
@@ -211,35 +214,113 @@ function concluirManter(b: Bloco, ano: string): string {
   return frase(m.split(". Previsão:")[0]!);
 }
 
-function detalhesDe(b: Bloco): Leitura["detalhes"] {
+const pc = (x: number) => `${Math.round(x * 100)}%`;
+
+/** A previsão do bloco (média dos dias, os mesmos números da barra): sempre SEM mudar o preço. */
+function previsaoTxt(b: Bloco, cur: string): string | null {
+  const xs = b.itens.flatMap((x) => (x.meta ? [{ x, m: x.meta }] : []));
+  if (!xs.length) return null;
+  const md = (f: (p: (typeof xs)[number]) => number) => media(xs.map(f));
+  const frota = Math.round(md((p) => p.x.frota));
+  const parecidos = [...new Set(xs.map((p) => p.m.anoParecido))];
+  const curva =
+    parecidos.length === 1 && parecidos[0]
+      ? `se vender como ${parecidos[0]} vendeu daqui até a data`
+      : "pelo que os últimos anos venderam daqui até a data";
+  const dia = b.dias > 1 ? " por dia, em média" : "";
+  const nec = md((p) => p.m.occNecessaria);
+  const prev = md((p) => p.m.revPrevista);
+  const alvo = md((p) => p.m.revMeta);
+  const fim =
+    prev >= alvo
+      ? "passa a meta"
+      : nec > 1
+        ? "nem lotando chega à meta neste preço"
+        : `para chegar à meta neste preço, precisaria terminar em ${pc(nec)}`;
+  const ja = Math.round(md((p) => p.x.frota - p.x.vagos));
+  const vai = Math.round(md((p) => p.m.occPrevista * p.x.frota));
+  return `${vai > ja ? `de ${ja} para ${vai}` : `fica em ${ja}`} de ${frota} carros vendidos${dia} (${pc(md((p) => p.m.occPrevista))}), ${curva}. Dá ${dinheiro(prev, cur)} por carro/dia; ${fim}`;
+}
+
+/** O que acontece com o previsto no preço sugerido: com os mesmos carros cai; com mais carros, quanto fica. */
+function seBaixarTxt(b: Bloco, cur: string): string | null {
+  const xs = b.itens.filter((x) => x.meta && x.tarifa != null && x.sugerido);
+  if (!xs.length) return null;
+  const com = (extra: number) =>
+    dinheiro(
+      media(
+        xs.map((x) => {
+          const m = x.meta!;
+          const nova = x.sugerido!.min * (m.diariaPaga / x.tarifa! || FATOR_PAGO_PADRAO);
+          return m.revJa + (Math.min(x.vagos, m.entra * x.frota + extra) / x.frota) * nova;
+        }),
+      ),
+      cur,
+    );
+  const dia = b.dias > 1 ? " por dia" : "";
+  return `vendendo só os mesmos carros do previsto, ${com(0)} por carro/dia; com 2 a mais${dia}, ${com(2)}; com todos os livres, ${com(Infinity)}`;
+}
+
+/** Por que este tamanho de desconto: o que o atraso pede e, se parou antes, por quê. Uma frase só, com o mesmo % do título. */
+function tamanhoTxt(b: Bloco): string | null {
   const d = proxima(b);
+  const pct = Math.abs(Math.round(movimentoPct(b) ?? 0));
+  const gaps = nums(b.itens.map((x) => x.gapPp));
+  const atraso = gaps.length ? `${Math.round(Math.abs(media(gaps)))} p.p. abaixo do esperado` : "";
+  const degrau = Math.max(0, ...nums(b.itens.map((x) => x.degrauPct)));
+  const anos = [...new Set(b.itens.flatMap((x) => (x.meta ? [x.meta.anoMeta] : [])))];
+  const ano = anos.length === 1 ? anos[0]! : "o melhor ano";
+  if (b.itens.some((x) => x.limiteMotivo))
+    return degrau
+      ? `${atraso}, a regra pediria ${degrau}%. Parou em ${pct}% porque, com mais desconto, nem vendendo todos os carros livres bate ${ano}`
+      : `parou em ${pct}% porque, com mais desconto, nem vendendo todos os carros livres bate ${ano}`;
+  if (d.pisoMotivo)
+    return degrau > pct
+      ? `${atraso}, a regra pediria ${degrau}%. ${frase(d.pisoMotivo)}`
+      : d.pisoMotivo;
+  if (!degrau) return null;
+  return pct < degrau
+    ? `${atraso}, a regra pede ${degrau}%; com o preço em dólar cheio, fica ${pct}%`
+    : `${atraso}, a regra pede pelo menos ${degrau}%: um passo menor não muda a venda`;
+}
+
+/** Tudo na média do bloco, como o cartão: nenhum número daqui pode discordar do que está em cima. */
+function detalhesDe(b: Bloco, cur: string): Leitura["detalhes"] {
+  const d = proxima(b);
+  const g = grupoDe(b.acao);
   const out: Leitura["detalhes"] = [];
   const add = (nome: string, texto: string | null | undefined) =>
     texto ? out.push({ nome, texto: frase(texto) }) : 0;
-  // O cartão mostra a média do bloco; aqui os textos são de um dia só. Sem dizer isso, os números parecem não bater.
-  if (b.dias > 1)
+  add("Sem mudar o preço", previsaoTxt(b, cur));
+  if (g === "baixar") {
+    add("Se baixar", seBaixarTxt(b, cur));
+    add("Por que este %", tamanhoTxt(b));
+  } else if (g === "subir" && d.metaMotivo?.includes(". Previsão:"))
+    add("Por que este %", d.metaMotivo.split(". Previsão:")[0]!.replace(/ \(\+\d+%\)/, ""));
+  else if (d.limiteMotivo) add("Por que não baixar", d.limiteMotivo);
+  if (d.travaLiberada)
     add(
-      "Dia usado aqui",
-      `${d.date.slice(8)}/${d.date.slice(5, 7)}, o mais próximo; acima está a média dos ${b.dias} dias`,
+      "Exceção",
+      "esta época costuma esgotar cedo e normalmente não baixaríamos, mas o atraso é grande demais para esperar",
     );
-  add(
-    "Previsão",
-    d.metaMotivo?.slice(Math.max(0, d.metaMotivo.indexOf("Previsão:"))).replace("Previsão: ", ""),
-  );
-  const subir = d.metaMotivo?.includes(". Previsão:") ? d.metaMotivo.split(". Previsão:")[0] : null;
-  add("Tamanho da mudança", grupoDe(b.acao) === "subir" ? subir : d.forteMotivo);
-  add("Piso", d.pisoMotivo);
-  add("Limite", d.limiteMotivo);
-  add("Trava", d.travaLiberada);
-  if (d.ritmoAtual != null)
+  const ritmo = b.itens.filter((x) => x.ritmoAtual != null);
+  if (ritmo.length) {
+    const n = Math.round(ritmo.reduce((s, x) => s + x.ritmoAtual!, 0));
+    const ref = ritmo.every((x) => x.ritmoRef != null)
+      ? Math.round(ritmo.reduce((s, x) => s + x.ritmoRef!, 0))
+      : null;
+    const anos = [...new Set(ritmo.map((x) => x.ritmoAno))];
+    const quem = anos.length === 1 && anos[0] ? anos[0] : "o ano de referência";
     add(
-      "Ritmo",
-      `${Math.round(d.ritmoAtual)} ${Math.round(d.ritmoAtual) === 1 ? "reserva nova" : "reservas novas"} em 14 dias${d.ritmoRef != null ? `; ${d.ritmoAno ?? "o ano de referência"} teve ${Math.round(d.ritmoRef)} no mesmo período` : ""}`,
+      "Últimos 14 dias",
+      `${n} ${n === 1 ? "carro reservado" : "carros reservados"}${b.dias > 1 ? `, somando os ${b.dias} dias` : ""}${ref != null ? `; ${quem} teve ${ref} no mesmo período` : ""}`,
     );
-  if (d.captura)
+  }
+  const cap = b.itens.flatMap((x) => (x.captura && x.captura.falta > 0 ? [x.captura] : []));
+  if (cap.length)
     add(
-      "Tempo",
-      `ainda costuma entrar ${Math.round(d.captura.falta * 100)}% das reservas desta data, ${Math.round(d.captura.prox14 * 100)}% nos próximos 14 dias`,
+      "Próximos 14 dias",
+      `do que ainda costuma entrar até a retirada, ${pc(Math.min(1, media(cap.map((c) => c.prox14 / c.falta))))} entra neste prazo`,
     );
   if (d.pickupCat) add("Categoria no mês", pickupTxt(d.pickupCat));
   return out;
@@ -344,6 +425,6 @@ export function lerDecisao(b: Bloco, cur = "USD"): Leitura {
             : verificar
               ? verificar.oQueFazer
               : concluirManter(b, ano),
-    detalhes: detalhesDe(b),
+    detalhes: detalhesDe(b, cur),
   };
 }

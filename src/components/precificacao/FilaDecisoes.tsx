@@ -976,16 +976,19 @@ function Cartao({
 const avisosVisiveis = (d: Decisao) =>
   avisos(d).principais.filter((x) => !x.includes("equivalência"));
 
-/** Os sinais concordam com a decisão? Pesa na ordem da fila, não na ação. */
+/** Os sinais sustentam a decisão? Pesa na ordem da fila, não na ação. Diz QUAL sinal falta ou discorda. */
 function Confianca({ d }: { d: Decisao }) {
+  const porque = d.confianca.motivos.filter((m) =>
+    /contradiz|é neutro|^sem (mercado|histórico)/.test(m),
+  );
   return (
     <p>
       <b>Confiança {NIVEL_CONF_TXT[d.confianca.nivel].toLowerCase()}</b>
-      {d.confianca.nivel === "alta"
-        ? ": os sinais concordam com a decisão."
-        : d.confianca.nivel === "media"
-          ? ": um dos sinais não ajuda a decidir."
-          : ": um dos sinais aponta para o lado contrário. Vale conferir antes de seguir."}
+      {porque.length
+        ? `: ${porque.join("; ")}.`
+        : d.confianca.nivel === "alta"
+          ? ": os sinais sustentam a decisão."
+          : "."}
     </p>
   );
 }

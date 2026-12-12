@@ -75,8 +75,8 @@ function LinhaMeta({ m, moeda }: { m: NonNullable<Leitura["meta"]>; moeda: strin
         <div className={`absolute inset-y-0 left-0 ${cor}`} style={{ width: largura(m.hoje) }} />
       </div>
       <div className="text-xs text-muted-foreground">
-        Faturamento por carro por dia, na frota toda. Hoje = já reservado; previsto = com o que
-        ainda costuma entrar, no preço atual ({Math.round(m.pct)}% da meta).
+        Faturamento por carro por dia, na frota toda. Hoje = já reservado. Previsto = como termina
+        se o preço não mudar ({Math.round(m.pct)}% da meta).
       </div>
     </div>
   );

@@ -751,6 +751,8 @@ export type Decisao = DecisaoEntrada & {
   pisoMotivo?: string | null;
   /** O desconto foi limitado (ou virou Revisar canais) para a meta continuar possível. */
   limiteMotivo?: string | null;
+  /** Menor desconto que o atraso pede (degrau da regra, %), antes do limite e do piso. */
+  degrauPct?: number | null;
   /** Meta de faturamento: previsão até a data contra o faturamento por veículo do melhor ano. */
   metaMotivo?: string | null;
   /** Mudança recente no mesmo sentido: Manter até ela agir. */
@@ -1152,7 +1154,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     if (lim) {
       const v = Math.round(e.tarifa * (1 - lim / 100));
       limiteMotivo = textoLimite(
-        Math.round((1 - sugerido.min / e.tarifa) * 100),
+        Math.max(piso ?? 0, Math.round((1 - sugerido.min / e.tarifa) * 100)),
         // O % de verdade, depois do arredondamento do preço para dólar cheio: o mesmo que o cartão mostra.
         Math.round((1 - v / e.tarifa) * 100),
         e.meta.anoMeta,
@@ -1262,6 +1264,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     metaMotivo,
     pisoMotivo,
     limiteMotivo,
+    degrauPct: forteMotivo && grupoDe(regra.acao) === "baixar" ? piso : null,
     aguardandoMotivo,
     travaLiberada: grupoDe(regra.acao) === "baixar" ? travaLiberada : null,
     alertaDentro,

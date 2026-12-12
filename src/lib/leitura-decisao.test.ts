@@ -67,6 +67,16 @@ describe("leitura da decisão", () => {
     );
     expect(ler({ meta: null }).jogo?.titulo ?? "").not.toContain("Faltam");
   });
+  it("limite do desconto: os detalhes falam o mesmo % do título e dizem por que parou", () => {
+    // 35 p.p. atrás pede 15%; com meta de US$ 65 e 5 livres, só até 10% ainda dá.
+    const l = ler({ gapPp: -35, meta: { ...entrada().meta!, revMeta: 65 } });
+    const det = (n: string) => l.detalhes.find((x) => x.nome === n)?.texto ?? "";
+    expect(l.titulo).toBe("Baixar 10%");
+    expect(det("Por que este %")).toContain("a regra pediria 15%");
+    expect(det("Por que este %")).toContain(`Parou em ${l.titulo.replace("Baixar ", "")}`);
+    expect(det("Sem mudar o preço")).toContain("US$ 49 por carro/dia");
+    expect(det("Se baixar")).toMatch(/mesmos carros do previsto, US\$ 49/);
+  });
   it("sem carros livres para alcançar a meta, diz até onde chega em vez de prometer", () => {
     expect(ler({ vagos: 3 }).conclusao).toContain("não bate 2025");
   });
