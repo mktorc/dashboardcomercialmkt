@@ -59,19 +59,21 @@ const CACHE_MS = 5 * 60_000;
 
 export async function carregarColetas(db: SupabaseClient = supabase): Promise<SnapshotRow[]> {
   const desde = new Date(Date.now() - JANELA_COLETAS_DIAS * 86400000).toISOString();
-  const { data, error } = await fetchAll((from, to) =>
-    db
-      .from("competitor_price_snapshots")
-      .select(
-        "id,source,source_url,location,normalized_category,source_category,collected_at,pickup_at,return_at,total_price,daily_price,currency,available,equivalence,protections,mileage,cancellation_policy,equivalence_notes,taxes_included,competitors(name)",
-      )
-      .gte("collected_at", desde)
-      // Sem categoria nossa a coleta não entra em tela nenhuma (~80% das linhas, quase tudo DiscoverCars sem par):
-      // trazê-las deixava a leitura em ~84 páginas e o Mercado ficava "sem cotação" enquanto carregava.
-      .not("normalized_category", "is", null)
-      .order("collected_at", { ascending: false })
-      .order("id")
-      .range(from, to),
+  const { data, error } = await fetchAll(
+    (from, to) =>
+      db
+        .from("competitor_price_snapshots")
+        .select(
+          "id,source,source_url,location,normalized_category,source_category,collected_at,pickup_at,return_at,total_price,daily_price,currency,available,equivalence,protections,mileage,cancellation_policy,equivalence_notes,taxes_included,competitors(name)",
+        )
+        .gte("collected_at", desde)
+        // Sem categoria nossa a coleta não entra em tela nenhuma (~80% das linhas, quase tudo DiscoverCars sem par):
+        // trazê-las deixava a leitura em ~84 páginas e o Mercado ficava "sem cotação" enquanto carregava.
+        .not("normalized_category", "is", null)
+        .order("collected_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    LOTE_PAGINAS,
   );
   if (error) throw error;
   return ((data ?? []) as unknown as RawSnapshot[]).map((r) => ({
@@ -113,15 +115,32 @@ export function useCompetitorSnapshots() {
   });
 }
 
+/** Páginas pedidas de uma vez nas leituras grandes (coletas, tarifas). */
+const LOTE_PAGINAS = 14;
+/**
+ * Leituras da nossa tarifa que entram: as dos últimos dias (a coleta roda 2x/dia e a mudança recente olha 5 dias), todo o
+ * calendário do HQ (lido uma vez, cobre as datas que o site ainda não cotou) e as retiradas do último mês (consulta ao passado).
+ * As releituras antigas eram metade do volume, cresciam todo dia e não mudam nenhum resultado.
+ */
+const JANELA_TARIFAS_DIAS = 14;
+const PASSADO_TARIFAS_DIAS = 30;
+
 /** Nossa tarifa de tabela: a publicação mais recente de cada data e categoria. */
 export async function carregarNossas(db: SupabaseClient = supabase): Promise<OurRate[]> {
-  const { data, error } = await fetchAll((from, to) =>
-    db
-      .from("our_rate_snapshots")
-      .select("pickup_date,category,daily_rate,currency,source,collected_at,season")
-      .order("collected_at", { ascending: false })
-      .order("id")
-      .range(from, to),
+  const dia = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
+  const hoje = dia(0).slice(0, 10);
+  const { data, error } = await fetchAll(
+    (from, to) =>
+      db
+        .from("our_rate_snapshots")
+        .select("pickup_date,category,daily_rate,currency,source,collected_at,season")
+        .or(
+          `collected_at.gte.${dia(JANELA_TARIFAS_DIAS)},source.neq.site_cotacao,and(pickup_date.lt.${hoje},pickup_date.gte.${dia(PASSADO_TARIFAS_DIAS).slice(0, 10)})`,
+        )
+        .order("collected_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    LOTE_PAGINAS,
   );
   if (error) throw error;
   // Por data e categoria vale a cotação do nosso site (mesma base dos concorrentes: N diárias, sem taxas e seguros); sem ela,

@@ -32,6 +32,7 @@ const bloco = (p: { key: string; acao?: string; occ?: string; merc?: string; jan
     janela: p.janela ?? "agora",
     sugMin: 70,
     sugMax: 80,
+    prioridade: 100,
     itens: [{ lead: 30, occ: p.occ ?? "abaixo", sinalMerc: p.merc ?? "acima" }],
   }) as unknown as Bloco;
 const T = { grupo: "baixar" as const, janela: "agora", occ: "abaixo", merc: "acima" };

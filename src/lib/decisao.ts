@@ -5,11 +5,17 @@
  */
 import { positionOf, equivalenceAlert } from "./competitiveness-view";
 import { BASE_TXT, JANELA_TXT, type CapturaDecisao, type Janela } from "./captura-categoria";
-import { tarifaSubir, textoMeta, textoSubir, type MetaFaturamento } from "./meta-faturamento";
+import {
+  FATOR_PAGO_PADRAO,
+  tarifaSubir,
+  textoMeta,
+  textoSubir,
+  type MetaFaturamento,
+} from "./meta-faturamento";
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-11.7"; // 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-12.2"; // 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -41,9 +47,9 @@ export type DecisaoConfig = {
   /** Com 1 ou 2 concorrentes, diferença (±%) a partir da qual pedimos para conferir a equivalência da oferta. */
   difPoucosPct: number;
   /** Urgência: antecedência e carros em jogo. */
-  urgLeadAlta: number;
-  urgLeadMedia: number;
-  urgCarros: number;
+  /** Dinheiro em jogo (US$ nos próximos 14 dias, já com o peso da confiança) a partir do qual é Crítica / Atenção normal. */
+  jogoAlto: number;
+  jogoMedio: number;
   /** Pickup da categoria no mês vs ano anterior (aba Demanda & Preço): "acima"/"abaixo" a partir de ± esta fração. */
   pickupTol: number;
   /** Travas do passado ("já esgotou cedo", "época que lota") soltam a partir deste atraso (p.p.). */
@@ -84,9 +90,8 @@ export const DECISAO_PADRAO: DecisaoConfig = {
   idadeMaxDias: 3,
   frotaMin: 30,
   difPoucosPct: 20,
-  urgLeadAlta: 30,
-  urgLeadMedia: 60,
-  urgCarros: 3,
+  jogoAlto: 150,
+  jogoMedio: 30,
   pickupTol: 0.1,
   travaAtrasoPp: 15,
   baixarMedioPp: 15,
@@ -436,6 +441,10 @@ export const textoAguardando = (pct: number, em: string | null) =>
   `${pct < 0 ? "baixamos" : "subimos"} ${Math.abs(Math.round(pct))}%${em ? ` em ${em.slice(8, 10)}/${em.slice(5, 7)}` : " há poucos dias"}: aguardando a reação das reservas antes de mexer de novo`;
 export const textoPiso = (piso: number, fonte: string) =>
   `parou no piso de US$ ${Math.round(piso)} (${fonte})`;
+export const textoLimite = (pedido: number, pct: number, ano: string) =>
+  `a regra pediria ${pedido}%, mas o desconto para em ${pct}%: com mais que isso, nem vendendo todos os carros livres bate ${ano}`;
+export const textoSemDesconto = (ano: string) =>
+  `com qualquer desconto, nem vendendo todos os carros livres bate ${ano}; no preço de hoje ainda dá`;
 export const textoTravaLiberada = (gapPp: number, motivo: string) =>
   `${motivo}, mas hoje está ${Math.abs(Math.round(gapPp))} p.p. abaixo do esperado: a trava de não baixar foi liberada`;
 export const epocaTxt = (x: EpocaLota) =>
@@ -576,28 +585,85 @@ export function precoSugerido(
   return { min: b, max: b, alvo, centro, passoPct };
 }
 
-/* ───────────────────────── urgência ───────────────────────── */
+/* ───────────────────────── dinheiro em jogo ───────────────────────── */
 
-export type UrgEntrada = {
-  lead: number;
-  carros: number;
-  receita: number;
+/** Peso da confiança na ordem da fila: sinais que se contradizem valem metade. */
+export const PESO_CONFIANCA: Record<Nivel, number> = { alta: 1, media: 0.8, baixa: 0.5 };
+
+export type JogoEntrada = {
   acao: Acao;
-  ritmo: SinalRitmo | null;
+  tarifa: number | null;
+  sugerido: Pick<PrecoSugerido, "min"> | null;
+  frota: number;
+  vagos: number;
+  gapCarros: number | null;
+  meta?: MetaFaturamento | null | undefined;
+  captura?: Pick<CapturaDecisao, "falta" | "prox14"> | null | undefined;
 };
 
-export function urgencia(e: UrgEntrada, cfg: DecisaoConfig = DECISAO_PADRAO): Nivel {
-  if (e.acao === "manter") return "baixa";
-  const muitos = Math.abs(e.carros) >= cfg.urgCarros;
-  let n: Nivel =
-    e.lead < cfg.urgLeadAlta && muitos
-      ? "alta"
-      : e.lead < cfg.urgLeadMedia || muitos
-        ? "media"
-        : "baixa";
-  if (ritmoSegura(e.acao, e.ritmo)) n = baixarNivel(n);
-  return n;
+/** Carros que ainda dá para vender na data: o que costuma entrar até a retirada, sem passar dos carros livres. */
+export const carrosPorVir = (e: Pick<JogoEntrada, "frota" | "vagos" | "captura">) =>
+  Math.min(Math.max(0, e.vagos), (e.captura?.falta ?? 1) * e.frota);
+
+/**
+ * Dinheiro em jogo numa data (US$): quanto da distância até a meta ainda dá para buscar, e quanto disso se decide nos próximos 14
+ * dias. Dinheiro com dinheiro, a mesma régua da decisão (passar o melhor ano em faturamento por veículo):
+ *  - Baixar/Revisar canais: o que falta para a meta na frota toda, limitado ao que os carros que ainda dá para vender pagariam;
+ *  - Subir: só o AUMENTO nos carros que ainda dá para vender (a tarifa inteira entraria de qualquer jeito);
+ *  - vezes a parte das reservas restantes que costuma entrar nos próximos 14 dias: o que se perde deixando para depois.
+ * Sem meta (evento sem base), usa os carros abaixo do esperado × diária paga.
+ */
+export function dinheiroEmJogo(e: JogoEntrada): number {
+  if (!COM_ACAO(e.acao) || e.tarifa == null) return 0;
+  const fator = e.meta ? e.meta.diariaPaga / e.tarifa : FATOR_PAGO_PADRAO;
+  const porVir = carrosPorVir(e);
+  const total =
+    grupoDe(e.acao) === "subir"
+      ? porVir * Math.max(0, (e.sugerido?.min ?? e.tarifa) - e.tarifa) * fator
+      : Math.min(
+          e.meta
+            ? Math.max(0, e.meta.revMeta - e.meta.revPrevista) * e.frota
+            : Math.max(0, -(e.gapCarros ?? 0)) * e.tarifa * fator,
+          porVir * e.tarifa * fator,
+        );
+  const c = e.captura;
+  const prazo = !c ? 1 : c.falta > 0 ? Math.min(1, c.prox14 / c.falta) : 0;
+  return total * prazo;
 }
+
+/** Faturamento por carro por dia se TODOS os carros livres forem vendidos com a tarifa `t` (o teto do que a data ainda pode render). */
+export const tetoVendendoTudo = (
+  e: { frota: number; vagos: number; tarifa: number; meta: MetaFaturamento },
+  t: number,
+) => e.meta.revJa + (e.vagos / e.frota) * t * (e.meta.diariaPaga / e.tarifa);
+
+/**
+ * Maior desconto (um dos degraus da regra) com que a meta ainda é possível vendendo todos os carros livres. Só limita quando o
+ * próprio desconto tira a meta do alcance: null = o pedido cabe, ou a meta já não dá nem no preço de hoje (o desconto só diminui a
+ * diferença, como antes). 0 = nenhum degrau cabe.
+ */
+export function limiteDesconto(
+  e: { frota: number; vagos: number; tarifa: number; meta: MetaFaturamento },
+  pedidoTarifa: number,
+  cfg: DecisaoConfig = DECISAO_PADRAO,
+): number | null {
+  const bate = (t: number) => tetoVendendoTudo(e, t) >= e.meta.revMeta;
+  if (e.frota <= 0 || e.vagos <= 0 || bate(pedidoTarifa) || !bate(e.tarifa)) return null;
+  const R = regrasDe(cfg);
+  const pedido = (1 - pedidoTarifa / e.tarifa) * 100;
+  const degraus = [R.baixarFortePct, R.baixarMedioPct, R.baixarPoucoPct, R.minMudancaPct]
+    .filter((p) => p >= R.minMudancaPct && p < pedido)
+    .sort((a, b) => b - a);
+  return degraus.find((p) => bate(Math.round(e.tarifa * (1 - p / 100)))) ?? 0;
+}
+
+/** Nível pelo dinheiro em jogo (já com o peso da confiança): o mesmo número que ordena a fila. */
+export const nivelDoJogo = (v: number, cfg: DecisaoConfig = DECISAO_PADRAO): Nivel =>
+  v >= (cfg.jogoAlto ?? DECISAO_PADRAO.jogoAlto)
+    ? "alta"
+    : v >= (cfg.jogoMedio ?? DECISAO_PADRAO.jogoMedio)
+      ? "media"
+      : "baixa";
 
 /** Ordem da fila: urgência, antecedência (mais perto primeiro), carros em jogo e receita em jogo. */
 export const porUrgencia = (
@@ -683,6 +749,8 @@ export type Decisao = DecisaoEntrada & {
   forteMotivo?: string | null;
   /** Baixar parou no piso de preço. */
   pisoMotivo?: string | null;
+  /** O desconto foi limitado (ou virou Revisar canais) para a meta continuar possível. */
+  limiteMotivo?: string | null;
   /** Meta de faturamento: previsão até a data contra o faturamento por veículo do melhor ano. */
   metaMotivo?: string | null;
   /** Mudança recente no mesmo sentido: Manter até ela agir. */
@@ -704,6 +772,9 @@ export type Decisao = DecisaoEntrada & {
   receitaPotencial: number;
   /** Risco + potencial (desempate da fila). */
   receita: number;
+  /** Dinheiro em jogo nos próximos 14 dias (US$, ver dinheiroEmJogo) e o mesmo com o peso da confiança (ordem da fila). */
+  emJogo: number;
+  prioridade: number;
   urgencia: Nivel;
 };
 
@@ -724,14 +795,14 @@ export const NIVEL_DECISAO_TXT: Record<NivelDecisao, string> = {
 };
 export const NIVEL_DECISAO_DICA: Record<NivelDecisao, string> = {
   critica:
-    "Ação de preço ou de canais com urgência alta: pouca antecedência, vários carros em jogo e os sinais de acordo com a ação.",
-  atencao: "Ação de preço ou de canais para decidir na janela de captura.",
+    "Ação de preço ou de canais com muito dinheiro em jogo nos próximos 14 dias: longe da meta, carros livres e reservas entrando agora.",
+  atencao: "Ação de preço ou de canais para decidir agora, com menos dinheiro em jogo.",
   monitorar:
     "Sem ação agora: ainda cedo para agir, janela de captura já passou, dados para conferir, ou ocupação abaixo que não pede mexer no preço (dia isolado, mês que esgota cedo, época que lota).",
   ok: "Ocupação no esperado e preço coerente: nada a fazer.",
   "sem-dados": "Sem benchmark de ocupação para esta data: nenhuma decisão.",
 };
-/** Ação com urgência alta = Crítica; outra ação = Atenção (ainda cedo ou janela passada = Monitorar); Verificar e Manter com sinal fraco = Monitorar. */
+/** Ação com muito dinheiro em jogo (urgência alta) = Crítica; outra ação = Atenção (ainda cedo ou janela passada = Monitorar); Verificar e Manter com sinal fraco = Monitorar. */
 export function nivelDe(d: Decisao | null | undefined): NivelDecisao {
   if (!d) return "sem-dados";
   if (COM_ACAO(d.acao)) {
@@ -1066,6 +1137,42 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
         : v;
     sugerido = { ...sugerido, min: vv, max: vv };
   }
+  // Limite do desconto: não baixar além do ponto em que a meta ainda é possível (pedido do comercial em 12/12).
+  let limiteMotivo: string | null = null;
+  if (
+    grupoDe(regra.acao) === "baixar" &&
+    sugerido &&
+    e.tarifa != null &&
+    e.tarifa > 0 &&
+    e.meta &&
+    sugerido.min < e.tarifa
+  ) {
+    const x = { frota: e.frota, vagos: e.vagos, tarifa: e.tarifa, meta: e.meta };
+    const lim = limiteDesconto(x, sugerido.min, cfg);
+    if (lim) {
+      const v = Math.round(e.tarifa * (1 - lim / 100));
+      limiteMotivo = textoLimite(
+        Math.round((1 - sugerido.min / e.tarifa) * 100),
+        // O % de verdade, depois do arredondamento do preço para dólar cheio: o mesmo que o cartão mostra.
+        Math.round((1 - v / e.tarifa) * 100),
+        e.meta.anoMeta,
+      );
+      sugerido = { min: v, max: v, alvo: { de: v, ate: v }, centro: v, passoPct: lim };
+      pisoMotivo = null;
+    } else if (lim === 0) {
+      // Falta venda e o preço não pode ceder: a saída é canal e demanda. No esperado de ocupação, só Manter.
+      limiteMotivo = textoSemDesconto(e.meta.anoMeta);
+      regra = {
+        acao: e.occ === "abaixo" ? "acao-comercial" : "manter",
+        forca: "media",
+        umPilar: regra.umPilar,
+      };
+      if (regra.acao === "manter") manterMotivo = limiteMotivo;
+      sugerido = null;
+      forteMotivo = null;
+      pisoMotivo = null;
+    }
+  }
   // Sem histórico (ver acima): nenhuma regra posterior (época, subir forte, padrão) volta a pedir Subir/Baixar.
   if (e.semHistorico && !e.meta) {
     const gh = grupoDe(regra.acao);
@@ -1111,6 +1218,8 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   if (abaixoMercadoMotivo && regra.acao === "acao-comercial")
     conf = { nivel: conf.nivel, motivos: [...conf.motivos, abaixoMercadoMotivo] };
   if (pisoMotivo) conf = { nivel: conf.nivel, motivos: [...conf.motivos, pisoMotivo] };
+  if (limiteMotivo && !conf.motivos.includes(limiteMotivo))
+    conf = { nivel: conf.nivel, motivos: [...conf.motivos, limiteMotivo] };
   if (travaLiberada && grupoDe(regra.acao) === "baixar")
     conf = { nivel: conf.nivel, motivos: [...conf.motivos, travaLiberada] };
   if (alertaDentro)
@@ -1136,6 +1245,8 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
   const carros = e.gapCarros ?? 0;
   const rc = receitas(regra.acao, carros, e.tarifa, sugerido);
   const receita = rc.risco + rc.potencial;
+  const emJogo = dinheiroEmJogo({ ...e, acao: regra.acao, sugerido });
+  const prioridade = emJogo * PESO_CONFIANCA[conf.nivel];
   return {
     ...e,
     sinalHist,
@@ -1150,6 +1261,7 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     forteMotivo,
     metaMotivo,
     pisoMotivo,
+    limiteMotivo,
     aguardandoMotivo,
     travaLiberada: grupoDe(regra.acao) === "baixar" ? travaLiberada : null,
     alertaDentro,
@@ -1161,13 +1273,9 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
     receitaRisco: rc.risco,
     receitaPotencial: rc.potencial,
     receita,
-    // Confiança baixa (algum sinal contradiz a ação, inclusive o pickup) desce um nível: Crítica só com os sinais de acordo.
-    urgencia:
-      conf.nivel === "baixa"
-        ? baixarNivel(
-            urgencia({ lead: e.lead, carros, receita, acao: regra.acao, ritmo: e.ritmo }, cfg),
-          )
-        : urgencia({ lead: e.lead, carros, receita, acao: regra.acao, ritmo: e.ritmo }, cfg),
+    emJogo,
+    prioridade,
+    urgencia: nivelDoJogo(prioridade, cfg),
   };
 }
 
@@ -1190,9 +1298,12 @@ export type Bloco = {
   /** Janela e captura do primeiro dia do bloco (blocos não atravessam janelas). */
   janela: Janela | null;
   captura: CapturaDecisao | null;
-  /** Urgência e confiança: a mais alta e a mais baixa entre os dias do bloco. */
+  /** Dinheiro em jogo nos próximos 14 dias, somado nos dias do bloco, e o mesmo com o peso da confiança (ordem da fila). */
+  emJogo: number;
+  prioridade: number;
+  /** Nível do bloco, pelo dinheiro somado. */
   urgencia: Nivel;
-  urgenciaMin: Nivel;
+  /** Confiança: a mais baixa e a mais alta entre os dias do bloco. */
   confianca: Nivel;
   confiancaMax: Nivel;
   tarifaMin: number | null;
@@ -1263,8 +1374,9 @@ export function agruparBlocos(ds: Decisao[], quebra?: (d: Decisao) => string): B
       receita: g.reduce((s, x) => s + x.receita, 0),
       receitaRisco: g.reduce((s, x) => s + x.receitaRisco, 0),
       receitaPotencial: g.reduce((s, x) => s + x.receitaPotencial, 0),
-      urgencia: maiorNivel(...g.map((x) => x.urgencia)),
-      urgenciaMin: menorNivel(...g.map((x) => x.urgencia)),
+      emJogo: g.reduce((s, x) => s + x.emJogo, 0),
+      prioridade: g.reduce((s, x) => s + x.prioridade, 0),
+      urgencia: nivelDoJogo(g.reduce((s, x) => s + x.prioridade, 0)),
       confianca: menorNivel(...g.map((x) => x.confianca.nivel)),
       confiancaMax: maiorNivel(...g.map((x) => x.confianca.nivel)),
       tarifaMin: t.length ? Math.min(...t) : null,
@@ -1363,24 +1475,12 @@ export function resumoDia(blocos: Bloco[]): ResumoDia {
 
 /* ───────────────────────── "Decidir hoje" ───────────────────────── */
 
-/** Impacto = |carros/dia| × captura dos próximos 14 dias (fração). O nº de dias do bloco não multiplica. */
-export function impacto(b: Bloco): number {
-  return Math.abs(b.carrosDia) * (b.captura?.prox14 ?? 0);
-}
-const tarifaMedia = (b: Bloco) =>
-  b.tarifaMin != null && b.tarifaMax != null ? (b.tarifaMin + b.tarifaMax) / 2 : 0;
-/** Receita por dia que o preço ainda mexe nos próximos 14 dias (US$): impacto × tarifa. Ordena dentro do mesmo nível. */
-export const valorEmJogo = (b: Bloco) => impacto(b) * tarifaMedia(b);
 /**
- * Ordem única da fila: urgência (a mesma que dá Crítica/Atenção no cartão), depois o valor em jogo, depois a data mais perto.
- * Assim o que está no topo nunca tem nível menor que o de baixo.
+ * Ordem única da fila: o dinheiro em jogo do bloco (soma dos dias, com o peso da confiança); no empate, a data mais perto.
+ * O nível sai do mesmo número, então o que está no topo nunca tem nível menor que o de baixo.
  */
-export const porPrioridade = (a: Bloco, b: Bloco) =>
-  NIVEIS.indexOf(b.urgencia) - NIVEIS.indexOf(a.urgencia) ||
-  valorEmJogo(b) - valorEmJogo(a) ||
-  a.lead - b.lead;
+export const porPrioridade = (a: Bloco, b: Bloco) => b.prioridade - a.prioridade || a.lead - b.lead;
 
-/** As `n` decisões de maior prioridade em Agora/Última chance (sem Manter): nível, valor em jogo, data mais perto. */
 /**
  * Lista "Decidir hoje": só Baixar, Subir e Revisar canais na janela de ação (os mesmos que o resumo "Para decidir agora" conta).
  * Verificar dados fica no grupo próprio: sem tarifa, mercado ou histórico não há o que seguir.

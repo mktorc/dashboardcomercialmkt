@@ -8,7 +8,7 @@ import {
   calendarioAcoes,
   decidirHoje,
   difFaixaPct,
-  impacto,
+  dinheiroEmJogo,
   receitas,
   aindaCedo,
   TEXTO_PADRAO_SUBIR,
@@ -49,7 +49,7 @@ import {
   sinalHistorico,
   sinalMercado,
   sinalOcc,
-  urgencia,
+  nivelDoJogo,
   nivelDe,
   pilarDemanda,
   type DecisaoEntrada,
@@ -327,19 +327,40 @@ describe("preço sugerido", () => {
   });
 });
 
-describe("urgência", () => {
-  const u = { carros: 5, receita: 1000, acao: "baixar" as const, ritmo: null };
-  it("antecedência e carros", () => {
-    expect(urgencia({ ...u, lead: 10 })).toBe("alta");
-    expect(urgencia({ ...u, lead: 10, carros: 1 })).toBe("media");
-    expect(urgencia({ ...u, lead: 80 })).toBe("media");
-    expect(urgencia({ ...u, lead: 80, carros: -2 })).toBe("baixa");
-    expect(urgencia({ ...u, lead: 10, acao: "manter" })).toBe("baixa");
+describe("dinheiro em jogo", () => {
+  const meta = (o: object) =>
+    ({ diariaPaga: 80, revMeta: 60, revPrevista: 50, ...o }) as unknown as DecisaoEntrada["meta"];
+  const e = {
+    acao: "baixar" as const,
+    tarifa: 100,
+    sugerido: { min: 90 },
+    frota: 20,
+    vagos: 10,
+    gapCarros: -3,
+    meta: meta({}),
+    captura: { falta: 0.5, prox14: 0.25 },
+  };
+  it("Baixar: distância da meta na frota, na parte que entra em 14 dias", () => {
+    expect(dinheiroEmJogo(e)).toBeCloseTo((60 - 50) * 20 * 0.5);
+    expect(dinheiroEmJogo({ ...e, acao: "acao-comercial" })).toBeCloseTo(100);
   });
-  it("ritmo igual/acima reduz em baixar e ação comercial", () => {
-    expect(urgencia({ ...u, lead: 10, ritmo: "igual" })).toBe("media");
-    expect(urgencia({ ...u, lead: 10, acao: "acao-comercial", ritmo: "acima" })).toBe("media");
-    expect(urgencia({ ...u, lead: 10, acao: "subir", ritmo: "acima" })).toBe("alta");
+  it("não passa do que os carros que ainda dá para vender pagariam", () => {
+    expect(dinheiroEmJogo({ ...e, vagos: 1 })).toBeCloseTo(1 * 80 * 0.5);
+    expect(dinheiroEmJogo({ ...e, captura: { falta: 0.05, prox14: 0.05 } })).toBeCloseTo(80);
+    expect(dinheiroEmJogo({ ...e, vagos: 0 })).toBe(0);
+  });
+  it("Subir conta só o aumento, não a tarifa inteira", () => {
+    expect(dinheiroEmJogo({ ...e, acao: "subir", sugerido: { min: 110 }, vagos: 4 })).toBeCloseTo(
+      4 * 10 * 0.8 * 0.5,
+    );
+  });
+  it("sem meta usa os carros abaixo do esperado; sem ação ou sem tarifa, zero", () => {
+    expect(dinheiroEmJogo({ ...e, meta: null })).toBeCloseTo(3 * 100 * 0.87 * 0.5);
+    expect(dinheiroEmJogo({ ...e, acao: "manter" })).toBe(0);
+    expect(dinheiroEmJogo({ ...e, tarifa: null })).toBe(0);
+  });
+  it("nível pelos limites", () => {
+    expect([200, 60, 5].map((v) => nivelDoJogo(v))).toEqual(["alta", "media", "baixa"]);
   });
 });
 
@@ -467,7 +488,7 @@ describe("totais", () => {
 });
 
 describe("blocos: gap médio, dias e faixas de nível", () => {
-  it("média por dia e níveis mínimo/máximo", () => {
+  it("média por dia; dinheiro em jogo somado dá o nível", () => {
     const [b] = agruparBlocos([
       decidir(ent({ date: "2026-12-10", lead: 10, gapCarros: -6 }))!,
       decidir(ent({ date: "2026-12-11", lead: 80, gapCarros: -2 }))!,
@@ -477,7 +498,7 @@ describe("blocos: gap médio, dias e faixas de nível", () => {
     expect(b!.carros).toBe(-9);
     expect(b!.carrosDia).toBe(-3);
     expect(b!.urgencia).toBe("alta");
-    expect(b!.urgenciaMin).toBe("baixa");
+    expect(b!.prioridade).toBeCloseTo(b!.itens.reduce((t, x) => t + x.prioridade, 0));
     expect(b!.confianca).toBe("alta");
     expect(b!.confiancaMax).toBe("alta");
   });
@@ -497,17 +518,17 @@ const cap = (o: Partial<CapturaDecisao> = {}): CapturaDecisao => ({
 });
 
 describe("Decidir hoje", () => {
-  it("nível primeiro (bate com o cartão), depois valor em jogo; dias do bloco não multiplicam; sem Cedo/Tarde/Manter", () => {
+  it("do maior para o menor dinheiro em jogo, somando os dias do bloco; sem Cedo/Tarde/Manter", () => {
     const bs = agruparBlocos([
-      // A: 2 carros/dia em 10 dias, 20% → 0,4
+      // A: 2 carros/dia em 10 dias: pouco por dia, muito no total
       ...Array.from({ length: 10 }, (_, i) =>
         decidir(
           ent({ category: "A", date: `2026-12-${String(10 + i)}`, gapCarros: -2, captura: cap() }),
         )!,
       ),
-      // B: 3 carros/dia num dia só, 20% → 0,6
+      // B: 3 carros num dia só
       decidir(ent({ category: "B", gapCarros: -3, captura: cap() }))!,
-      // C: 4 carros/dia, 5% → 0,2; empate com D desfeito pela tarifa
+      // C: 4 carros, mas pouca reserva entra em 14 dias; D igual, com tarifa menor
       decidir(
         ent({ category: "C", gapCarros: -4, captura: cap({ prox14: 0.05, janela: "ultima" }) }),
       )!,
@@ -525,10 +546,8 @@ describe("Decidir hoje", () => {
       decidir(ent({ category: "F", gapCarros: -9, captura: cap({ janela: "tarde" }) }))!,
       decidir(ent({ category: "G", occ: "dentro", captura: cap() }))!,
     ]);
-    expect(impacto(bs.find((b) => b.category === "A")!)).toBeCloseTo(0.4);
-    // C e D têm 4 carros/dia (urgência maior) e vêm antes de A mesmo com menos captura nos próximos 14 dias.
-    expect(decidirHoje(bs).map((b) => b.category)).toEqual(["B", "C", "D", "A"]);
-    expect(decidirHoje(bs, 1).map((b) => b.category)).toEqual(["B"]);
+    expect(decidirHoje(bs).map((b) => b.category)).toEqual(["A", "B", "C", "D"]);
+    expect(decidirHoje(bs, 1).map((b) => b.category)).toEqual(["A"]);
     expect(aindaCedo(bs).map((b) => b.category)).toEqual(["E"]);
     expect(proximaAbertura(bs)).toBe("2026-12-01");
     const r = resumoDia(bs);
@@ -1538,11 +1557,11 @@ describe("vizinhança decide a ação (um cérebro só)", () => {
 });
 
 describe("nível sai da decisão", () => {
-  it("ação com urgência alta = Crítica; outra ação = Atenção; ainda cedo = Monitorar", () => {
+  it("ação com muito dinheiro em jogo = Crítica; outra ação = Atenção; ainda cedo = Monitorar", () => {
     const d = decidir(ent({}))!;
     expect(d.urgencia).toBe("alta");
     expect(nivelDe(d)).toBe("critica");
-    expect(nivelDe(decidir(ent({ lead: 45 }))!)).toBe("atencao");
+    expect(nivelDe(decidir(ent({ gapCarros: -2 }))!)).toBe("atencao");
     expect(nivelDe(decidir(ent({ captura: { ...cap(), janela: "cedo" } }))!)).toBe("monitorar");
     expect(nivelDe(decidir(ent({ captura: { ...cap(), janela: "tarde" } }))!)).toBe("monitorar");
   });
@@ -1648,5 +1667,49 @@ describe("meta de faturamento (passar o melhor ano)", () => {
       }),
     )!;
     expect(d.sugerido!.min).toBe(68);
+  });
+});
+
+describe("limite do desconto: a meta tem de continuar possível", () => {
+  // Frota 40, 20 livres, pago = 80% da tarifa (US$ 100): vendendo tudo hoje = revJa + 20/40 × 80 = revJa + 40.
+  const metaDe = (revMeta: number) =>
+    ({
+      anoMeta: "2025",
+      revMeta,
+      anoParecido: "2025",
+      entra: 0.2,
+      occAtual: 0.5,
+      occPrevista: 0.7,
+      occLivre: 0.7,
+      frota: 40,
+      elasticidade: null,
+      tetoTarifa: null,
+      revJa: 40,
+      diariaPaga: 80,
+      revPrevista: 56,
+      occNecessaria: 1,
+      razao: 56 / revMeta,
+      sinal: "abaixo",
+    }) as NonNullable<DecisaoEntrada["meta"]>;
+  const d = (revMeta: number) =>
+    decidir(ent({ vagos: 20, gapPp: -35, gapCarros: -14, meta: metaDe(revMeta) }))!;
+  it("cabe inteiro: não mexe", () => {
+    expect(d(73).sugerido!.min).toBe(85);
+    expect(d(73).limiteMotivo).toBeNull();
+  });
+  it("para no maior degrau com que ainda dá", () => {
+    expect(d(75).sugerido!.min).toBe(90); // 15% daria 74
+    expect(d(76.5).sugerido!.min).toBe(92);
+    expect(d(78).sugerido!.min).toBe(95);
+    expect(d(75).limiteMotivo).toContain("a regra pediria 15%, mas o desconto para em 10%");
+  });
+  it("nenhum degrau cabe: Revisar canais, sem preço novo", () => {
+    expect(d(79)).toMatchObject({ acao: "acao-comercial", sugerido: null });
+    expect(d(79).limiteMotivo).toContain("no preço de hoje ainda dá");
+    expect(d(79).emJogo).toBeGreaterThan(0);
+  });
+  it("a meta já não dá nem no preço de hoje: o desconto fica como a regra pede", () => {
+    expect(d(85).sugerido!.min).toBe(85);
+    expect(d(85).limiteMotivo).toBeNull();
   });
 });

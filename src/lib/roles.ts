@@ -110,11 +110,15 @@ export function kbAreasOf(access: Access | null): KbArea[] {
 
 export async function getMyAccess(): Promise<Access | null> {
   const { data: u } = await supabase.auth.getUser();
-  if (!u.user) return null;
+  return u.user ? acessoDe(u.user.id) : null;
+}
+
+/** O acesso de um usuário já confirmado no servidor por quem chama. */
+async function acessoDe(id: string): Promise<Access | null> {
   const { data } = await supabase
     .from("user_access")
     .select("modules, is_admin, can_pay")
-    .eq("user_id", u.user.id)
+    .eq("user_id", id)
     .maybeSingle();
   if (!data) return null;
   return {
@@ -154,11 +158,12 @@ export async function getMyEmail(): Promise<string | null> {
   return data.user?.email ?? null;
 }
 
-/** Use em beforeLoad da rota /precificacao: quem não tiver acesso volta para a sua home. */
-export async function guardPricingPage() {
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) throw redirect({ to: "/auth", search: { next: undefined } });
-  const access = await getMyAccess();
-  if (canSeePricing(data.user.email, access)) return;
+/**
+ * Use em beforeLoad da rota /precificacao: quem não tiver acesso volta para a sua home.
+ * `user` vem do contexto de /_authenticated, que acabou de confirmar o login no servidor: perguntar de novo só atrasava a tela.
+ */
+export async function guardPricingPage(user: { id: string; email?: string | undefined }) {
+  const access = await acessoDe(user.id);
+  if (canSeePricing(user.email, access)) return;
   throw redirect(access ? { to: homeOf(access) } : { to: "/auth", search: { next: undefined } });
 }

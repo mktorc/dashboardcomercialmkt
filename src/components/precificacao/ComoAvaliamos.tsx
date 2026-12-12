@@ -5,7 +5,6 @@ import { regrasDe } from "@/lib/decisao";
 import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
 import { CFG, MIN_BASE_SEMANA } from "@/lib/demanda-preco";
 import { DEFAULT_BANDS } from "@/lib/occupancy-pace";
-import { ACAO_ATE, ACAO_DE } from "@/lib/pricing-range";
 import { TOL_PADRAO } from "@/lib/preco-analise";
 import { AVALIAR_APOS_DIAS, FECHOU_PP, MOV_MIN, PERDEU_PP } from "@/lib/resultado-decisoes";
 
@@ -24,8 +23,8 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
     return (
       <Ajuda titulo="Como avaliamos">
         <AjudaItem nome="Período padrão">
-          retiradas de D-{ACAO_DE} a D-{ACAO_ATE}: antes de D-{ACAO_DE} quase todas as reservas já
-          entraram.
+          todas as retiradas, de hoje até a última data analisada. “Decidir hoje” traz só as que
+          estão em “Agora” ou “Última chance”.
         </AjudaItem>
         <AjudaItem nome="Ocupação">
           atual contra a esperada ({ESPERADA}) Dentro = ±{TOL_PADRAO.ocupPp} p.p. ou ±
@@ -68,6 +67,11 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
         </AjudaItem>
         <AjudaItem nome="Piso de preço">
           Baixar nunca passa do piso da categoria (aba Regras) nem do mínimo histórico da época.
+        </AjudaItem>
+        <AjudaItem nome="Limite do desconto">
+          o Baixar para no maior degrau com que ainda dá para bater o melhor ano vendendo todos os
+          carros livres. Se nenhum cabe, vira Revisar canais. Quando a meta já não dá nem no preço
+          de hoje, o desconto fica como a regra pede.
         </AjudaItem>
         <AjudaItem nome="Dia isolado">
           abaixo do esperado sozinho (as vizinhas no esperado): Manter, qualquer que seja o atraso.

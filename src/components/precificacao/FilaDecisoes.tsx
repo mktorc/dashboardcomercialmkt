@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { ABA_DO_PILAR, type AbrirPorque } from "@/components/precificacao/foco";
+import { type AbrirPorque } from "@/components/precificacao/foco";
 import { useQuery } from "@tanstack/react-query";
+import { CorpoDecisao, TituloDecisao } from "@/components/precificacao/LeituraDecisao";
+import { lerDecisao } from "@/lib/leitura-decisao";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useServerFn } from "@tanstack/react-start";
@@ -42,7 +44,6 @@ import {
 import {
   sugestaoTxt,
   DECISAO_PADRAO,
-  DICA_REVISAR,
   GRUPOS,
   GRUPO_TXT,
   RULE_VERSION,
@@ -50,22 +51,12 @@ import {
   dataCurta,
   decidirHoje,
   dinheiro,
-  frases,
   grupoDe,
   proximaAbertura,
   avisos,
-  motivoVerificar,
   movimentoPct,
-  explicarConfianca,
-  difFaixaPct,
-  blocosPilares,
   cabecalho,
-  contexto,
-  porqueMeta,
   etiquetaAcao,
-  COR_BARRA,
-  ETIQUETA_BLOCO,
-  type BlocoPilar,
   type IconeAcao,
   linhaCompacta,
   separarFila,
@@ -76,8 +67,8 @@ import {
   NIVEL_DECISAO_DICA,
   NIVEL_DECISAO_TXT,
   agruparBlocos,
+  NIVEL_TXT as NIVEL_CONF_TXT,
   nivelDe,
-  pilarDemanda,
   COM_ACAO,
 } from "@/lib/decisao";
 
@@ -171,12 +162,6 @@ export function ResumoDecisoes({ r, moeda }: { r: ResumoDia; moeda: string }) {
 }
 
 /* ───────────────────────── detalhes de tooltip ───────────────────────── */
-
-const OCC_TXT = {
-  abaixo: "abaixo da meta de hoje",
-  dentro: "na meta de hoje",
-  acima: "acima da meta de hoje",
-};
 
 /** Leitura de uma data para o "ver dia a dia" do bloco: nível e vizinhança vêm da própria decisão; ocupação e percentil, da Gestão. */
 export type InfoDia = {
@@ -304,33 +289,6 @@ function DiaADia({
       ) : null}
     </div>
   );
-}
-
-function detalheOcupacao(d: Decisao) {
-  return `Ocupação ${d.occ ? OCC_TXT[d.occ] : "—"}${d.gapPp != null ? ` (${d.gapPp > 0 ? "+" : ""}${d.gapPp.toFixed(0)} p.p.)` : ""}. Tolerância: ±5 p.p. ou ±1 carro. Frota ${d.frota}, ${d.vagos} livres. Ritmo 14 dias: ${d.ritmoAtual ?? "—"} contra ${d.ritmoRef?.toFixed(1) ?? "—"} na referência.`;
-}
-function detalheHistorico(d: Decisao, cur: string) {
-  const f = d.hist.faixa;
-  if (!f)
-    return "Sem histórico suficiente: nenhuma faixa de diária com pelo menos 5 dias de amostra no mês nem na sazonalidade.";
-  const ep = d.hist.rotulo ?? "nesta época";
-  const pct = d.tarifa != null ? difFaixaPct(d.tarifa, f) : null;
-  const pos =
-    pct == null
-      ? ""
-      : pct === 0
-        ? " Sua tarifa de hoje está dentro dessa faixa: o histórico não pede para mexer."
-        : ` Sua tarifa de hoje está ${Math.abs(Math.round(pct))}% ${pct > 0 ? "acima" : "abaixo"} dessa faixa.`;
-  const fp = d.hist.faixaPaga;
-  const fator = d.hist.fator;
-  if (fp && fator)
-    return `Nos dias de ${ep} de anos anteriores, quando a diária paga ficou entre ${dinheiro(fp.de, cur)} e ${Math.round(fp.ate)}, cada carro faturou mais no dia (${dinheiro(f.revVeic, cur)} por carro, em ${f.datas} dias). Hoje o cliente paga em média ${Math.round(fator * 100)}% da tarifa do site (descontos e canais), então essa faixa equivale a uma tarifa de ${dinheiro(f.de, cur)} a ${Math.round(f.ate)}.${pos} "Dentro" aceita 5% de folga.`;
-  return `Nos dias de ${ep} de anos anteriores, quando a diária paga ficou entre ${dinheiro(f.de, cur)} e ${Math.round(f.ate)}, cada carro faturou mais no dia (${dinheiro(f.revVeic, cur)} por carro, em ${f.datas} dias).${pos} Compara a tarifa de tabela de hoje com a diária efetivamente paga no passado; "dentro" aceita 5% de folga.`;
-}
-function detalheMercado(d: Decisao, cur: string) {
-  const m = d.mercado;
-  if (d.sinalMerc === "sem-mercado") return "Nenhuma cotação válida de concorrente para esta data.";
-  return `Mediana ${m.mediana != null ? dinheiro(m.mediana, cur) : "—"} com ${m.n} concorrente(s); coleta ${m.idadeDias == null ? "—" : m.idadeDias === 0 ? "de hoje" : `há ${m.idadeDias} dia(s)`}. Alinhado = ±5%.`;
 }
 
 /** Curva de captura em miniatura, com a antecedência atual marcada. */
@@ -851,52 +809,6 @@ const ICONE: Record<IconeAcao, typeof ArrowDown> = {
   manter: Minus,
 };
 
-function BlocoSinal({
-  p,
-  detalheTooltip,
-  onPorque,
-}: {
-  p: BlocoPilar;
-  detalheTooltip: string;
-  /** "Por quê?": abre a aba que sustenta o pilar, já na data × categoria. */
-  onPorque?: (() => void) | undefined;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <div className="min-w-0 cursor-help space-y-0.5" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className={`size-2 shrink-0 rounded-full ${COR_BARRA[p.tom]}`} />
-            {p.nome}
-          </div>
-          <div className="text-base font-semibold tabular-nums leading-tight">{p.valor}</div>
-          <div className="truncate text-xs text-muted-foreground">{p.conclusao}</div>
-          {onPorque ? (
-            <button
-              type="button"
-              className="text-xs font-medium text-link hover:underline"
-              title={`Abrir ${ABA_DO_PILAR[p.nome].nome} nesta data e categoria`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onPorque();
-              }}
-            >
-              por quê →
-            </button>
-          ) : null}
-        </div>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-xs text-xs">
-        <p className="font-medium">
-          {p.nome}: {ETIQUETA_BLOCO[p.tom].texto}
-        </p>
-        {p.detalhe ? <p>{p.detalhe}</p> : null}
-        <p className="mt-1 text-muted-foreground">{detalheTooltip}</p>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
 /** Barra lateral do card pela janela de captura (antes a borda inteira, grossa, em todos os cards). */
 const JANELA_BARRA: Record<string, string> = {
   agora: "bg-red-500",
@@ -940,216 +852,145 @@ function Cartao({
   repetindo: Repetindo[];
 }) {
   const d = b.itens.reduce((a, x) => (x.lead < a.lead ? x : a));
-  const f = frases(b, moeda);
-  const av0 = avisos(d);
+  const l = lerDecisao(b, moeda);
+  const cab = cabecalho(b);
   const minimo = avisoMinimo(minimos, d.category, d.date, d.lead, d.tarifa);
   // Só nas datas que estão acima do ritmo normal (as mesmas que recebem Subir pelo padrão).
   const rep = repetindo.find(
     (r) =>
       r.category === d.category && r.mes === Number(d.date.slice(5, 7)) && r.datas.includes(d.date),
   );
-  const alerta = b.itens.find((x) => x.alertaDentro)?.alertaDentro;
-  const extras = [
-    ...(alerta ? [alerta] : []),
-    ...(rep ? [rep.texto] : []),
-    ...(minimo ? [minimo.texto] : []),
-  ];
-  const av = extras.length ? { ...av0, principais: [...av0.principais, ...extras] } : av0;
-  const cab = cabecalho(b);
-  const acao = etiquetaAcao(b, moeda);
-  const Icone = ICONE[acao.icone];
-  const [po, pm, ph] = blocosPilares(b, moeda);
-  const borda = b.janela ? JANELA_BORDA[b.janela] : "border-border";
-  const totalTxt = `Total do bloco: ${b.carros > 0 ? "+" : ""}${b.carros} carro-dias${b.receitaRisco ? ` · ${dinheiro(b.receitaRisco, moeda)} em risco` : ""}${b.receitaPotencial ? ` · ${dinheiro(b.receitaPotencial, moeda)} potencial` : ""}.`;
-  const confTxt = f.confianca.split(":")[0]!;
-  const explicacao = explicarConfianca(d);
-  const etiqueta = (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm font-medium ${acao.cor}`}
-    >
-      <Icone className="size-4" />
-      {acao.texto}
-    </span>
-  );
+  const notas = [b.itens.find((x) => x.alertaDentro)?.alertaDentro, rep?.texto, minimo?.texto];
+  const av = avisosVisiveis(d);
   const grupo = grupoDe(b.acao);
   return (
     <div
       role="button"
       tabIndex={0}
       onClick={() => onOpen(d)}
-      onKeyDown={(e) => e.key === "Enter" && onOpen(d)}
+      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onOpen(d)}
       className="relative cursor-pointer overflow-hidden rounded-xl border border-border bg-card/60 p-4 pl-5 text-sm transition-colors hover:bg-muted/40"
     >
       <span
         className={`absolute inset-y-0 left-0 w-1 ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
       />
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="space-y-1.5">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+        <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-semibold">{cab.titulo}</span>
-            <span className="text-xs text-muted-foreground">{cab.sub}</span>
+            <span className="text-xs text-muted-foreground">
+              {cab.sub} {b.lead === 1 ? "dia" : "dias"}
+            </span>
+            {promo.length ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    className="inline-flex cursor-help items-center gap-1 text-xs text-sky-600 dark:text-sky-300"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Plane className="size-3" /> promoção aérea
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs text-xs">
+                  Passagem para Orlando/Miami em promoção com ida em{" "}
+                  {promo.map((x) => dataCurta(x)).join(", ")}: espere mais procura nessas datas.
+                  {grupo === "baixar"
+                    ? " Antes de baixar, vale segurar alguns dias e ver se a procura chega."
+                    : grupo === "subir"
+                      ? " Reforça a subida."
+                      : ""}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
           </div>
-          {acao.icone === "canais" || acao.icone === "verificar" ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="cursor-help" onClick={(e) => e.stopPropagation()}>
-                  {etiqueta}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs text-xs">
-                {acao.icone === "canais" ? DICA_REVISAR : motivoVerificar(b).oQueFazer}
-              </TooltipContent>
-            </Tooltip>
-          ) : (
-            etiqueta
-          )}
+          <TituloDecisao l={l} />
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {promo.length ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span
-                  className="inline-flex cursor-help items-center gap-1 rounded border border-sky-500/50 px-1.5 py-0.5 text-xs font-medium text-sky-300"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Plane className="size-3" /> promoção aérea · {promo.length}{" "}
-                  {promo.length === 1 ? "data" : "datas"}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs text-xs">
-                Passagem para Orlando/Miami em promoção com ida em{" "}
-                {promo.map((x) => dataCurta(x)).join(", ")}: espere mais procura nessas datas.
-                {grupo === "baixar"
-                  ? " Antes de baixar, vale segurar alguns dias e ver se a procura chega."
-                  : grupo === "subir"
-                    ? " Reforça a subida."
-                    : ""}
-              </TooltipContent>
-            </Tooltip>
-          ) : null}
-          {b.janela ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span
-                  className={`shrink-0 cursor-help rounded border px-1.5 py-0.5 text-xs font-medium ${borda}`}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {JANELA_TXT[b.janela]}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs text-xs">{JANELA_DICA[b.janela]}</TooltipContent>
-            </Tooltip>
-          ) : null}
-        </div>
-      </div>
-      <div className="mt-3 grid grid-cols-3 gap-3 rounded-lg bg-muted/30 p-3">
-        <BlocoSinal
-          p={po}
-          detalheTooltip={`${detalheOcupacao(d)} ${totalTxt}`}
-          onPorque={onPorque && (() => onPorque(po.nome, d))}
-        />
-        <BlocoSinal
-          p={pm}
-          detalheTooltip={detalheMercado(d, moeda)}
-          onPorque={onPorque && (() => onPorque(pm.nome, d))}
-        />
-        <BlocoSinal
-          p={ph}
-          detalheTooltip={detalheHistorico(d, moeda)}
-          onPorque={onPorque && (() => onPorque(ph.nome, d))}
-        />
-      </div>
-      {leitura || ajuste ? (
-        <div className="mt-2 space-y-0.5 text-xs text-indigo-300">
-          {leitura ? (
-            <p className={leitura.tendencia === "ignora" ? "font-medium" : ""}>
-              Seu padrão: {leitura.texto}
-            </p>
-          ) : null}
-          {ajuste ? (
-            <p>
-              {ajuste.texto}
-              {sugestaoTxt(original, moeda)
-                ? ` Sugestão da regra (a que as outras abas mostram): ${sugestaoTxt(original, moeda)}.`
-                : ""}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      {b.captura ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <p
-              className="mt-2 w-fit cursor-help text-xs text-muted-foreground"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {contexto(b, moeda)}
-            </p>
-          </TooltipTrigger>
-          <TooltipContent className="text-xs">
-            <MiniCurva c={b.captura} lead={b.itens[0]!.lead} />
-            <div>
-              Curva da categoria ({BASE_TXT[b.captura.base]}, {b.captura.datas} datas encerradas).
-            </div>
-          </TooltipContent>
-        </Tooltip>
-      ) : (
-        <p className="mt-2 text-xs text-muted-foreground">{contexto(b, moeda)}</p>
-      )}
-      {porqueMeta(b) ? <p className="mt-1 text-xs text-foreground/80">{porqueMeta(b)}</p> : null}
-      <DiaADia b={b} infoDia={infoDia} onOpen={onOpen} />
-      <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        {b.emJogo > 0 ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <span className="cursor-help font-medium" onClick={(e) => e.stopPropagation()}>
-                {confTxt}
-              </span>
+              <div className="cursor-help text-right" onClick={(e) => e.stopPropagation()}>
+                <div className="text-lg font-semibold tabular-nums">
+                  {dinheiro(b.emJogo, moeda)}
+                </div>
+                <div className="text-xs text-muted-foreground">em jogo em 14 dias</div>
+              </div>
             </TooltipTrigger>
             <TooltipContent className="max-w-xs text-xs">
-              <p className="font-medium">{explicacao.resumo}</p>
-              {explicacao.linhas.map((l) => (
-                <p key={l}>{l}</p>
-              ))}
-              <p className="mt-1 text-muted-foreground">
-                Confiança mede só se os sinais concordam; problemas de dados aparecem nos avisos em
-                âmbar.
-              </p>
+              {grupo === "subir"
+                ? "O aumento de preço nos carros que ainda dá para vender"
+                : "Quanto falta para a meta nestas datas, limitado ao que os carros que ainda dá para vender pagariam"}
+              , na parte das reservas que costuma entrar nos próximos 14 dias. É a ordem da fila;
+              quando os sinais se contradizem, vale menos na ordem.
             </TooltipContent>
           </Tooltip>
-          {av.principais.length ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="cursor-help text-amber-400" onClick={(e) => e.stopPropagation()}>
-                  · ⚠ {av.principais.join(" · ")}
-                </span>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs text-xs">
-                Qualidade dos dados (não muda a confiança).
-                {av.permanentes.length ? ` Também: ${av.permanentes.join(", ")}.` : ""}
-              </TooltipContent>
-            </Tooltip>
+        ) : null}
+      </div>
+      <div className="mt-3">
+        <CorpoDecisao
+          l={l}
+          moeda={moeda}
+          onPorque={onPorque ? (pilar) => onPorque(pilar, d) : undefined}
+        >
+          <Confianca d={d} />
+          {notas.filter(Boolean).map((n) => (
+            <p key={n}>{n}</p>
+          ))}
+          {leitura ? <p>Seu padrão: {leitura.texto}</p> : null}
+          {b.captura ? (
+            <div className="text-muted-foreground">
+              <MiniCurva c={b.captura} lead={b.itens[0]!.lead} />
+              Quanto das reservas costuma já ter entrado em cada antecedência (
+              {BASE_TXT[b.captura.base]}, {b.captura.datas} datas encerradas).
+            </div>
           ) : null}
-        </div>
-        <div className="self-end md:self-auto">
-          <Acoes
-            b={b}
-            original={original}
-            ajuste={ajuste}
-            ativo={ativo}
-            tarifaEm={tarifaEm}
-            feito={feito}
-            onFeito={onFeito}
-            moeda={moeda}
-          />
-        </div>
+          <DiaADia b={b} infoDia={infoDia} onOpen={onOpen} />
+        </CorpoDecisao>
+      </div>
+      {av.length ? (
+        <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">Dados: {av.join(" · ")}</p>
+      ) : null}
+      {ajuste ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {ajuste.texto}
+          {sugestaoTxt(original, moeda)
+            ? ` Sugestão da regra (a que as outras abas mostram): ${sugestaoTxt(original, moeda)}.`
+            : ""}
+        </p>
+      ) : null}
+      <div className="mt-3 flex justify-end border-t border-border pt-3">
+        <Acoes
+          b={b}
+          original={original}
+          ajuste={ajuste}
+          ativo={ativo}
+          tarifaEm={tarifaEm}
+          feito={feito}
+          onFeito={onFeito}
+          moeda={moeda}
+        />
       </div>
     </div>
   );
 }
 
-const DICA_DEMANDA =
-  "Reservas da categoria no mês contra as do mesmo mês do ano anterior até a mesma data (aba Demanda & Preço). Não muda a ação, só a confiança.";
+/** Avisos de dados que mudam de data a data. Sem o de equivalência: o pareamento pelo nome já garante a comparação. */
+const avisosVisiveis = (d: Decisao) =>
+  avisos(d).principais.filter((x) => !x.includes("equivalência"));
+
+/** Os sinais concordam com a decisão? Pesa na ordem da fila, não na ação. */
+function Confianca({ d }: { d: Decisao }) {
+  return (
+    <p>
+      <b>Confiança {NIVEL_CONF_TXT[d.confianca.nivel].toLowerCase()}</b>
+      {d.confianca.nivel === "alta"
+        ? ": os sinais concordam com a decisão."
+        : d.confianca.nivel === "media"
+          ? ": um dos sinais não ajuda a decidir."
+          : ": um dos sinais aponta para o lado contrário. Vale conferir antes de seguir."}
+    </p>
+  );
+}
+
 const OCC_VIZ: Record<string, string> = {
   abaixo: "text-red-400",
   dentro: "",
@@ -1170,24 +1011,14 @@ export function DecisaoDaData({
   onPorque?: AbrirPorque | undefined;
 }) {
   const b = agruparBlocos([d])[0]!;
-  const acao = etiquetaAcao(b, moeda);
-  const Icone = ICONE[acao.icone];
-  const [po, pm, ph] = blocosPilares(b, moeda);
-  const pd = pilarDemanda(d);
+  const l = lerDecisao(b, moeda);
   const nv = nivelDe(d);
-  const exp = explicarConfianca(d);
-  // Sem alerta de equivalência: o pareamento pelo nome já garante a comparação.
-  const av = avisos(d).principais.filter((x) => !x.includes("equivalência"));
+  const av = avisosVisiveis(d);
   return (
     <TooltipProvider>
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-sm font-medium ${acao.cor}`}
-          >
-            <Icone className="size-4" />
-            {acao.texto}
-          </span>
+          <TituloDecisao l={l} />
           <Tooltip>
             <TooltipTrigger asChild>
               <span className={`cursor-help text-xs font-medium ${NIVEL_TXT[nv]?.c ?? ""}`}>
@@ -1209,35 +1040,18 @@ export function DecisaoDaData({
             </Tooltip>
           ) : null}
         </div>
-        <p className="text-xs text-muted-foreground">{contexto(b, moeda)}</p>
-        {porqueMeta(b) ? <p className="text-xs text-foreground/80">{porqueMeta(b)}</p> : null}
-        {d.acao === "acao-comercial" ? (
-          <p className="text-xs text-muted-foreground">{DICA_REVISAR}</p>
-        ) : d.acao === "verificar" ? (
-          <p className="text-xs text-muted-foreground">{motivoVerificar(b).oQueFazer}</p>
+        <CorpoDecisao
+          key={`${d.date}|${d.category}`}
+          l={l}
+          moeda={moeda}
+          aberto
+          onPorque={onPorque ? (pilar) => onPorque(pilar, d) : undefined}
+        >
+          <Confianca d={d} />
+        </CorpoDecisao>
+        {av.length ? (
+          <p className="text-xs text-amber-600 dark:text-amber-400">Dados: {av.join(" · ")}</p>
         ) : null}
-        <div className="grid grid-cols-2 gap-3 rounded-lg bg-muted/30 p-3">
-          {[
-            { p: po, t: detalheOcupacao(d) },
-            { p: pm, t: detalheMercado(d, moeda) },
-            { p: ph, t: detalheHistorico(d, moeda) },
-            { p: pd, t: DICA_DEMANDA },
-          ].map(({ p, t }) => (
-            <BlocoSinal
-              key={p.nome}
-              p={p}
-              detalheTooltip={t}
-              onPorque={onPorque && (() => onPorque(p.nome, d))}
-            />
-          ))}
-        </div>
-        <div className="space-y-0.5 text-xs">
-          <p className="font-medium">{exp.resumo}</p>
-          {exp.linhas.map((l) => (
-            <p key={l}>{l}</p>
-          ))}
-        </div>
-        {av.length ? <p className="text-xs text-amber-400">⚠ {av.join(" · ")}</p> : null}
         {d.viz ? (
           <div className="text-xs">
             <span className="text-muted-foreground">Vizinhança (±{d.viz.raio} dias): </span>
@@ -1537,9 +1351,8 @@ export function FilaDecisoes({
                 <div>
                   <h3 className="text-sm font-semibold">Decidir hoje</h3>
                   <p className="text-xs text-muted-foreground">
-                    Na ordem do nível (Crítica antes de Atenção; sinais que se contradizem descem um
-                    degrau). No mesmo nível, primeiro a receita por dia que o preço ainda mexe nos
-                    próximos 14 dias, pelo perfil de compra de cada categoria
+                    Do maior para o menor dinheiro em jogo nos próximos 14 dias; quando um sinal
+                    falta ou contradiz os outros, a decisão desce na ordem
                   </p>
                 </div>
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">
