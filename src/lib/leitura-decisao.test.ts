@@ -56,6 +56,17 @@ describe("leitura da decisão", () => {
       "O desconto se paga com 1 carro além do previsto. Para bater 2025, precisa vender os 5 carros livres.",
     );
   });
+  it("hoje, previsto e meta na mesma régua; o que falta no bloco e a parte dos próximos 14 dias", () => {
+    const l = ler();
+    expect([l.meta!.hoje, l.meta!.previsto, l.meta!.alvo]).toEqual([48.15, 49.29, 63.16]);
+    // (63,16 − 49,29) × 18 carros; a retirada (19/12) chega antes de 14 dias
+    expect(l.jogo!.titulo).toBe("Faltam US$ 250 para a meta");
+    expect(l.jogo!.parte).toMatch(/^US\$ \d+ dependem das vendas até 19\/12$/);
+    expect(ler({ occ: "acima", gapPp: 16, gapCarros: 3, vagos: 2 }).jogo!.titulo).toContain(
+      "a mais com o aumento",
+    );
+    expect(ler({ meta: null }).jogo?.titulo ?? "").not.toContain("Faltam");
+  });
   it("sem carros livres para alcançar a meta, diz até onde chega em vez de prometer", () => {
     expect(ler({ vagos: 3 }).conclusao).toContain("não bate 2025");
   });
