@@ -900,7 +900,6 @@ function Cartao({
             />
             <button
               type="button"
-              onClick={() => onOpen(d)}
               className="font-semibold hover:underline"
             >
               {cab.titulo}

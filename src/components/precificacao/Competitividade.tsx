@@ -23,7 +23,6 @@ import {
   diffPct,
   latestOffers,
   preferDirect,
-  isDiscoverCars,
   totalOf,
   type Equivalence,
   type OurRate,
@@ -96,8 +95,6 @@ type CompPoint = {
   n: number;
   dates: number;
   excluded: boolean;
-  /** Todas as cotações deste ponto vêm do DiscoverCars. */
-  viaDC: boolean;
   only: { q: Quote; c: Comp } | null;
   newest: string;
   oldest: string;
@@ -317,12 +314,6 @@ export function Competitividade({
     );
 
   const concorrentes = [...new Set(rows.map((r) => r.competitor))].sort();
-  // Concorrentes cujas cotações vêm só do DiscoverCars (marcados com * na legenda).
-  const dcNames = new Set(
-    concorrentes.filter((c) =>
-      rows.filter((r) => r.competitor === c).every((r) => isDiscoverCars(r)),
-    ),
-  );
   // Legenda da régua: de quando são as coletas de cada locadora no período e de onde vieram.
   const origemDe = (c: string) => {
     // Só as cotações que entram no ponto (as antigas, substituídas por coleta mais nova, ficam fora).
@@ -758,7 +749,6 @@ export function Competitividade({
                               style={{ background: colorOf(c) }}
                             />
                             {c}
-                            {dcNames.has(c) ? <span className="text-warning">*</span> : null}
                           </button>
                         </TooltipTrigger>
                         <TooltipContent className="max-w-sm space-y-1 text-xs">
@@ -796,13 +786,6 @@ export function Competitividade({
                   </button>
                 ) : null}
               </div>
-              {concorrentes.some((c) => dcNames.has(c)) ? (
-                <p className="w-full text-xs text-warning/90">
-                  * Via DiscoverCars (a locadora não tem coleta pelo site próprio): preço com taxas
-                  embutidas, sem cadeirinha e sem motorista adicional. Não é a mesma base das
-                  outras.
-                </p>
-              ) : null}
               {concorrentes.some((c) => /\(rentcars\)/i.test(c)) ? (
                 <p className="w-full text-xs text-muted-foreground">
                   (Rentcars): capturado no navegador; total com proteções e taxas da locadora
@@ -1122,7 +1105,6 @@ function Regua({
         n: base.length,
         dates: new Set(base.map((x) => x.c.date)).size,
         excluded: !valid.length,
-        viaDC: base.every((x) => isDiscoverCars(x.q.row)),
         only: base.length === 1 ? base[0]! : null,
         newest,
         oldest,
@@ -1215,11 +1197,6 @@ function Regua({
                   ) : (
                     <div className="space-y-0.5">
                       <div className="font-medium">{p.competitor}</div>
-                      {p.viaDC ? (
-                        <div className="text-warning">
-                          Via DiscoverCars: com taxas, sem cadeirinha e sem motorista adicional
-                        </div>
-                      ) : null}
                       <div>
                         {pctSigned(p.vsUs)} contra nossa diária (mediana de{" "}
                         {plural(p.dates, "data de retirada", "datas de retirada")})
@@ -1247,9 +1224,9 @@ function Regua({
 
 function cellClass(c: CalendarCell | undefined) {
   if (!c || c.empty) return "border border-dashed border-border text-muted-foreground/50";
-  if (c.position === "acima") return c.strong ? "bg-destructive/80 text-white" : "bg-destructive/30";
-  if (c.position === "abaixo")
-    return c.strong ? "bg-success/80 text-white" : "bg-success/30";
+  if (c.position === "acima")
+    return c.strong ? "bg-destructive/80 text-white" : "bg-destructive/30";
+  if (c.position === "abaixo") return c.strong ? "bg-success/80 text-white" : "bg-success/30";
   return "bg-muted text-muted-foreground";
 }
 

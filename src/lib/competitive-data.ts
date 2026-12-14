@@ -57,6 +57,9 @@ export const JANELA_COLETAS_DIAS = MAX_AGE_DAYS + 1;
 // Coleta roda 2x/dia: não precisa baixar tudo de novo a cada troca de aba.
 const CACHE_MS = 5 * 60_000;
 
+// Só as fontes que o usuário mantém (2026-12-14): Rentcars, Florida, Allycar e UP. Coleta direta antiga (Alamo, National, Europcar...) e DiscoverCars ficam fora.
+const COLETAS_VALIDAS = /\(rentcars\)|^(florida rental car|allycar|up rent a car)$/i;
+
 export async function carregarColetas(db: SupabaseClient = supabase): Promise<SnapshotRow[]> {
   const desde = new Date(Date.now() - JANELA_COLETAS_DIAS * 86400000).toISOString();
   const { data, error } = await fetchAll(
@@ -76,35 +79,37 @@ export async function carregarColetas(db: SupabaseClient = supabase): Promise<Sn
     LOTE_PAGINAS,
   );
   if (error) throw error;
-  return ((data ?? []) as unknown as RawSnapshot[]).map((r) => ({
-    id: r.id,
-    competitor: r.competitors?.name ?? "—",
-    sourceCategory: r.source_category,
-    category: overrideCategory(
-      r.competitors?.name ?? "—",
-      r.source_category,
-      r.normalized_category,
-    ), // só categorias nossas: coleta sem categoria mapeada fica sem categoria e não entra na tela
-    location: r.location,
-    collectedAt: r.collected_at,
-    pickupAt: r.pickup_at,
-    returnAt: r.return_at,
-    totalPrice: r.total_price == null ? null : Number(r.total_price),
-    dailyPrice: r.daily_price == null ? null : Number(r.daily_price),
-    currency: r.currency,
-    available: r.available,
-    equivalence: r.equivalence,
-    source: r.source,
-    sourceUrl: r.source_url,
-    protections: r.protections,
-    mileage: r.mileage,
-    cancellation: r.cancellation_policy,
-    notes: r.equivalence_notes ?? null,
-    // coletas são imutáveis: as da Florida gravadas em 29/11 antes da coluna ser preenchida só têm a nota
-    taxesIncluded:
-      r.taxes_included === true ||
-      /o site (não mostra sem taxas|só mostra o valor com taxas)/.test(r.equivalence_notes ?? ""),
-  }));
+  return ((data ?? []) as unknown as RawSnapshot[])
+    .filter((r) => COLETAS_VALIDAS.test(r.competitors?.name ?? ""))
+    .map((r) => ({
+      id: r.id,
+      competitor: r.competitors?.name ?? "—",
+      sourceCategory: r.source_category,
+      category: overrideCategory(
+        r.competitors?.name ?? "—",
+        r.source_category,
+        r.normalized_category,
+      ), // só categorias nossas: coleta sem categoria mapeada fica sem categoria e não entra na tela
+      location: r.location,
+      collectedAt: r.collected_at,
+      pickupAt: r.pickup_at,
+      returnAt: r.return_at,
+      totalPrice: r.total_price == null ? null : Number(r.total_price),
+      dailyPrice: r.daily_price == null ? null : Number(r.daily_price),
+      currency: r.currency,
+      available: r.available,
+      equivalence: r.equivalence,
+      source: r.source,
+      sourceUrl: r.source_url,
+      protections: r.protections,
+      mileage: r.mileage,
+      cancellation: r.cancellation_policy,
+      notes: r.equivalence_notes ?? null,
+      // coletas são imutáveis: as da Florida gravadas em 29/11 antes da coluna ser preenchida só têm a nota
+      taxesIncluded:
+        r.taxes_included === true ||
+        /o site (não mostra sem taxas|só mostra o valor com taxas)/.test(r.equivalence_notes ?? ""),
+    }));
 }
 
 export function useCompetitorSnapshots() {
