@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pisosSugeridos, sugerirAjustes } from "./ajustes-regras";
+import { efeitoRegras, pisosSugeridos, sugerirAjustes } from "./ajustes-regras";
 import type { LinhaCalibracao } from "./resultado-decisoes";
 import type { PaceRow } from "./occupancy-pace";
 
@@ -56,5 +56,40 @@ describe("piso sugerido", () => {
     rows.push({ d: "2025-03-01", c: "SUV", f: 10, a: [0], m: [10] }); // vazia: fora
     expect(pisosSugeridos(rows, "2026-12-11")).toEqual({ SUV: { valor: 51, datas: 12 } });
     expect(pisosSugeridos(rows.slice(0, 5), "2026-12-11")).toEqual({});
+  });
+});
+
+describe("efeito das regras antes de salvar", () => {
+  const d = (date: string, acao: string, min: number | null, janela = "agora") =>
+    ({
+      date,
+      category: "SUV",
+      acao,
+      sugerido: min == null ? null : { min, max: min },
+      captura: { janela },
+    }) as unknown as Parameters<typeof efeitoRegras>[0][number];
+  it("conta só as datas na janela e separa o que muda", () => {
+    const antes = [
+      d("1", "baixar", 60),
+      d("2", "baixar", 60),
+      d("3", "manter", null),
+      d("4", "subir", 80),
+      d("5", "baixar", 60, "cedo"),
+    ];
+    const depois = [
+      d("1", "acao-comercial", null),
+      d("2", "baixar", 55),
+      d("3", "baixar", 60),
+      d("4", "subir", 80.4),
+      d("5", "manter", null, "cedo"),
+    ];
+    const e = efeitoRegras(antes, depois);
+    expect([e.total, e.mudam]).toEqual([4, 3]);
+    expect(Object.fromEntries(e.grupos.map((g) => [g.texto, g.n]))).toEqual({
+      "deixam de baixar": 1,
+      "baixam mais": 1,
+      "passam a baixar": 1,
+    });
+    expect(efeitoRegras(antes, antes).mudam).toBe(0);
   });
 });

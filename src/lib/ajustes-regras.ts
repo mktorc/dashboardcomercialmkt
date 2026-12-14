@@ -1,5 +1,5 @@
 // Sugestões para a aba Regras: o sistema propõe, o usuário aprova. Nada aqui muda regra sozinho.
-import { regrasDe, type DecisaoConfig } from "./decisao";
+import { grupoDe, NA_JANELA, regrasDe, type Decisao, type DecisaoConfig } from "./decisao";
 import type { PaceRow } from "./occupancy-pace";
 import type { LinhaCalibracao } from "./resultado-decisoes";
 
@@ -123,4 +123,47 @@ export function pisosSugeridos(
     out[c] = { valor: Math.floor(ord[Math.floor(ord.length * 0.1)]!), datas: xs.length };
   }
   return out;
+}
+
+export type EfeitoRegras = {
+  /** Datas × categorias na janela de ação (as que a fila decide hoje) e quantas mudariam. */
+  total: number;
+  mudam: number;
+  /** "passam a baixar", "baixam mais"…, da maior para a menor. */
+  grupos: { texto: string; n: number }[];
+};
+type Comparavel = Pick<Decisao, "date" | "category" | "acao" | "sugerido" | "captura">;
+
+/** O que muda na fila de hoje trocando as regras: a mesma data decidida com as de agora e com as do rascunho. */
+export function efeitoRegras(antes: Comparavel[], depois: Comparavel[]): EfeitoRegras {
+  const novo = new Map(depois.map((d) => [`${d.date}|${d.category}`, d]));
+  const n = new Map<string, number>();
+  let total = 0;
+  for (const a of antes) {
+    const b = novo.get(`${a.date}|${a.category}`);
+    if (!b || !NA_JANELA(a.captura?.janela ?? null)) continue;
+    total++;
+    const [ga, gb] = [grupoDe(a.acao), grupoDe(b.acao)];
+    const [pa, pb] = [a.sugerido?.min ?? null, b.sugerido?.min ?? null];
+    const verbo = { baixar: "baixar", subir: "subir" } as Record<string, string>;
+    let t: string | null = null;
+    if (ga !== gb)
+      t = verbo[gb]
+        ? `passam a ${verbo[gb]}`
+        : verbo[ga]
+          ? `deixam de ${verbo[ga]}`
+          : "mudam de ação";
+    else if (pa != null && pb != null && Math.abs(pa - pb) >= 1)
+      t =
+        ga === "baixar"
+          ? pb < pa
+            ? "baixam mais"
+            : "baixam menos"
+          : pb > pa
+            ? "sobem mais"
+            : "sobem menos";
+    if (t) n.set(t, (n.get(t) ?? 0) + 1);
+  }
+  const grupos = [...n].map(([texto, q]) => ({ texto, n: q })).sort((x, y) => y.n - x.n);
+  return { total, mudam: grupos.reduce((s, g) => s + g.n, 0), grupos };
 }
