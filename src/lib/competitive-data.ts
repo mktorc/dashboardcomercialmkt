@@ -5,6 +5,7 @@ import { supabase as typedClient } from "@/integrations/supabase/client";
 import { fetchAll } from "./fetch-all";
 import {
   MAX_AGE_DAYS,
+  nomeConcorrente,
   overrideCategory,
   parseExtras,
   type Equivalence,
@@ -83,7 +84,7 @@ export async function carregarColetas(db: SupabaseClient = supabase): Promise<Sn
     .filter((r) => COLETAS_VALIDAS.test(r.competitors?.name ?? ""))
     .map((r) => ({
       id: r.id,
-      competitor: r.competitors?.name ?? "—",
+      competitor: nomeConcorrente(r.competitors?.name ?? "—"),
       sourceCategory: r.source_category,
       category: overrideCategory(
         r.competitors?.name ?? "—",
