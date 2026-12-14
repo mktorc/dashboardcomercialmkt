@@ -1,0 +1,40 @@
+name: Fila de Leads - mesmo cliente no Instagram e no WhatsApp
+
+# Só LÊ o ClickMassa: procura o telefone que o cliente digitou no Instagram. O cron do GitHub pula a
+# maioria das execuções, então fica ligado ~5 h e dispara a si mesmo no fim (mesmo esquema do
+# relogio-sync-clickmassa.yml). O cron só religa a corrente se ela parar.
+on:
+  schedule:
+    - cron: '43 */2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: fila-dois-canais
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  varrer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      CLICKMASSA_BASE_URL: ${{ secrets.CLICKMASSA_BASE_URL }}
+      CLICKMASSA_EMAIL: ${{ secrets.CLICKMASSA_EMAIL }}
+      CLICKMASSA_PASSWORD: ${{ secrets.CLICKMASSA_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - name: Procurar números digitados no Instagram (a cada 2 min, por 5 h)
+        run: bun scripts/sync/fila-dois-canais.ts 300
+      - name: Religar a corrente
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run fila-dois-canais.yml --ref main

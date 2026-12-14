@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Clock, Info, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PlantaoTab } from "@/components/fila/PlantaoTab";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { guardPage } from "@/lib/roles";
+import type { AvisoDoisCanais } from "@/lib/fila-dois-canais";
 import { DIAS, recebendo, resumoHorarios, type Horarios } from "@/lib/fila-horario";
 
 export const Route = createFileRoute("/_authenticated/fila-leads")({
@@ -69,6 +71,8 @@ type Historico = {
   vendedor_nome: string | null;
   status: string | null;
 };
+
+type Aviso = { ticket_id: number; doisCanais: AvisoDoisCanais };
 
 async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const { data } = await supabase.auth.getSession();
@@ -202,6 +206,8 @@ const PASSOS: { titulo: string; texto: string }[] = [
 
 const FORA: string[] = [
   "Cliente que já é da carteira de um vendedor volta direto para ele, sem passar pelo rodízio.",
+  "Cliente que volta no Instagram vai para o primeiro vendedor que o recebeu, mesmo de folga.",
+  "Quem escreveu o número no Instagram e depois chama no WhatsApp vai para o mesmo vendedor. Se já estiver com outro, aparece um aviso no topo desta tela.",
   "Atendimento que alguém já assumiu não é mexido.",
   'Cliente de reserva da equipe (nome como "#1234 Fulano") não é lead.',
 ];
@@ -369,6 +375,27 @@ function badgeOrigem(h: Historico) {
   );
 }
 
+function AvisosDoisCanais({ avisos }: { avisos: Aviso[] }) {
+  if (!avisos.length) return null;
+  return (
+    <Alert>
+      <Info className="size-4" />
+      <AlertTitle>Mesmo cliente com dois vendedores</AlertTitle>
+      <AlertDescription>
+        <p>Transfira no ClickMassa para quem o cliente chamou primeiro.</p>
+        <ul className="mt-2 space-y-1">
+          {avisos.map(({ ticket_id, doisCanais: a }) => (
+            <li key={ticket_id}>
+              <strong className="font-medium">{nomeLead(a.nome)}</strong>: transferir o atendimento
+              do {a.canal} de {a.com} para {a.dono}.
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 function FilaLeadsPage() {
   const qc = useQueryClient();
   const vendedores = useQuery({
@@ -377,7 +404,8 @@ function FilaLeadsPage() {
   });
   const historico = useQuery({
     queryKey: ["fila-historico"],
-    queryFn: async () => (await api<{ historico: Historico[] }>("historico")).historico,
+    queryFn: () => api<{ historico: Historico[]; avisos: Aviso[] }>("historico"),
+    refetchInterval: 120_000,
   });
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["fila-vendedores"] });
@@ -412,6 +440,7 @@ function FilaLeadsPage() {
                 : "Ninguém recebendo leads agora."}
           </p>
         </header>
+        <AvisosDoisCanais avisos={historico.data?.avisos ?? []} />
         <Tabs value={aba} onValueChange={setAba}>
           <TabsList className="grid h-11 w-full grid-cols-4">
             <TabsTrigger value="equipe" className="h-9">
@@ -450,7 +479,7 @@ function FilaLeadsPage() {
           </TabsContent>
           <TabsContent value="historico">
             <HistoricoTab
-              rows={historico.data ?? []}
+              rows={historico.data?.historico ?? []}
               loading={historico.isLoading}
               vendedores={lista.map((v) => v.nome)}
             />

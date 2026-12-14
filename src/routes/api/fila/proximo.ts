@@ -59,7 +59,8 @@ export const Route = createFileRoute("/api/fila/proximo")({
           return responder(fail("Chave inválida", 401), { resultado: "chave_invalida" });
         // Canal: ?canal=instagram força; senão procura o atendimento no ClickMassa pelo telefone
         // (até 3 s; na dúvida, rodízio normal).
-        const { canalPeloTelefone } = await import("@/lib/fila-canal.server");
+        const { canalPeloTelefone, primeiroVendedorInstagram, vendedorPeloNumeroDigitado } =
+          await import("@/lib/fila-canal.server");
         const canalParam = text(url.searchParams.get("canal"))?.toLowerCase();
         const canal =
           canalParam === "instagram"
@@ -69,6 +70,26 @@ export const Route = createFileRoute("/api/fila/proximo")({
               : await canalPeloTelefone(telefone);
         const signal = AbortSignal.timeout(DB_TIMEOUT_MS);
         try {
+          // Quem volta no Instagram, ou já falou lá e agora chama no WhatsApp, vai para o primeiro
+          // vendedor, sem mover a fila.
+          const anterior =
+            canal === "instagram"
+              ? await primeiroVendedorInstagram(telefone, signal)
+              : await vendedorPeloNumeroDigitado(telefone);
+          if (anterior)
+            return responder(
+              ok({
+                userId: anterior.cm_user_id,
+                nome: anterior.nome,
+                ...(teste && { teste: true, canal }),
+              }),
+              {
+                resultado: teste ? "teste" : "mesmo_cliente",
+                canal,
+                vendedor_nome: anterior.nome,
+                vendedor_cm_user_id: anterior.cm_user_id,
+              },
+            );
           if (teste) {
             // fila_previa aplica a mesma regra de fila_proximo (ativo + horário programado).
             const { data, error } = await db

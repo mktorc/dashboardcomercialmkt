@@ -9,7 +9,11 @@
 // - Qualquer evento de atendimento com dono: completa o dono real na simulação.
 import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { canalDoTicket } from "@/lib/fila-canal.server";
+import {
+  canalDoTicket,
+  primeiroVendedorInstagram,
+  vendedorPeloNumeroDigitado,
+} from "@/lib/fila-canal.server";
 import {
   registrarCarteirasRecentes,
   type Contato as ContatoCarteira,
@@ -299,10 +303,19 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
 
         // Lead do Instagram anda o rodízio do Instagram; os demais, o normal.
         const canal = canalDoTicket(t);
-        const { data: esc, error: e1 } = await db.rpc("fila_escolher", { p_canal: canal });
-        if (e1) throw new Error(e1.message);
-        const v = (esc ?? [])[0] as
-          { cm_user_id: number; nome: string; motivo: string } | undefined;
+        // Quem volta no Instagram, ou já falou lá e agora chama no WhatsApp, vai para o primeiro
+        // vendedor, sem gastar a vez de ninguém.
+        const anterior =
+          canal === "instagram"
+            ? await primeiroVendedorInstagram(l.telefone)
+            : await vendedorPeloNumeroDigitado(l.telefone);
+        let v: { cm_user_id: number; nome: string; motivo?: string } | undefined =
+          anterior ?? undefined;
+        if (!v) {
+          const { data: esc, error: e1 } = await db.rpc("fila_escolher", { p_canal: canal });
+          if (e1) throw new Error(e1.message);
+          v = (esc ?? [])[0];
+        }
         if (!v) continue; // ninguém recebendo nem cobrindo: tenta no próximo aviso
 
         const { data: marcou } = await db
@@ -323,14 +336,17 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
           out.erros.push(`ticket ${l.ticket_id}: ${msg}`);
           continue;
         }
-        const { error: e2 } = await db.rpc("fila_atribuido", {
-          p_cm_user_id: v.cm_user_id,
-          p_cm_contact_id: l.contact_id,
-          p_nome: l.nome,
-          p_telefone: l.telefone,
-          p_motivo: v.motivo,
-          p_canal: canal,
-        });
+        // Cliente que voltou não é lead novo: não entra no histórico nem mexe no rodízio.
+        const { error: e2 } = anterior
+          ? { error: null }
+          : await db.rpc("fila_atribuido", {
+              p_cm_user_id: v.cm_user_id,
+              p_cm_contact_id: l.contact_id,
+              p_nome: l.nome,
+              p_telefone: l.telefone,
+              p_motivo: v.motivo,
+              p_canal: canal,
+            });
         const agora = new Date();
         await db
           .from("fila_simulacao")
