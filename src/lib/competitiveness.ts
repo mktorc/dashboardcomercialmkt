@@ -175,6 +175,9 @@ export const isDiscoverCars = (r: Pick<Snapshot, "notes" | "competitor">) =>
 /** Cotação capturada na Rentcars (botão no navegador): comparador, com proteções e taxas da locadora no total. */
 export const isRentcars = (r: Pick<Snapshot, "competitor">) => /\(rentcars\)/i.test(r.competitor);
 
+/** Mesma locadora gravada com dois nomes: sem isto ela contaria duas vezes na mediana (a Rentcars escreve das duas formas). */
+export const nomeConcorrente = (n: string) => n.replace(/\bgreen\s*motion\b/i, "Green Motion");
+
 /** Nome da locadora sem o sufixo da fonte ("Avis (DiscoverCars)" -> "Avis", "Hertz (Rentcars)" -> "Hertz"). */
 export const baseCompetitor = (c: string) =>
   c.replace(/\s*\((discovercars|rentcars)\)\s*$/i, "").trim();

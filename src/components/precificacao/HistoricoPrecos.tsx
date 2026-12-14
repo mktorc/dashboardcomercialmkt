@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Ajuda } from "@/components/precificacao/Ajuda";
 import { fetchAll } from "@/lib/fetch-all";
-import { overrideCategory, type Equivalence, type Snapshot } from "@/lib/competitiveness";
+import { nomeConcorrente, overrideCategory, type Equivalence, type Snapshot } from "@/lib/competitiveness";
 import { NOS, serieHistorico, type LeituraNossa } from "@/lib/historico-precos";
 import { addMonths, monthEnd, monthStart } from "@/lib/pricing-range";
 
@@ -69,7 +69,7 @@ function useHistorico(categoria: string, mes: string) {
       );
       if (c.error) throw c.error;
       const rows: Snapshot[] = (c.data as unknown as Bruta[]).map((r) => {
-        const nome = r.competitors?.name ?? "—";
+        const nome = nomeConcorrente(r.competitors?.name ?? "—");
         return {
           competitor: nome,
           category: overrideCategory(nome, r.source_category, r.normalized_category),

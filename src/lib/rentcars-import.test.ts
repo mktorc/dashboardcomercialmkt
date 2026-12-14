@@ -95,6 +95,8 @@ describe("rentcars", () => {
   it("logo vira o nome da locadora", () => {
     expect(locadoraDoLogo("hertz-logo.png")).toBe("Hertz");
     expect(locadoraDoLogo("Europcar")).toBe("Europcar");
+    expect(locadoraDoLogo("GreenMotion")).toBe("Green Motion");
+    expect(locadoraDoLogo("logo-green-motion.png")).toBe("Green Motion");
   });
   it("lista: uma cotação por carro, com locadora, total e pareamento", () => {
     const r = parseLista(LISTA, 7);

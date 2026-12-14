@@ -233,17 +233,16 @@ export function DemandaPreco({
   const emPct = (v: number | null) => (v == null ? null : Math.round((v - 1) * 100));
   const dadosSaz = m.saz.map((s) => ({
     mes: MESES[s.mes - 1],
-    "Procura de brasileiros": emPct(s.mercado),
+    Procura: emPct(s.procura),
     "Nosso preço (ADR)": emPct(s.adr),
   }));
   // O que o gráfico diz, em frases: meses de pico (procura 10%+ acima da média) e se o preço acompanhou.
   const leituras = m.saz
     .filter((s) => s.leitura && s.adr != null)
     .map((s) => {
-      const procura = Math.max(s.mercado ?? 0, s.diarias ?? 0);
       return {
         mes: MESES[s.mes - 1]!,
-        procura: emPct(procura)!,
+        procura: emPct(s.procura)!,
         preco: emPct(s.adr)!,
         abaixo: s.leitura.includes("menos"),
       };
@@ -490,11 +489,11 @@ export function DemandaPreco({
             sub="Cada linha mostra quanto o mês costuma ficar acima ou abaixo de um mês normal (0%), já descontado o crescimento da empresa. Se a procura sobe e o nosso preço não sobe junto, estamos cobrando pouco no pico. A ocupação da frota está no gráfico abaixo, por quinzena."
             info={
               <>
-                Procura de brasileiros = chegadas de brasileiros pelo aeroporto de Orlando (NTTO,
-                2017–2019 e 2022 em diante). Nosso preço = diária média. Dados nossos desde
-                ago/2023. Cada mês é comparado com a média dos 12 meses em volta dele, para o
-                crescimento da empresa não parecer temporada. Exemplo: “+30%” em julho = julho
-                costuma ter 30% mais que um mês normal.
+                Procura = o maior entre as chegadas de brasileiros pelo aeroporto de Orlando (NTTO,
+                2017–2019 e 2022 em diante) e as nossas diárias do mês; “Ver dados” mostra os dois.
+                Nosso preço = diária média. Dados nossos desde ago/2023. Cada mês é comparado com a
+                média dos 12 meses em volta dele, para o crescimento da empresa não parecer
+                temporada. Exemplo: “+30%” em julho = julho costuma ter 30% mais que um mês normal.
                 {m.ultimoNtto
                   ? ` Último mês do NTTO: ${mesTxt(m.ultimoNtto.mes)}${m.ultimoNtto.preliminar ? " (preliminar)" : ""}.`
                   : ""}
@@ -545,7 +544,7 @@ export function DemandaPreco({
                 />
                 {(
                   [
-                    ["Procura de brasileiros", COR.mercado],
+                    ["Procura", COR.mercado],
                     ["Nosso preço (ADR)", COR.adr],
                   ] as const
                 ).map(([serie, cor]) => (

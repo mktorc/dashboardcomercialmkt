@@ -8,6 +8,8 @@
  *    que viram os extras da locadora naquela busca.
  */
 
+import { nomeConcorrente } from "./competitiveness";
+
 export type RentcarsSearch = { pickupAt: string; returnAt: string; days: number };
 
 export type RentcarsOffer = {
@@ -109,7 +111,7 @@ const KNOWN = [
 
 /** Nome da locadora a partir do texto do logo ("logo-europcar.png", "Europcar", "Locadora Hertz"…). */
 export function locadoraDoLogo(alt: string): string | null {
-  const a = alt.replace(/[-_]+/g, " ").replace(/\.(png|svg|jpe?g|webp)$/i, "");
+  const a = nomeConcorrente(alt.replace(/[-_]+/g, " ")).replace(/\.(png|svg|jpe?g|webp)$/i, "");
   const k = [...KNOWN]
     .sort((x, y) => y.length - x.length)
     .find((n) => new RegExp(`\\b${n}\\b`, "i").test(a));
@@ -120,7 +122,7 @@ export function locadoraDoLogo(alt: string): string | null {
 
 /** Locadora conhecida no texto do logo (sem adivinhar). */
 const conhecida = (alt: string) => {
-  const a = alt.replace(/[-_]+/g, " ");
+  const a = nomeConcorrente(alt.replace(/[-_]+/g, " "));
   return (
     [...KNOWN]
       .sort((x, y) => y.length - x.length)

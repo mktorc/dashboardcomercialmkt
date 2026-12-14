@@ -214,6 +214,8 @@ export function diariasRodando(rs: Reserva[]): Map<string, number> {
 export type LinhaSazonal = {
   mes: number;
   mercado: number | null;
+  /** O maior entre o mercado e as nossas diárias: é o que define o pico, o mesmo número no texto e no gráfico. */
+  procura: number | null;
   florida: number | null;
   /** Frota ocupada: diárias rodando no mês (não retiradas). */
   locacoes: number | null;
@@ -254,6 +256,7 @@ export function sazonalidade(rs: Reserva[], ntto: NttoRow[], hoje: string): Linh
     return {
       mes: i + 1,
       mercado: mk,
+      procura: mk == null && dia[i] == null ? null : demanda,
       florida: florida[i] ?? null,
       locacoes: loc[i] ?? null,
       diarias: dia[i] ?? null,
