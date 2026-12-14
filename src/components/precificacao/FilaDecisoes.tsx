@@ -746,7 +746,10 @@ function Acoes({
   );
   if (noHq)
     return (
-      <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="flex w-full flex-wrap items-center justify-end gap-2"
+        onClick={(e) => e.stopPropagation()}
+      >
         <AplicarHq
           b={b}
           original={original}
@@ -772,7 +775,10 @@ function Acoes({
       </div>
     );
   return (
-    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+    <div
+      className="flex w-full flex-wrap items-center justify-end gap-2"
+      onClick={(e) => e.stopPropagation()}
+    >
       <Button
         size="sm"
         disabled={off}
@@ -812,7 +818,7 @@ function Acoes({
       </Popover>
       {naoMexer}
       {soTemporada ? (
-        <span className="basis-full text-xs text-warning">
+        <span className="basis-full text-right text-xs text-warning">
           Antes de {dataCurta(inicio)} a tarifa é da temporada no HQ (Seasons): mudar lá altera o
           período inteiro. Aqui só registra a decisão.
         </span>
@@ -898,10 +904,7 @@ function Cartao({
               className={`size-2 shrink-0 self-center rounded-full ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
               aria-hidden
             />
-            <button
-              type="button"
-              className="font-semibold hover:underline"
-            >
+            <button type="button" className="font-semibold hover:underline">
               {cab.titulo}
             </button>
             <span className="text-xs text-muted-foreground">
