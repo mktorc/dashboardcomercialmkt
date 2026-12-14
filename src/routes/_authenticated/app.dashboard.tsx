@@ -15,25 +15,20 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  DollarSign,
-  Gauge,
-  CircleHelp,
-  Maximize2,
-  Minus,
-  RefreshCw,
-  Target,
-  TrendingUp,
-  UserCheck,
-  Wallet,
-} from "lucide-react";
+import { ArrowLeft, CircleHelp, Maximize2 } from "lucide-react";
 
 import { guardPage } from "@/lib/roles";
-import { InfoPopover, KpiCard } from "@/components/dashboard/KpiCard";
-import { SectionHeading } from "@/components/dashboard/SectionHeading";
+import { InfoPopover } from "@/components/dashboard/KpiCard";
+import { DeltaBadge, Titulo } from "@/components/dashboard/painel";
+import {
+  Avisos,
+  Eficiencia,
+  Funil,
+  RotaInvestimento,
+} from "@/components/dashboard/PainelMarketing";
+import { avisosDoFunil } from "@/lib/avisos-marketing";
+import { nomeDoMes } from "@/lib/resumo-meta";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   axis,
   CHART_PRIMARY,
@@ -56,13 +51,14 @@ import {
   buildMarketingFunnel,
   scopeMetaGoogle,
   fetchTeamCosts,
+  fetchMarketingGoals,
+  type ReservationRow,
   teamCostForRange,
   computeAttribution,
   computeKpis,
   withPartnerReservations,
   channelReservations,
   channelCreated,
-  usd2,
   normalizeOrigin,
   type AnalyticsData,
   computeChannelMonthly,
@@ -133,54 +129,6 @@ const getPreviousPeriodDates = (from: string, to: string) => {
 };
 
 const fmtShortDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-
-/** Variação contra o período anterior: % para contagens, p.p. para taxas. */
-function DeltaBadge({
-  current,
-  previous,
-  mode = "percent",
-  invert = false,
-  className = "",
-}: {
-  current: number | null | undefined;
-  previous: number | null | undefined;
-  mode?: "percent" | "pp";
-  /** Cair é bom (custos como CPL e CAC): inverte as cores. */
-  invert?: boolean;
-  className?: string;
-}) {
-  if (current == null || previous == null) return null;
-  let diff: number;
-  let text: string;
-  if (mode === "pp") {
-    diff = (current - previous) * 100;
-    text = `${diff > 0 ? "+" : ""}${diff.toFixed(1).replace(".", ",")} p.p.`;
-  } else {
-    if (previous === 0) {
-      if (current === 0) return null;
-      diff = 1;
-      text = "novo";
-    } else {
-      diff = ((current - previous) / previous) * 100;
-      text = `${diff > 0 ? "+" : ""}${diff.toFixed(1).replace(".", ",")}%`;
-    }
-  }
-  const flat = Math.abs(diff) < 0.05;
-  const tone = flat
-    ? "bg-muted text-muted-foreground"
-    : diff > 0 !== invert
-      ? "bg-success/15 text-success"
-      : "bg-destructive/15 text-destructive";
-  const Arrow = flat ? Minus : diff > 0 ? ArrowUp : ArrowDown;
-  return (
-    <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${tone} ${className}`}
-    >
-      <Arrow aria-hidden className="size-3" />
-      {flat ? "estável" : text}
-    </span>
-  );
-}
 
 type ChannelMode = "meta" | "google" | "both";
 type ChannelData = {
@@ -312,6 +260,11 @@ function Dashboard() {
   const { data: teamCosts } = useQuery({
     queryKey: ["team-costs"],
     queryFn: fetchTeamCosts,
+    staleTime: 10 * 60 * 1000,
+  });
+  const { data: metas } = useQuery({
+    queryKey: ["marketing-goals"],
+    queryFn: fetchMarketingGoals,
     staleTime: 10 * 60 * 1000,
   });
   // Pronto quando a consulta do período (números do topo) já tem dados, mesmo que do cache.
@@ -514,19 +467,26 @@ function Dashboard() {
         : [],
     [data12, channelMode, last12Key, teamCosts],
   );
-  const series = originData ? computeTimeseries(originData, from) : [];
+  const series = originData ? computeTimeseries(originData, from, to) : [];
   // Meta e Google na tabela com as mesmas reservas do card de CAC (regra mês a mês).
-  const attribution = useMemo(() => {
-    if (!originData) return [];
-    if (!channelData) return computeAttribution(originData);
+  const { attribution, semOrigem } = useMemo(() => {
+    const semOrigem: ReservationRow[] = [];
+    if (!originData) return { attribution: [], semOrigem };
+    if (!channelData)
+      return { attribution: computeAttribution(originData, undefined, semOrigem), semOrigem };
     const key = selectedOrigin ? normalizeOrigin(selectedOrigin) : null;
     const pick = (c: "meta" | "google") =>
       key === null || key === c ? channelData.reservations[c] : [];
-    return computeAttribution(originData, {
-      meta: pick("meta"),
-      google: pick("google"),
-      exclude: [...channelData.reservations.meta, ...channelData.reservations.google],
-    });
+    const attribution = computeAttribution(
+      originData,
+      {
+        meta: pick("meta"),
+        google: pick("google"),
+        exclude: [...channelData.reservations.meta, ...channelData.reservations.google],
+      },
+      semOrigem,
+    );
+    return { attribution, semOrigem };
   }, [originData, channelData, selectedOrigin]);
   // "Todas as Origens": uma única série consolidada (atual vs. anterior), sem barras por origem.
   const originSources =
@@ -608,15 +568,26 @@ function Dashboard() {
       )
     : null;
 
+  // A meta é do mês, de Meta + Google e só mídia: fora disso a comparação não vale.
+  const metaMes =
+    !selectedOrigin && teamSpend === 0 && from.slice(0, 7) === to.slice(0, 7)
+      ? metas?.[to.slice(0, 7)]
+      : undefined;
+  const avisos = useMemo(() => {
+    if (!data || !prevData) return [];
+    const funil = (d: AnalyticsData, canal: "meta" | "google") =>
+      buildMarketingFunnel(filterAnalyticsByOrigin(d, canal), canal, d.reservations, false);
+    return (["google", "meta"] as const)
+      .flatMap((c) => avisosDoFunil(c, funil(data.current, c), funil(prevData, c)))
+      .sort((x, y) => y.perda - x.perda);
+  }, [data, prevData]);
+
   return (
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
       <main className="min-w-0 flex-1 overflow-x-clip">
-        <header
-          className="z-30 flex lg:sticky lg:top-0 flex-wrap items-center justify-between gap-4 border-b border-border px-4 py-3 sm:px-6 sm:py-4"
-          style={{ background: "var(--gradient-brand)" }}
-        >
+        <header className="mx-auto flex max-w-[1360px] flex-wrap items-end justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5">
           <div>
-            <h1 className="text-xl font-semibold text-foreground">Marketing</h1>
+            <h1 className="text-xl font-semibold text-foreground sm:text-2xl">Marketing</h1>
             <p className="text-sm text-foreground/70">
               Mídia paga, oportunidades ClickMassa e reservas HQ
             </p>
@@ -722,7 +693,7 @@ function Dashboard() {
           </div>
         </header>
 
-        <div className="space-y-6 p-4 sm:p-6">
+        <div className="mx-auto max-w-[1360px] space-y-14 p-4 sm:p-6 sm:pt-2">
           {error ? (
             <Card className="border-destructive/40 p-4 text-sm text-destructive">
               Não foi possível carregar os dados agora. Recarregue a página em alguns minutos.
@@ -732,591 +703,397 @@ function Dashboard() {
             </Card>
           ) : null}
 
-          <SectionHeading
-            title="Resultado do período"
-            hint="Mídia paga, oportunidades e reservas no período escolhido no topo."
-          />
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            <KpiCard
-              icon={Wallet}
-              label="Investimento total em mídia"
-              trend={<DeltaBadge current={kpis?.spend} previous={prevKpis?.spend} />}
-              footer={prevKpis ? `Antes (${prevRangeLabel}): ${brl(prevKpis.spend)}` : undefined}
-              help={
-                "Quanto foi investido em anúncios no período.\nSoma do gasto do Meta Ads e do Google Ads (mais a equipe de marketing, se a opção estiver marcada)."
-              }
-              value={kpis ? brl(kpis.spend) : "—"}
-              calc={
-                kpis
-                  ? `Meta ${brl(kpis.metaSpend)} + Google ${brl(kpis.googleSpend)}${kpis.teamSpend ? ` + Equipe ${brl(kpis.teamSpend)}` : ""} = ${brl(kpis.spend)}`
-                  : undefined
-              }
-              breakdown={
-                kpis
-                  ? {
-                      columns: ["Investido"],
-                      rows: [
-                        { label: "Meta", values: [brl(kpis.metaSpend)] },
-                        { label: "Google", values: [brl(kpis.googleSpend)] },
-                      ],
-                    }
-                  : undefined
-              }
-              wrapHint
-              compact
-              className="h-full"
-            />
-            <KpiCard
-              icon={Target}
-              label="CPL"
-              trend={<DeltaBadge current={kpis?.cpl} previous={prevKpis?.cpl} invert />}
-              footer={prevKpis ? `Antes (${prevRangeLabel}): ${usd2(prevKpis.cpl)}` : undefined}
-              help={
-                "Custo por lead: investimento ÷ oportunidades criadas no período (Meta + Google em Todas as origens).\nMostra quanto custa gerar cada oportunidade."
-              }
-              value={kpis ? usd2(kpis.cpl) : "—"}
-              calc={
-                kpis
-                  ? `${brl(kpis.spend)} investidos ÷ ${kpis.cplLeads} oportunidades criadas${selectedOrigin ? "" : " de Meta + Google"} = ${usd2(kpis.cpl)}\nOportunidades: ClickMassa desde 15/06/2026; antes, leads do Kommo da origem.`
-                  : undefined
-              }
-              breakdown={breakdownOf("CPL", (k) => usd2(k.cpl))}
-              wrapHint
-              compact
-              className="h-full"
-            />
-            <KpiCard
-              icon={UserCheck}
-              label="Conversão comercial"
-              trend={
-                <DeltaBadge current={kpis?.conversion} previous={prevKpis?.conversion} mode="pp" />
-              }
-              footer={
-                prevKpis ? `Antes (${prevRangeLabel}): ${pct(prevKpis.conversion)}` : undefined
-              }
-              help={
-                "Percentual de oportunidades que viraram reserva.\nGanhas ÷ oportunidades criadas no período (Meta + Google em Todas as origens)."
-              }
-              value={kpis ? pct(kpis.conversion) : "—"}
-              calc={
-                kpis
-                  ? `${kpis.convWon} ganhas ÷ ${kpis.cplLeads} oportunidades criadas${selectedOrigin ? "" : " de Meta + Google"} = ${pct(kpis.conversion)}\nMesma contagem do funil e do comparativo de CAC.`
-                  : undefined
-              }
-              breakdown={breakdownOf("Conversão", (k) => pct(k.conversion))}
-              wrapHint
-              compact
-              className="h-full"
-            />
-            <KpiCard
-              icon={DollarSign}
-              label="Ticket médio"
-              trend={<DeltaBadge current={kpis?.ticket} previous={prevKpis?.ticket} />}
-              footer={prevKpis ? `Antes (${prevRangeLabel}): ${brl(prevKpis.ticket)}` : undefined}
-              help={
-                "Valor médio por reserva HQ.\nFaturamento das reservas confirmadas ÷ número de reservas."
-              }
-              value={kpis ? brl(kpis.ticket) : "—"}
-              calc={
-                kpis
-                  ? `${brl(kpis.revenue)} de faturamento ÷ ${kpis.reservations} reservas HQ = ${brl(kpis.ticket)}`
-                  : undefined
-              }
-              breakdown={breakdownOf("Ticket", (k) => brl(k.ticket))}
-              wrapHint
-              compact
-              className="h-full"
-            />
-            <KpiCard
-              icon={Gauge}
-              label="Custo de aquisição de clientes"
-              trend={<DeltaBadge current={kpis?.cac} previous={prevKpis?.cac} invert />}
-              footer={
-                prevKpis
-                  ? `Antes (${prevRangeLabel}): ${prevKpis.cac == null ? "—" : brl(prevKpis.cac)}`
-                  : undefined
-              }
-              help={
-                "CAC: quanto custa conquistar cada reserva.\nInvestimento em mídia (Meta + Google, mais equipe se marcada) ÷ reservas de Meta + Google (ou da origem filtrada).\nCAC percentual: investimento ÷ faturamento em rack rate dessas reservas."
-              }
-              value={kpis?.cac == null ? "—" : `${brl(kpis.cac)} (${fmtPct(kpis.cacPct)})`}
-              calc={
-                kpis
-                  ? `CAC: ${brl(kpis.spend)} investidos ÷ ${kpis.cacReservations} reservas${selectedOrigin ? "" : " de Meta + Google"} = ${kpis.cac == null ? "—" : brl(kpis.cac)}\nCAC percentual: ${brl(kpis.spend)} investidos ÷ ${brl(kpis.cacRevenue)} de faturamento em rack rate = ${fmtPct(kpis.cacPct)}${kpis.teamSpend ? "\nO investimento inclui a equipe de marketing." : "\nSomente mídia (Meta + Google)."}`
-                  : undefined
-              }
-              breakdown={
-                metaKpis && googleKpis
-                  ? {
-                      columns: ["CAC", "CAC %"],
-                      rows: [
-                        {
-                          label: "Meta",
-                          values: [
-                            metaKpis.cac == null ? "—" : brl(metaKpis.cac),
-                            fmtPct(metaKpis.cacPct),
-                          ],
-                        },
-                        {
-                          label: "Google",
-                          values: [
-                            googleKpis.cac == null ? "—" : brl(googleKpis.cac),
-                            fmtPct(googleKpis.cacPct),
-                          ],
-                        },
-                      ],
-                    }
-                  : undefined
-              }
-              wrapHint
-              compact
-              className="h-full"
-            />
-            <KpiCard
-              icon={TrendingUp}
-              label="ROAS real"
-              trend={<DeltaBadge current={kpis?.roas} previous={prevKpis?.roas} />}
-              footer={prevKpis ? `Antes (${prevRangeLabel}): ${roasX(prevKpis.roas)}` : undefined}
-              help={
-                "Retorno sobre o investimento.\nFaturamento das reservas de Meta + Google (ou da origem filtrada) ÷ investimento. 2x = cada US$ 1 investido voltou US$ 2."
-              }
-              value={kpis ? roasX(kpis.roas) : "—"}
-              calc={
-                kpis
-                  ? `${brl(kpis.roasRevenue)} de faturamento ${selectedOrigin ? "" : "de Meta + Google "}÷ ${brl(kpis.spend)} investidos = ${roasX(kpis.roas)}`
-                  : undefined
-              }
-              breakdown={breakdownOf("ROAS", (k) => roasX(k.roas))}
-              wrapHint
-              compact
-              className="h-full"
-            />
-          </section>
-
-          <SectionHeading title="Evolução no período" />
-          <section className="grid gap-4">
-            <ExpandableChartPanel
-              title="Evolução diária: faturamento e investimento"
-              subtitle="Dois gráficos alinhados pelo mesmo dia, cada um na sua escala. Passe o mouse para ver o dia nos dois."
-            >
-              {(expanded) => (
-                <div className="flex flex-col gap-1">
-                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className="size-2 rounded-full" style={{ background: CHART_PRIMARY }} />
-                    Faturamento
-                  </p>
-                  <div style={{ height: expanded ? "42vh" : 190 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart
-                        data={series}
-                        syncId="evolucao"
-                        margin={{ top: 4, right: 8, left: 8, bottom: 0 }}
-                      >
-                        <defs>
-                          <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor={CHART_PRIMARY} stopOpacity={0.35} />
-                            <stop offset="95%" stopColor={CHART_PRIMARY} stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid vertical={false} stroke="var(--border)" />
-                        <XAxis dataKey="label" {...axis} hide />
-                        <YAxis {...axis} width={56} tickFormatter={usdAxis} />
-                        <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => brl(v)} />
-                        <Area
-                          isAnimationActive={false}
-                          type="linear"
-                          dataKey="faturamento"
-                          name="Faturamento"
-                          stroke={CHART_PRIMARY}
-                          fill="url(#rev)"
-                          strokeWidth={2}
-                        />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className="size-2 rounded-full" style={{ background: CHART_SECONDARY }} />
-                    Investimento em mídia
-                  </p>
-                  <div style={{ height: expanded ? "24vh" : 110 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={series}
-                        syncId="evolucao"
-                        margin={{ top: 4, right: 8, left: 8, bottom: 0 }}
-                      >
-                        <CartesianGrid vertical={false} stroke="var(--border)" />
-                        <XAxis dataKey="label" {...axis} />
-                        <YAxis {...axis} width={56} tickFormatter={usdAxis} />
-                        <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => brl(v)} />
-                        <Bar
-                          isAnimationActive={false}
-                          dataKey="investimento"
-                          name="Investimento"
-                          fill={CHART_SECONDARY}
-                          radius={[4, 4, 0, 0]}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-              )}
-            </ExpandableChartPanel>
-          </section>
-
-          <SectionHeading
-            title="Oportunidades e canais"
-            hint="Os comparativos com o ano anterior usam o ano todo, de janeiro até hoje."
-          />
-          <section className="grid min-w-0 gap-4 xl:grid-cols-2">
-            <div className="min-w-0 xl:col-span-2">
-              <OriginMonthlyChart
-                title={`Oportunidades ${yoyMetric === "created" ? "criadas" : "ganhas"} (ano atual e ano anterior)`}
-                subtitle="Comparação YoY do ano todo (janeiro até hoje), independente do período selecionado. Use o seletor para alternar entre oportunidades criadas e ganhas."
-                data={yoyMetric === "created" ? yoyCreatedMonthly : yoyClosedMonthly}
-                loading={(!data12 || !data12Prior) && !error}
-                currentYear={today.getFullYear()}
-                previousYear={today.getFullYear() - 1}
-                note={googleNote}
-                actions={
-                  <Segmented
-                    label="Oportunidades"
-                    value={yoyMetric}
-                    onChange={setYoyMetric}
-                    options={YOY_OPTIONS}
-                  />
-                }
-                tall
-              />
+          {!kpis && !error ? (
+            <div role="status" aria-label="Carregando o painel" className="space-y-10">
+              <Skeleton className="h-80 rounded-3xl" />
+              <Skeleton className="h-96 rounded-xl" />
             </div>
-            <div className="xl:col-span-2">
-              <ExpandableChartPanel
-                title="Conversas iniciadas por mensagem (Meta Ads)"
-                subtitle="Cada dia do período ao lado do dia correspondente do período anterior (mesmo número de dias). Fonte: Meta, ação messaging_conversation_started_7d."
-              >
-                {(expanded) => (
-                  <>
-                    <PeriodCompareChip current={currRangeLabel} previous={prevRangeLabel} />
-                    <div className="mb-4 mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      <CompareStat
-                        label="Conversas no período"
-                        value={data ? metaConversationsTotal.toLocaleString("pt-BR") : "—"}
-                        previous={
-                          metaConversationsPrevTotal != null
-                            ? metaConversationsPrevTotal.toLocaleString("pt-BR")
-                            : prevLoading
-                              ? "…"
-                              : null
-                        }
-                        badge={
-                          <DeltaBadge
-                            current={data ? metaConversationsTotal : null}
-                            previous={metaConversationsPrevTotal}
+          ) : null}
+          {kpis ? (
+            <>
+              <RotaInvestimento
+                k={kpis}
+                anterior={prevKpis}
+                origem={selectedOrigin}
+                comEquipe={teamSpend > 0}
+                meta={metaMes?.roas ? { roas: metaMes.roas, mes: nomeDoMes(to) } : null}
+              />
+              {selectedOrigin ? null : (
+                <Avisos
+                  avisos={avisos}
+                  abrir={(canal) => {
+                    setFunnelMode(canal);
+                    document.getElementById("funil")?.scrollIntoView({ block: "start" });
+                  }}
+                />
+              )}
+              <div className="grid gap-x-12 gap-y-14 lg:grid-cols-12">
+                <div className="min-w-0 lg:col-span-7">
+                  <ExpandableChartPanel
+                    title="Dia a dia"
+                    subtitle="Dois gráficos alinhados pelo mesmo dia, cada um na sua escala. Passe o mouse para ver o dia nos dois."
+                  >
+                    {(expanded) => (
+                      <div className="flex flex-col gap-1">
+                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <span
+                            className="size-2 rounded-full"
+                            style={{ background: CHART_PRIMARY }}
                           />
-                        }
-                      />
-                      <CompareStat
-                        label="Média por dia"
-                        value={
-                          data
-                            ? metaConversationsAvg.toLocaleString("pt-BR", {
-                                maximumFractionDigits: 1,
-                              })
-                            : "—"
-                        }
-                        previous={
-                          metaConversationsPrevAvg != null
-                            ? metaConversationsPrevAvg.toLocaleString("pt-BR", {
-                                maximumFractionDigits: 1,
-                              })
-                            : null
-                        }
-                        badge={
-                          <DeltaBadge
-                            current={data ? metaConversationsAvg : null}
-                            previous={metaConversationsPrevAvg}
+                          Faturamento
+                        </p>
+                        <div style={{ height: expanded ? "42vh" : 250 }}>
+                          <ResponsiveContainer width="100%" height="100%">
+                            <ComposedChart
+                              data={series}
+                              syncId="evolucao"
+                              margin={{ top: 4, right: 8, left: 8, bottom: 0 }}
+                            >
+                              <defs>
+                                <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
+                                  <stop offset="5%" stopColor={CHART_PRIMARY} stopOpacity={0.35} />
+                                  <stop offset="95%" stopColor={CHART_PRIMARY} stopOpacity={0} />
+                                </linearGradient>
+                              </defs>
+                              <CartesianGrid vertical={false} stroke="var(--border)" />
+                              <XAxis dataKey="label" {...axis} hide />
+                              <YAxis {...axis} width={56} tickFormatter={usdAxis} />
+                              <Tooltip
+                                contentStyle={tooltipStyle}
+                                formatter={(v: number) => brl(v)}
+                              />
+                              <Area
+                                isAnimationActive={false}
+                                type="linear"
+                                dataKey="faturamento"
+                                name="Faturamento"
+                                stroke={CHART_PRIMARY}
+                                fill="url(#rev)"
+                                strokeWidth={2}
+                              />
+                            </ComposedChart>
+                          </ResponsiveContainer>
+                        </div>
+                        <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <span
+                            className="size-2 rounded-full"
+                            style={{ background: CHART_SECONDARY }}
                           />
-                        }
-                      />
-                      <CompareStat
-                        label="Melhor dia"
-                        value={
-                          metaConversationsPeak && metaConversationsPeak.conversations > 0
-                            ? metaConversationsPeak.conversations.toLocaleString("pt-BR")
-                            : "—"
-                        }
-                        previous={null}
-                        footnote={
-                          metaConversationsPeak && metaConversationsPeak.conversations > 0
-                            ? `em ${fmtShortDate(metaConversationsPeak.date)}`
-                            : undefined
-                        }
-                      />
-                    </div>
-                    {metaConversationsDaily.length ? (
-                      <div className="w-full min-w-0" style={{ height: expanded ? "60vh" : 300 }}>
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart
-                            data={metaConversationsDaily}
-                            margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
-                            barGap={2}
-                          >
-                            <CartesianGrid vertical={false} stroke="var(--border)" />
-                            <XAxis dataKey="label" minTickGap={8} {...axis} />
-                            <YAxis allowDecimals={false} {...axis} />
-                            <Tooltip
-                              cursor={{ fill: "var(--muted)", opacity: 0.4 }}
-                              content={({ active, payload }) => {
-                                const pt = active
-                                  ? (payload?.[0]?.payload as
-                                      (typeof metaConversationsDaily)[number] | undefined)
-                                  : undefined;
-                                if (!pt) return null;
-                                return (
-                                  <div className="rounded-md border border-border bg-card p-3 text-xs text-foreground shadow-md">
-                                    <p className="font-semibold">
-                                      {pt.date.split("-").reverse().join("/")}
-                                    </p>
-                                    <p className="mt-1">
-                                      Conversas: <b>{pt.conversations.toLocaleString("pt-BR")}</b>
-                                    </p>
-                                    {pt.previous != null ? (
-                                      <>
-                                        <p className="text-muted-foreground">
-                                          {pt.prevDate.split("-").reverse().join("/")}:{" "}
-                                          {pt.previous.toLocaleString("pt-BR")}
-                                        </p>
-                                        <DeltaBadge
-                                          className="mt-1"
-                                          current={pt.conversations}
-                                          previous={pt.previous}
-                                        />
-                                      </>
-                                    ) : null}
-                                  </div>
-                                );
-                              }}
-                            />
-                            <Legend {...legendProps} />
-                            <Bar
-                              isAnimationActive={false}
-                              dataKey="previous"
-                              name={`Período anterior (${prevRangeLabel})`}
-                              fill="var(--muted-foreground)"
-                              fillOpacity={0.35}
-                              radius={[4, 4, 0, 0]}
-                            />
-                            <Bar
-                              isAnimationActive={false}
-                              dataKey="conversations"
-                              name={`Período atual (${currRangeLabel})`}
-                              fill={CHART_PRIMARY}
-                              radius={[4, 4, 0, 0]}
-                            />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <div className="flex h-[220px] items-center justify-center text-sm text-muted-foreground">
-                        {isLoading ? "Carregando..." : "Sem dados no período."}
+                          Investimento em mídia
+                        </p>
+                        <div style={{ height: expanded ? "24vh" : 140 }}>
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart
+                              data={series}
+                              syncId="evolucao"
+                              margin={{ top: 4, right: 8, left: 8, bottom: 0 }}
+                            >
+                              <CartesianGrid vertical={false} stroke="var(--border)" />
+                              <XAxis dataKey="label" {...axis} />
+                              <YAxis {...axis} width={56} tickFormatter={usdAxis} />
+                              <Tooltip
+                                contentStyle={tooltipStyle}
+                                formatter={(v: number) => brl(v)}
+                              />
+                              <Bar
+                                isAnimationActive={false}
+                                dataKey="investimento"
+                                name="Investimento"
+                                fill={CHART_SECONDARY}
+                                radius={[4, 4, 0, 0]}
+                              />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
                       </div>
                     )}
-                  </>
-                )}
-              </ExpandableChartPanel>
-            </div>
-            <ExpandableChartPanel
-              className="xl:col-span-2"
-              title="Conversão e CAC % por mês"
-              subtitle="Desde janeiro · Conversão = ganhas ÷ criadas · CAC % = investimento ÷ faturamento em rack rate."
-              actions={
+                  </ExpandableChartPanel>
+                </div>
+                <div className="min-w-0 lg:col-span-5">
+                  <Eficiencia
+                    k={kpis}
+                    anterior={prevKpis}
+                    meta={metaKpis}
+                    google={googleKpis}
+                    periodoAnterior={prevRangeLabel}
+                    origem={selectedOrigin}
+                    metaCac={metaMes?.cac ?? null}
+                  />
+                </div>
+              </div>
+              <AttributionTable rows={attribution} semOrigem={semOrigem} loading={isLoading} />
+            </>
+          ) : null}
+          <div className="grid gap-x-12 gap-y-14 lg:grid-cols-12">
+            <section id="funil" className="min-w-0 scroll-mt-6 lg:col-span-7">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <Titulo
+                  ajuda="Cada etapa é contada pela própria data de criação no período: contatos são pessoas; oportunidades criadas podem ser mais de uma por contato, ou de um contato anterior ao período; ganhas são as mesmas do gráfico de conversão e CAC. Por isso uma etapa pode superar a anterior. Meta e Google, sozinhos, mostram também as etapas de mídia."
+                  nota={`Comparado com ${prevRangeLabel}.`}
+                >
+                  Do contato à reserva
+                </Titulo>
                 <Segmented
-                  label="Canal"
-                  value={channelMode}
-                  onChange={setChannelMode}
-                  options={CHANNEL_OPTIONS}
-                />
-              }
-            >
-              {(expanded) => (
-                <>
-                  <div className="w-full min-w-0" style={{ height: expanded ? "60vh" : 300 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart
-                        data={channelMonthly}
-                        margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
-                      >
-                        <CartesianGrid vertical={false} stroke="var(--border)" />
-                        <XAxis dataKey="month" interval={0} {...axis} />
-                        <YAxis tickFormatter={(v: number) => `${v}%`} {...axis} />
-                        <Tooltip
-                          content={({ active, payload, label }) => {
-                            const point = active
-                              ? (payload?.[0]?.payload as ChannelMonthlyPoint | undefined)
-                              : undefined;
-                            if (!point) return null;
-                            const d = point.detail;
-                            const fmt = (v: number | null) =>
-                              v == null
-                                ? "sem dados suficientes"
-                                : `${v.toFixed(2).replace(".", ",")}%`;
-                            return (
-                              <div className="rounded-md border border-border bg-card p-3 text-xs text-foreground shadow-md">
-                                <p className="mb-1 font-semibold">{label}</p>
-                                <p>Conversão: {fmt(point.conversao)}</p>
-                                <p className="text-muted-foreground">
-                                  {d.won} ganhas ÷ {d.created} oportunidades criadas
-                                </p>
-                                <p className="mt-1">CAC %: {fmt(point.cac)}</p>
-                                <p className="text-muted-foreground">
-                                  {brl(d.media)} mídia{d.team ? ` + ${brl(d.team)} equipe` : ""} ÷{" "}
-                                  {brl(d.revenue)} faturamento ({d.reservations} reservas/ganhas)
-                                </p>
-                              </div>
-                            );
-                          }}
-                        />
-                        <Legend {...legendProps} />
-                        <Bar
-                          isAnimationActive={false}
-                          dataKey="conversao"
-                          name="Taxa de conversão"
-                          fill={CHART_PRIMARY}
-                          radius={[4, 4, 0, 0]}
-                        />
-                        <Bar
-                          isAnimationActive={false}
-                          dataKey="cac"
-                          name="CAC %"
-                          fill={CHART_SECONDARY}
-                          radius={[4, 4, 0, 0]}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                  <p className="mt-2 text-xs leading-4 text-muted-foreground">
-                    Meses sem barra não têm dados suficientes: o canal precisa de pelo menos{" "}
-                    {MIN_CHANNEL_OPPORTUNITIES} oportunidades (conversão) e{" "}
-                    {MIN_CHANNEL_RESERVATIONS} reservas atribuídas (CAC %). Quando o Kommo não
-                    registrou a origem do lead, quase nenhuma reserva é atribuída ao canal e a razão
-                    fica distorcida. Isso ocorre sobretudo no Google Ads antes de junho/2026. No
-                    Consolidado, o CAC % também inclui o investimento mensal na equipe de marketing
-                    (Configurações).
-                  </p>
-                </>
-              )}
-            </ExpandableChartPanel>
-            <ExpandableChartPanel
-              className="xl:col-span-2"
-              title="Funil de marketing"
-              subtitle="Cada etapa é contada pela sua própria data de criação no período: contatos (pessoas), oportunidades criadas (um contato pode ter mais de uma, ou ser anterior ao período) e oportunidades ganhas, as mesmas do gráfico de Comparativo de CAC. Por isso uma etapa pode superar a anterior. A primeira etapa de mídia aparece para Meta Ads (leads) e Google Ads (cliques e conversões). Cada etapa e taxa é comparada com o período anterior de mesmo tamanho (taxas em pontos percentuais)."
-              actions={
-                <Segmented
-                  label="Canal"
+                  label="Canal do funil"
                   value={funnelMode}
                   onChange={setFunnelMode}
                   options={CHANNEL_OPTIONS}
                 />
-              }
-            >
-              {() => (
+              </div>
+              <div className="mt-4 sm:mt-0" />
+              {dynamicFunnel ? (
                 <>
-                  {dynamicFunnel ? (
+                  <Funil atual={dynamicFunnel} anterior={prevFunnel} />
+                  {funnelOrigin === "meta" && !dynamicFunnel.stages[1]?.count ? (
+                    <p className="mt-3 text-sm text-muted-foreground">
+                      Leads do Meta aparecem após a próxima sincronização do Meta Ads.
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="py-8 text-center text-muted-foreground">
+                  {isLoading ? "Carregando…" : "Sem dados."}
+                </p>
+              )}
+            </section>
+            <div className="min-w-0 lg:col-span-5">
+              <div>
+                <ExpandableChartPanel
+                  title="Conversas pelo Meta Ads"
+                  subtitle="Cada dia do período ao lado do dia correspondente do período anterior (mesmo número de dias). Fonte: Meta, ação messaging_conversation_started_7d."
+                >
+                  {(expanded) => (
                     <>
                       <PeriodCompareChip current={currRangeLabel} previous={prevRangeLabel} />
-                      <div className="mt-5 flex flex-col items-center gap-2">
-                        {dynamicFunnel.stages.map((stage, index) => {
-                          const base = dynamicFunnel.stages[0]?.count ?? 0;
-                          // Escala log: impressões são ordens de grandeza maiores que as outras etapas.
-                          const w =
-                            base && stage.count > 0
-                              ? 45 + 55 * (Math.log10(stage.count + 1) / Math.log10(base + 1))
-                              : 45;
-                          const prev = prevFunnel?.stages.find((p) => p.label === stage.label);
-                          return (
-                            <div
-                              key={index}
-                              className="flex min-h-16 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-secondary px-4 py-2.5"
-                              style={{ width: `${Math.min(100, w)}%` }}
-                            >
-                              <div className="min-w-0 text-left">
-                                <p className="text-xs font-medium text-foreground/80">
-                                  {stage.label}
-                                </p>
-                                <p className="text-lg font-bold leading-6 text-foreground tabular-nums">
-                                  {stage.count.toLocaleString("pt-BR")}
-                                  {stage.hint ? (
-                                    <span className="ml-2 text-xs font-normal text-muted-foreground">
-                                      {stage.hint}
-                                    </span>
-                                  ) : null}
-                                </p>
-                              </div>
-                              <div className="flex flex-col items-end gap-0.5 text-right">
-                                {prev ? (
-                                  <>
-                                    <DeltaBadge current={stage.count} previous={prev.count} />
-                                    <span className="text-xs text-muted-foreground tabular-nums">
-                                      antes: {prev.count.toLocaleString("pt-BR")}
-                                      {prev.hint ? ` · ${prev.hint}` : ""}
-                                    </span>
-                                  </>
-                                ) : prevLoading ? (
-                                  <span className="text-xs text-muted-foreground">
-                                    carregando anterior…
-                                  </span>
-                                ) : null}
-                              </div>
-                            </div>
-                          );
-                        })}
+                      <div className="mb-4 mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <CompareStat
+                          label="Conversas no período"
+                          value={data ? metaConversationsTotal.toLocaleString("pt-BR") : "—"}
+                          previous={
+                            metaConversationsPrevTotal != null
+                              ? metaConversationsPrevTotal.toLocaleString("pt-BR")
+                              : prevLoading
+                                ? "…"
+                                : null
+                          }
+                          badge={
+                            <DeltaBadge
+                              current={data ? metaConversationsTotal : null}
+                              previous={metaConversationsPrevTotal}
+                            />
+                          }
+                        />
+                        <CompareStat
+                          label="Média por dia"
+                          value={
+                            data
+                              ? metaConversationsAvg.toLocaleString("pt-BR", {
+                                  maximumFractionDigits: 1,
+                                })
+                              : "—"
+                          }
+                          previous={
+                            metaConversationsPrevAvg != null
+                              ? metaConversationsPrevAvg.toLocaleString("pt-BR", {
+                                  maximumFractionDigits: 1,
+                                })
+                              : null
+                          }
+                          badge={
+                            <DeltaBadge
+                              current={data ? metaConversationsAvg : null}
+                              previous={metaConversationsPrevAvg}
+                            />
+                          }
+                        />
+                        <CompareStat
+                          label="Melhor dia"
+                          value={
+                            metaConversationsPeak && metaConversationsPeak.conversations > 0
+                              ? metaConversationsPeak.conversations.toLocaleString("pt-BR")
+                              : "—"
+                          }
+                          previous={null}
+                          footnote={
+                            metaConversationsPeak && metaConversationsPeak.conversations > 0
+                              ? `em ${fmtShortDate(metaConversationsPeak.date)}`
+                              : undefined
+                          }
+                        />
                       </div>
-                      <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-x-6 gap-y-4">
-                        {dynamicFunnel.metrics.map((m) => {
-                          const prev = prevFunnel?.metrics.find((p) => p.label === m.label);
-                          return (
-                            <div
-                              key={m.label}
-                              className="flex min-w-0 flex-col justify-between gap-1.5"
+                      {metaConversationsDaily.length ? (
+                        <div className="w-full min-w-0" style={{ height: expanded ? "60vh" : 300 }}>
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart
+                              data={metaConversationsDaily}
+                              margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
+                              barGap={2}
                             >
-                              <p className="break-words text-xs leading-4 text-muted-foreground">
-                                {m.label}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-xl font-bold leading-6 text-foreground tabular-nums">
-                                  {m.value === null ? "—" : pct(m.value)}
-                                </p>
-                                <DeltaBadge current={m.value} previous={prev?.value} mode="pp" />
-                              </div>
-                              <p className="text-xs text-muted-foreground tabular-nums">
-                                antes: {prev?.value == null ? "—" : pct(prev.value)}
-                              </p>
-                            </div>
-                          );
-                        })}
-                      </div>
-                      {funnelOrigin === "meta" && !dynamicFunnel.stages[1]?.count ? (
-                        <p className="mt-3 text-xs text-muted-foreground">
-                          Leads do Meta aparecem após a próxima sincronização do Meta Ads.
-                        </p>
-                      ) : null}
+                              <CartesianGrid vertical={false} stroke="var(--border)" />
+                              <XAxis dataKey="label" minTickGap={8} {...axis} />
+                              <YAxis allowDecimals={false} {...axis} />
+                              <Tooltip
+                                cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+                                content={({ active, payload }) => {
+                                  const pt = active
+                                    ? (payload?.[0]?.payload as
+                                        (typeof metaConversationsDaily)[number] | undefined)
+                                    : undefined;
+                                  if (!pt) return null;
+                                  return (
+                                    <div className="rounded-md border border-border bg-card p-3 text-xs text-foreground shadow-md">
+                                      <p className="font-semibold">
+                                        {pt.date.split("-").reverse().join("/")}
+                                      </p>
+                                      <p className="mt-1">
+                                        Conversas: <b>{pt.conversations.toLocaleString("pt-BR")}</b>
+                                      </p>
+                                      {pt.previous != null ? (
+                                        <>
+                                          <p className="text-muted-foreground">
+                                            {pt.prevDate.split("-").reverse().join("/")}:{" "}
+                                            {pt.previous.toLocaleString("pt-BR")}
+                                          </p>
+                                          <DeltaBadge
+                                            className="mt-1"
+                                            current={pt.conversations}
+                                            previous={pt.previous}
+                                          />
+                                        </>
+                                      ) : null}
+                                    </div>
+                                  );
+                                }}
+                              />
+                              <Legend {...legendProps} />
+                              <Bar
+                                isAnimationActive={false}
+                                dataKey="previous"
+                                name={`Período anterior (${prevRangeLabel})`}
+                                fill="var(--muted-foreground)"
+                                fillOpacity={0.35}
+                                radius={[4, 4, 0, 0]}
+                              />
+                              <Bar
+                                isAnimationActive={false}
+                                dataKey="conversations"
+                                name={`Período atual (${currRangeLabel})`}
+                                fill={CHART_PRIMARY}
+                                radius={[4, 4, 0, 0]}
+                              />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      ) : (
+                        <div className="flex h-[220px] items-center justify-center text-sm text-muted-foreground">
+                          {isLoading ? "Carregando..." : "Sem dados no período."}
+                        </div>
+                      )}
                     </>
-                  ) : (
-                    <p className="py-8 text-center text-sm text-muted-foreground">
-                      {isLoading ? "Carregando…" : "Sem dados."}
-                    </p>
                   )}
-                </>
-              )}
-            </ExpandableChartPanel>
-          </section>
-
-          <SectionHeading
-            title="Campanhas"
-            hint="Atribuição pelo CRM e pelo HQ, e o detalhe de cada campanha pelos números das plataformas."
-          />
-          <AttributionTable rows={attribution} loading={isLoading} />
-
+                </ExpandableChartPanel>
+              </div>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <OriginMonthlyChart
+              title={`Oportunidades ${yoyMetric === "created" ? "criadas" : "ganhas"} (ano atual e ano anterior)`}
+              subtitle="Comparação YoY do ano todo (janeiro até hoje), independente do período selecionado. Use o seletor para alternar entre oportunidades criadas e ganhas."
+              data={yoyMetric === "created" ? yoyCreatedMonthly : yoyClosedMonthly}
+              loading={(!data12 || !data12Prior) && !error}
+              currentYear={today.getFullYear()}
+              previousYear={today.getFullYear() - 1}
+              note={googleNote}
+              actions={
+                <Segmented
+                  label="Oportunidades"
+                  value={yoyMetric}
+                  onChange={setYoyMetric}
+                  options={YOY_OPTIONS}
+                />
+              }
+              tall
+            />
+          </div>
+          <ExpandableChartPanel
+            title="Conversão e CAC % por mês"
+            subtitle="Desde janeiro · Conversão = ganhas ÷ criadas · CAC % = investimento ÷ faturamento em rack rate."
+            actions={
+              <Segmented
+                label="Canal"
+                value={channelMode}
+                onChange={setChannelMode}
+                options={CHANNEL_OPTIONS}
+              />
+            }
+          >
+            {(expanded) => (
+              <>
+                <div className="w-full min-w-0" style={{ height: expanded ? "60vh" : 300 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={channelMonthly}
+                      margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
+                    >
+                      <CartesianGrid vertical={false} stroke="var(--border)" />
+                      <XAxis dataKey="month" interval="preserveStartEnd" {...axis} />
+                      <YAxis tickFormatter={(v: number) => `${v}%`} {...axis} />
+                      <Tooltip
+                        content={({ active, payload, label }) => {
+                          const point = active
+                            ? (payload?.[0]?.payload as ChannelMonthlyPoint | undefined)
+                            : undefined;
+                          if (!point) return null;
+                          const d = point.detail;
+                          const fmt = (v: number | null) =>
+                            v == null
+                              ? "sem dados suficientes"
+                              : `${v.toFixed(2).replace(".", ",")}%`;
+                          return (
+                            <div className="rounded-md border border-border bg-card p-3 text-xs text-foreground shadow-md">
+                              <p className="mb-1 font-semibold">{label}</p>
+                              <p>Conversão: {fmt(point.conversao)}</p>
+                              <p className="text-muted-foreground">
+                                {d.won} ganhas ÷ {d.created} oportunidades criadas
+                              </p>
+                              <p className="mt-1">CAC %: {fmt(point.cac)}</p>
+                              <p className="text-muted-foreground">
+                                {brl(d.media)} mídia{d.team ? ` + ${brl(d.team)} equipe` : ""} ÷{" "}
+                                {brl(d.revenue)} faturamento ({d.reservations} reservas/ganhas)
+                              </p>
+                            </div>
+                          );
+                        }}
+                      />
+                      <Legend {...legendProps} />
+                      <Bar
+                        isAnimationActive={false}
+                        dataKey="conversao"
+                        name="Taxa de conversão"
+                        fill={CHART_PRIMARY}
+                        radius={[4, 4, 0, 0]}
+                      />
+                      <Bar
+                        isAnimationActive={false}
+                        dataKey="cac"
+                        name="CAC %"
+                        fill={CHART_SECONDARY}
+                        radius={[4, 4, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                <p className="mt-2 text-xs leading-4 text-muted-foreground">
+                  Meses sem barra não têm dados suficientes: o canal precisa de pelo menos{" "}
+                  {MIN_CHANNEL_OPPORTUNITIES} oportunidades (conversão) e {MIN_CHANNEL_RESERVATIONS}{" "}
+                  reservas atribuídas (CAC %). Quando o Kommo não registrou a origem do lead, quase
+                  nenhuma reserva é atribuída ao canal e a razão fica distorcida. Isso ocorre
+                  sobretudo no Google Ads antes de junho/2026. No Consolidado, o CAC % também inclui
+                  o investimento mensal na equipe de marketing (Configurações).
+                </p>
+              </>
+            )}
+          </ExpandableChartPanel>
           <CampaignTable
             meta={originData?.meta ?? []}
             google={originData?.google ?? []}
@@ -1393,7 +1170,7 @@ function ExpandableChartPanel({
   const header = (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        <h2 className="flex items-center gap-1.5 text-2xl font-bold text-foreground">
           {title}
           {subtitle ? (
             <InfoPopover icon={CircleHelp} ariaLabel="O que é este gráfico" text={subtitle} />
@@ -1406,8 +1183,8 @@ function ExpandableChartPanel({
 
   return (
     <>
-      <Card className={`relative min-w-0 overflow-hidden p-5 ${className}`}>
-        <div className="absolute right-5 top-5">
+      <section className={`relative min-w-0 ${className}`}>
+        <div className="absolute right-0 top-0">
           <Button
             variant="ghost"
             size="icon"
@@ -1420,7 +1197,7 @@ function ExpandableChartPanel({
         </div>
         <div className="pr-10">{header}</div>
         <div className="mt-4 min-w-0">{body(false)}</div>
-      </Card>
+      </section>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[92vh] w-[min(96vw,1200px)] max-w-none overflow-y-auto">

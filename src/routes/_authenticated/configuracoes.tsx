@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
+import { MetasMarketing } from "@/components/dashboard/MetasMarketing";
 import { guardPage, MODULE_KEYS, MODULE_LABELS, type Access, type ModuleKey } from "@/lib/roles";
 import { createUser, deleteUser, listUsers, updateUser } from "@/lib/users.functions";
 
@@ -301,6 +302,8 @@ function SettingsPage() {
             </div>
           ) : null}
         </Card>
+
+        <MetasMarketing />
 
         <Card className="p-5">
           <h2 className="mb-4 font-semibold text-foreground">Novo usuário</h2>

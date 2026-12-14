@@ -49,6 +49,7 @@ export type ReservationRow = {
   lead_created_at?: string | null;
   /** Lead vinculado por telefone/e-mail (liga a reserva à oportunidade ganha). */
   lead_id?: string | null;
+  seller_name?: string | null;
 };
 
 /** Deduplicação inteligente de leads Kommo + ClickMassa por email/telefone com regra de booking_date */
@@ -243,7 +244,7 @@ export async function fetchAnalytics(from: string, to: string): Promise<Analytic
       supabase
         .from("reservations")
         .select(
-          "reservation_id, created_at, pick_up_at, car_category, rental_days, total_amount, rack_rate, status, utm_campaign, commission_partner, phone8, email_lc",
+          "reservation_id, created_at, pick_up_at, car_category, rental_days, total_amount, rack_rate, status, utm_campaign, commission_partner, phone8, email_lc, seller_name",
         )
         .eq("status", "confirmed")
         .gte("created_at", iso(fromDate))
@@ -514,6 +515,19 @@ export async function fetchTeamCosts(): Promise<Record<string, number>> {
   return Object.fromEntries((data ?? []).map((r) => [r.month, Number(r.amount)]));
 }
 
+export type MetaMarketing = { roas: number | null; cac: number | null };
+/** Metas mensais de retorno e custo por reserva ("YYYY-MM" → metas). */
+export async function fetchMarketingGoals(): Promise<Record<string, MetaMarketing>> {
+  const { data, error } = await supabase.from("marketing_goals").select("month, roas, cac");
+  if (error) throw error;
+  return Object.fromEntries(
+    (data ?? []).map((r) => [
+      r.month,
+      { roas: r.roas == null ? null : Number(r.roas), cac: r.cac == null ? null : Number(r.cac) },
+    ]),
+  );
+}
+
 /** Rateia o custo mensal pelos dias do período [from, to] (YYYY-MM-DD, inclusive). */
 export function teamCostForRange(costs: Record<string, number>, from: string, to: string): number {
   let total = 0;
@@ -553,12 +567,16 @@ export function computeKpis(d: AnalyticsData, teamSpend = 0) {
   };
 }
 
-export function computeTimeseries(d: AnalyticsData, from?: string) {
+/** Com `from` e `to`, todo dia do período aparece: sem movimento é zero, não um buraco na linha. */
+export function computeTimeseries(d: AnalyticsData, from?: string, to?: string) {
   const map = new Map<string, { date: string; investimento: number; faturamento: number }>();
   const touch = (key: string) => {
     if (!map.has(key)) map.set(key, { date: key, investimento: 0, faturamento: 0 });
     return map.get(key)!;
   };
+  if (from && to)
+    for (let t = Date.parse(from); t <= Date.parse(to); t += 86_400_000)
+      touch(new Date(t).toISOString().slice(0, 10));
   [...d.meta, ...d.google].forEach((r) => (touch(r.date).investimento += r.spend));
   // Faturamento alocado pela data real de fechamento (created_at), não pela data de pick_up_at.
   d.reservations.forEach((r) => {
@@ -618,7 +636,12 @@ export type PaidChannelReservations = {
   exclude?: ReservationRow[];
 };
 
-export function computeAttribution(d: AnalyticsData, paid?: PaidChannelReservations) {
+export function computeAttribution(
+  d: AnalyticsData,
+  paid?: PaidChannelReservations,
+  /** Recebe as reservas que caíram na linha "Sem origem". */
+  semOrigem: ReservationRow[] = [],
+) {
   const normalizeSource = normalizeOrigin;
   const sourceLabel = originDisplay;
   const campaignSources = new Map<string, Set<string>>();
@@ -685,6 +708,7 @@ export function computeAttribution(d: AnalyticsData, paid?: PaidChannelReservati
   const addReservation = (r: ReservationRow, row: ReturnType<typeof touch>) => {
     row.reservas += 1;
     row.faturamento += r.total_amount;
+    if (row === map.get("sem_origem\u0000sem_utm")) semOrigem.push(r);
   };
   // Mesma reserva pode vir como objeto diferente: compara pelo ID do HQ quando houver.
   const resKey = (r: ReservationRow) => r.reservation_id ?? r;
@@ -1251,7 +1275,7 @@ export function buildMarketingFunnel(
       hint: impressions ? `CPM ${usd2((spend / impressions) * 1000)}` : undefined,
     });
     metrics.push({
-      label: "Taxa de Clique (Impressão → Clique)",
+      label: "Taxa de clique (Impressão → Clique)",
       value: ratio(clicks, impressions),
     });
     stages.push({
@@ -1259,14 +1283,14 @@ export function buildMarketingFunnel(
       count: clicks,
       hint: clicks ? `CPC ${usd2(spend / clicks)}` : undefined,
     });
-    metrics.push({ label: "Taxa de Clique → Conversão", value: ratio(conversions, clicks) });
+    metrics.push({ label: "Taxa de clique para conversão", value: ratio(conversions, clicks) });
     stages.push({
       label: "Conversões geradas no Google Ads",
       count: conversions,
       hint: conversions ? `CPA ${usd2(spend / conversions)}` : undefined,
     });
     metrics.push({
-      label: "Taxa de Recepção (Mídia → Contato)",
+      label: "Taxa de recepção (Mídia → Contato)",
       value: ratio(contacts ?? 0, conversions),
     });
   }
@@ -1283,7 +1307,7 @@ export function buildMarketingFunnel(
       hint: impressions ? `CPM ${usd2((spend / impressions) * 1000)}` : undefined,
     });
     metrics.push({
-      label: "Taxa de Lead (Impressão → Lead)",
+      label: "Taxa de lead (Impressão → Lead)",
       value: ratio(metaLeads, impressions),
     });
     const fallback = nativeLeads
@@ -1301,7 +1325,7 @@ export function buildMarketingFunnel(
         : undefined,
     });
     metrics.push({
-      label: "Taxa de Recepção (Mídia → Contato)",
+      label: "Taxa de recepção (Mídia → Contato)",
       value: ratio(contacts ?? 0, metaLeads),
     });
   }
@@ -1311,11 +1335,11 @@ export function buildMarketingFunnel(
 
   if (contacts !== null)
     metrics.push({
-      label: "Taxa de Qualificação (Contato → Oportunidade)",
+      label: "Taxa de qualificação (Contato → Oportunidade)",
       value: ratio(opportunities, contacts),
     });
   metrics.push({
-    label: "Taxa de Fechamento (Oportunidade → Ganha)",
+    label: "Taxa de fechamento (Oportunidade → Ganha)",
     value: ratio(wonCount, opportunities),
   });
   if (contacts !== null) {
@@ -1324,10 +1348,10 @@ export function buildMarketingFunnel(
     metrics.push({
       label:
         key === "meta"
-          ? "Conversão Global (Lead Meta → Ganha)"
+          ? "Conversão de ponta a ponta (Lead Meta → Ganha)"
           : key === "google"
-            ? "Conversão Global (Conversão Google → Ganha)"
-            : "Conversão Global (Contato → Ganha)",
+            ? "Conversão de ponta a ponta (Conversão Google → Ganha)"
+            : "Conversão de ponta a ponta (Contato → Ganha)",
       value: ratio(wonCount, denom),
     });
   }

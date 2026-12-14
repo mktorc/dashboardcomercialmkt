@@ -13,6 +13,7 @@ import {
   YAxis,
 } from "recharts";
 import { InfoPopover } from "@/components/dashboard/KpiCard";
+import { Contra, Titulo } from "@/components/dashboard/painel";
 import { SortHeader, sortRows, type SortState } from "@/components/dashboard/SortHeader";
 import { axis, CHART_PRIMARY, tooltipStyle, usdAxis } from "@/components/dashboard/chart-theme";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -140,15 +141,6 @@ export function PainelOperacional({
 
 const diasEntre = (from: string, to: string) =>
   Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1);
-
-function Titulo({ children, nota }: { children: ReactNode; nota?: string }) {
-  return (
-    <div className="mb-5">
-      <h2 className="text-2xl font-bold text-foreground">{children}</h2>
-      {nota ? <p className="text-sm text-muted-foreground">{nota}</p> : null}
-    </div>
-  );
-}
 
 /** A abertura: o mês como uma pista, com o ponto onde a equipe está e onde deveria estar hoje. */
 function Pista({
@@ -291,22 +283,6 @@ function Acumulado({
         ) : null}
       </div>
     </>
-  );
-}
-
-/** Diferença para a meta, com ícone: a cor nunca é o único sinal. */
-function Contra({ bom, children }: { bom: boolean; children: ReactNode }) {
-  const Icone = bom ? Check : TriangleAlert;
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 whitespace-nowrap text-sm font-medium",
-        bom ? "text-success" : "text-warning",
-      )}
-    >
-      <Icone aria-hidden className="size-3.5 shrink-0" />
-      {children}
-    </span>
   );
 }
 

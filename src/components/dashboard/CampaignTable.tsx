@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { usd2, type AdRow } from "@/lib/analytics";
 import { Segmented } from "@/components/dashboard/Segmented";
@@ -208,14 +207,14 @@ export function CampaignTable({
   const cpm = ratio(total.investimento * 1000, total.impressoes);
 
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-col gap-4 px-5 pt-5 pb-4">
+    <section className="-mx-4 sm:-mx-5">
+      <div className="flex flex-col gap-4 px-5 pb-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-foreground">
+            <h2 className="text-2xl font-bold text-foreground">
               Investimento e leads por campanha
             </h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">
+            <p className="max-w-[75ch] text-sm text-muted-foreground">
               Números das próprias plataformas, sem depender de UTM. Leads no Meta são conversas
               iniciadas no WhatsApp; no Google, conversões. Marque campanhas para somar só elas.
             </p>
@@ -321,7 +320,7 @@ export function CampaignTable({
         </div>
       </div>
 
-      <div className="overflow-x-auto border-t border-border">
+      <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-xs text-muted-foreground">
             <tr className="border-b border-border">
@@ -456,7 +455,7 @@ export function CampaignTable({
           ) : null}
         </table>
       </div>
-    </Card>
+    </section>
   );
 }
 

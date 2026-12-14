@@ -8,7 +8,7 @@ const base = {
   to: "2026-12-14",
   hoje: "2026-12-14",
 };
-const limpo = (s: string | null) => s?.replace(/ /g, " ");
+const limpo = (s: string | null) => s?.replace(/\u00a0/g, " ");
 
 describe("resumoMeta", () => {
   it("mês em andamento: quanto falta e quanto por dia", () => {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { X } from "lucide-react";
-import { Card } from "@/components/ui/card";
-import { brl, usd2, pct, type computeAttribution } from "@/lib/analytics";
+import { ArrowRight, X } from "lucide-react";
+import { brl, usd2, pct, type computeAttribution, type ReservationRow } from "@/lib/analytics";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   SortHeader,
   channelColor,
@@ -50,7 +50,17 @@ const split = (utm: string) => {
 
 const roasFmt = (v: number | null) => (v == null ? "—" : `${v.toFixed(2).replace(".", ",")}x`);
 
-export function AttributionTable({ rows, loading }: { rows: Row[]; loading: boolean }) {
+export function AttributionTable({
+  rows,
+  semOrigem,
+  loading,
+}: {
+  rows: Row[];
+  /** Reservas da linha "Sem origem", para listar quais são. */
+  semOrigem: ReservationRow[];
+  loading: boolean;
+}) {
+  const [listaAberta, setListaAberta] = useState(false);
   const [sort, setSort] = useState<SortState<Key>>({ key: "investimento", dir: -1 });
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
   const [soSelecionadas, setSoSelecionadas] = useState(false);
@@ -82,6 +92,11 @@ export function AttributionTable({ rows, loading }: { rows: Row[]; loading: bool
     setSoSelecionadas(false);
   };
 
+  const comPista = semOrigem.filter((r) => r.lead_origin?.trim()).length;
+  // Poucos canais concentram quase tudo; o resto abre no botão. O total sempre soma todos.
+  const [todos, setTodos] = useState(false);
+  const visiveis = todos || sel.size ? sorted : sorted.slice(0, PRIMEIROS);
+
   // Com linhas marcadas, o total soma só elas.
   const t = (sel.size ? rows.filter((r) => sel.has(r.utm)) : rows).reduce(
     (a, r) => ({
@@ -99,12 +114,12 @@ export function AttributionTable({ rows, loading }: { rows: Row[]; loading: bool
   );
 
   return (
-    <Card className="overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-2 px-5 pt-5 pb-4">
+    <section className="-mx-4 sm:-mx-5">
+      <div className="flex flex-wrap items-start justify-between gap-2 px-5 pb-4">
         <div>
-          <h2 className="text-base font-semibold text-foreground">Atribuição e CAC por canal</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Do anúncio à reserva: investimento na mídia, oportunidades no CRM e reservas confirmadas
+          <h2 className="text-2xl font-bold text-foreground">Canais</h2>
+          <p className="max-w-[75ch] text-sm text-muted-foreground">
+            Do anúncio à reserva: investimento em mídia, oportunidades no CRM e reservas confirmadas
             no HQ. Clique na interrogação de cada coluna para ver como ela é calculada.
           </p>
         </div>
@@ -134,7 +149,7 @@ export function AttributionTable({ rows, loading }: { rows: Row[]; loading: bool
           </div>
         </div>
       ) : null}
-      <div className="overflow-x-auto border-t border-border">
+      <div className="overflow-x-auto">
         <table className="w-full min-w-[860px] text-sm">
           <thead className="text-xs text-muted-foreground">
             <tr className="border-b border-border">
@@ -159,7 +174,7 @@ export function AttributionTable({ rows, loading }: { rows: Row[]; loading: bool
             </tr>
           </thead>
           <tbody>
-            {sorted.map((r) => {
+            {visiveis.map((r) => {
               const { canal, campanha } = split(r.utm);
               const marcada = sel.has(r.utm);
               return (
@@ -273,16 +288,100 @@ export function AttributionTable({ rows, loading }: { rows: Row[]; loading: bool
           ) : null}
         </table>
       </div>
-      <p className="border-t border-border px-5 py-3 text-xs text-muted-foreground">
-        Meta Ads e Google Ads usam as mesmas reservas dos cards do topo (parceiro de comissão no HQ,
-        mês a mês). O total soma todas as linhas, inclusive leads e reservas de origens sem
-        investimento (orgânico, indicação etc.); por isso o ROAS e o CAC do total podem diferir dos
-        cards, que contam só Meta + Google.
+      {sorted.length > PRIMEIROS && !sel.size ? (
+        <button
+          type="button"
+          onClick={() => setTodos((v) => !v)}
+          className="mx-5 mt-2 inline-flex min-h-10 items-center text-sm font-medium text-link hover:underline"
+        >
+          {todos ? "Mostrar só os principais" : `Ver os ${sorted.length} canais`}
+        </button>
+      ) : null}
+      {semOrigem.length ? (
+        <div className="mx-5 mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-4">
+          <p className="min-w-0 flex-1 basis-72 text-base text-foreground">
+            {semOrigem.length === 1
+              ? "1 reserva sem origem soma "
+              : `${semOrigem.length} reservas sem origem somam `}
+            <b className="font-semibold">
+              {brl(semOrigem.reduce((soma, r) => soma + r.total_amount, 0))}
+            </b>
+            .
+            {comPista
+              ? ` ${comPista === 1 ? "Uma delas tem" : `${comPista} delas têm`} o canal no cadastro do lead.`
+              : ""}
+          </p>
+          <button
+            type="button"
+            onClick={() => setListaAberta(true)}
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-link hover:underline"
+          >
+            Ver quais são <ArrowRight aria-hidden className="size-4" />
+          </button>
+        </div>
+      ) : null}
+      <Dialog open={listaAberta} onOpenChange={setListaAberta}>
+        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Reservas sem origem ({semOrigem.length})</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Para a reserva entrar no canal certo, preencha o parceiro de comissão dela no HQ. A
+            última coluna mostra a origem do lead com o mesmo telefone ou e-mail.
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-muted-foreground">
+                <tr>
+                  <th className="py-2 pr-3 text-left font-medium">Reserva</th>
+                  <th className="py-2 pr-3 text-left font-medium">Criada em</th>
+                  <th className="py-2 pr-3 text-left font-medium">Vendedor</th>
+                  <th className="py-2 pr-3 text-right font-medium">Dias</th>
+                  <th className="py-2 pr-3 text-right font-medium">Valor</th>
+                  <th className="py-2 text-left font-medium">Origem do lead</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...semOrigem]
+                  .sort((a, b) => b.total_amount - a.total_amount)
+                  .map((r, i) => (
+                    <tr key={r.reservation_id ?? i} className="border-t border-border/60">
+                      <td className="py-2.5 pr-3 font-medium text-foreground">
+                        {r.reservation_id ?? "—"}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        {new Date(r.created_at).toLocaleDateString("pt-BR")}
+                      </td>
+                      <td className="py-2.5 pr-3">{r.seller_name ?? "—"}</td>
+                      <td className="py-2.5 pr-3 text-right">{r.rental_days}</td>
+                      <td className="py-2.5 pr-3 text-right text-foreground">
+                        {brl(r.total_amount)}
+                      </td>
+                      <td className="py-2.5 font-medium text-foreground">
+                        {r.lead_origin?.trim() || (
+                          <span className="font-normal text-muted-foreground">
+                            nenhum lead com origem
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <p className="max-w-[90ch] px-5 py-3 text-sm text-muted-foreground">
+        Meta Ads e Google Ads usam as mesmas reservas dos números do topo (parceiro de comissão no
+        HQ, mês a mês). O total soma todas as linhas, inclusive leads e reservas de origens sem
+        investimento (orgânico, indicação etc.); por isso o ROAS e o CAC do total podem diferir do
+        topo, que conta só Meta + Google.
       </p>
-    </Card>
+    </section>
   );
 }
 
+const PRIMEIROS = 6;
 const Dash = () => <span className="text-muted-foreground">—</span>;
 
 function Num({ v, className = "" }: { v: string | null; className?: string }) {

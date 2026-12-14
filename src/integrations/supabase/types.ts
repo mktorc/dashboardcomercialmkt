@@ -446,6 +446,12 @@ export type Database = {
         };
         Relationships: [];
       };
+      marketing_goals: {
+        Row: { cac: number | null; month: string; roas: number | null; updated_at: string };
+        Insert: { cac?: number | null; month: string; roas?: number | null; updated_at?: string };
+        Update: { cac?: number | null; month?: string; roas?: number | null; updated_at?: string };
+        Relationships: [];
+      };
       marketing_team_costs: {
         Row: {
           amount: number;
