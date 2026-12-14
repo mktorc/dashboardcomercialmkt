@@ -308,6 +308,38 @@ describe("categoria sem histórico não anula a data inteira", () => {
   });
 });
 
+describe("esperada da frota = soma das categorias, cada uma com o seu melhor ano", () => {
+  it("com melhores anos diferentes, pondera a esperada de cada categoria pela frota", () => {
+    const D = "2026-12-04";
+    const refs = [addDays(D, -364), addDays(D, -728)] as const;
+    const linha = (d: string, c: string, f: number, vendidos: number): PaceRow => ({
+      d,
+      c,
+      f,
+      a: Array(vendidos).fill(90) as number[],
+    });
+    const alvo = [linha(D, "A", 30, 6), linha(D, "B", 10, 5)];
+    const cal: PacePayload["cal"] = {};
+    for (const d of [D, ...refs]) cal[d] = ["Alta", null, null];
+    const p = payload(
+      [
+        ...alvo,
+        linha(refs[0], "A", 30, 27),
+        linha(refs[1], "A", 30, 3),
+        linha(refs[0], "B", 10, 1),
+        linha(refs[1], "B", 10, 8),
+      ],
+      cal,
+    );
+    const model = buildModel({ ...p, params: { ...p.params, estatistica: "maximo" } });
+    const [a, b] = alvo.map((r) => dayPace(model, [r], D, BASE).esperada!);
+    expect([a, b]).toEqual([0.9, 0.8]);
+    const t = dayPace(model, alvo, D, BASE);
+    expect(t.esperada).toBeCloseTo((0.9 * 30 + 0.8 * 10) / 40);
+    expect(t.gap).toBeCloseTo((11 / 40 - t.esperada!) * 100);
+  });
+});
+
 describe("windowOccupancy (igual à Utilização do HQ na janela)", () => {
   const min = (iso: string) => Date.parse(`${iso}:00Z`) / 60000;
   const payload = {

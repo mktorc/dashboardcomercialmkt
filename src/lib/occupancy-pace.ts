@@ -763,6 +763,34 @@ export function dayPace(
   const info = model.payload.cal[date];
   const capacity = sum(rows.map((r) => r.f));
   const booked = rows.length > 0 && at >= lead ? sum(rows.map((r) => soldAt(r, at))) : null;
+  if (model.payload.params.estatistica === "maximo" && rows.length > 1) {
+    // Várias categorias: cada uma com o SEU melhor ano, somadas pela frota, como a fila decide. Um ano só para a frota inteira
+    // trocava de um dia para o outro e a esperada saltava sem a demanda ter mudado.
+    const cov = rows
+      .map((r) => ({ r, p: dayPace(model, [r], date, base, L) }))
+      .filter((x) => x.p.esperada != null && x.r.f > 0);
+    const capCov = sum(cov.map((x) => x.r.f));
+    const esperada = capCov ? sum(cov.map((x) => x.p.esperada! * x.r.f)) / capCov : null;
+    const atualCob =
+      capCov && at >= lead ? Math.min(1, sum(cov.map((x) => soldAt(x.r, at))) / capCov) : null;
+    return {
+      date,
+      lead,
+      closed,
+      capacity,
+      booked,
+      atual: booked != null && capacity ? Math.min(1, booked / capacity) : null,
+      esperada,
+      gap: atualCob != null && esperada != null ? (atualCob - esperada) * 100 : null,
+      n: cov.length ? Math.min(...cov.map((x) => x.p.n)) : 0,
+      level: cov[0]?.p.level ?? null,
+      event: info?.[1] ?? null,
+      eventRel: info?.[2] ?? null,
+      season: info?.[0] ?? null,
+      cobertura: capacity ? capCov / capacity : 0,
+      semBenchmark: rows.filter((r) => !cov.some((x) => x.r === r)).map((r) => r.c),
+    };
+  }
   if (model.payload.params.estatistica === "maximo") {
     const w = wholeDayBenchmark(model, rows, date, base, L);
     // Ocupação nunca passa de 100% (mais diárias que carros cadastrados = frota da data desatualizada ou upgrade).

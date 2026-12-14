@@ -285,7 +285,11 @@ export function DetalheData({
           titulo="Ocupação"
           info={
             <InfoTip>
-              <p>Esperada = média, na janela de 7 dias, das ocupações do ano escolhido.</p>
+              <p>
+                {todas
+                  ? "Esperada = a soma das categorias, cada uma com o seu melhor ano, como na fila."
+                  : "Esperada = média, na janela de 7 dias, das ocupações do ano escolhido."}
+              </p>
               {d.semBenchmark && d.semBenchmark.length ? (
                 <p>
                   {d.esperada != null
@@ -341,7 +345,9 @@ export function DetalheData({
               <TooltipContent className="space-y-0.5">
                 <div>
                   Atual {pct(d.atual)} · Esperada {pct(d.esperada)}
-                  {janela.escolhido ? ` (média da semana de ${janela.escolhido.label})` : ""}
+                  {!todas && janela.escolhido
+                    ? ` (média da semana de ${janela.escolhido.label})`
+                    : ""}
                 </div>
                 <div>Gap {gapTxt(d.gap)}</div>
                 {faixa ? (
@@ -514,7 +520,7 @@ export function DetalheData({
           title="Curva de pickup"
           data={curva.data}
           hoje={hojeLabel}
-          esperadaNome={usada ? `Esperada (${usada.date.slice(0, 4)})` : "Esperada"}
+          esperadaNome={usada && !todas ? `Esperada (${usada.date.slice(0, 4)})` : "Esperada"}
           extras={[
             // Ano escolhido, só o dia: âmbar tracejado; outros anos: violeta/azul/rosa pontilhado. Claros o bastante para o tema escuro.
             ...(curva.dia
@@ -535,7 +541,7 @@ export function DetalheData({
             })),
           ]}
           marcas={curva.marcas}
-          note="A esperada é a média, na janela de 7 dias (a data ±3), das ocupações do ano com maior faturamento/veículo final médio (sem faturamento, maior ocupação final), cada dia lido na sua antecedência. As linhas finas são as referências do próprio dia, lidas na mesma antecedência. A atual não é prevista além da data-base."
+          note={`${todas ? "A esperada soma as categorias, cada uma com o seu melhor ano. Em cada categoria, ela" : "A esperada"} é a média, na janela de 7 dias (a data ±3), das ocupações do ano com maior faturamento/veículo final médio (sem faturamento, maior ocupação final), cada dia lido na sua antecedência. As linhas finas são as referências do próprio dia, lidas na mesma antecedência. A atual não é prevista além da data-base.`}
         />
         <Card className="h-full space-y-3 p-4">
           <div className="flex items-center gap-1.5">
