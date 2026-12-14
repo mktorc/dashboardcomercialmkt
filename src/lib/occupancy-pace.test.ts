@@ -308,6 +308,31 @@ describe("categoria sem histórico não anula a data inteira", () => {
   });
 });
 
+describe("dia comum não usa feriado como referência", () => {
+  it("se o mesmo dia do ano passado caiu no Carnaval, vale o outro ano", () => {
+    const D = "2026-12-04";
+    const [r1, r2] = [addDays(D, -364), addDays(D, -728)];
+    const linha = (d: string, vendidos: number): PaceRow => ({
+      d,
+      c: "A",
+      f: 10,
+      a: Array(vendidos).fill(90) as number[],
+    });
+    const esperada = (eventoEmR1: boolean) => {
+      const cal: PacePayload["cal"] = {
+        [D]: ["Alta", null, null],
+        [r1]: eventoEmR1 ? ["Alta", "carnaval", 0] : ["Alta", null, null],
+        [r2]: ["Alta", null, null],
+      };
+      const p = payload([linha(D, 3), linha(r1, 9), linha(r2, 4)], cal);
+      const model = buildModel({ ...p, params: { ...p.params, estatistica: "maximo" } });
+      return dayPace(model, [linha(D, 3)], D, BASE).esperada;
+    };
+    expect(esperada(false)).toBeCloseTo(0.9);
+    expect(esperada(true)).toBeCloseTo(0.4);
+  });
+});
+
 describe("esperada da frota = soma das categorias, cada uma com o seu melhor ano", () => {
   it("com melhores anos diferentes, pondera a esperada de cada categoria pela frota", () => {
     const D = "2026-12-04";

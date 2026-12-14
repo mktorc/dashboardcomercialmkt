@@ -218,7 +218,8 @@ export function metaFaturamento(
           k: String(n),
           ano: addDays(date, -n).slice(0, 4),
           hd: addDays(w, -n),
-        }));
+          // Mesma regra da esperada: dia comum não usa feriado como referência.
+        })).filter((r) => !(cal[r.hd]?.[1] && cal[r.hd]?.[2] != null));
   const chaves = new Map<string, string>();
   for (const w of janela.dias) for (const r of refsDe(w)) chaves.set(r.k, r.ano);
   // Parecença e "o que ainda entra" de cada ano, na janela de 7 dias.

@@ -117,8 +117,11 @@ export const mean = (v: number[]) => (v.length ? v.reduce((s, x) => s + x, 0) / 
 export function dailyOf(s: Snapshot, comExtras = false): number | null {
   if (s.available === false) return null;
   const days = Math.max(1, Math.ceil((Date.parse(s.returnAt) - Date.parse(s.pickupAt)) / 86400000));
+  // O site da Florida cobra 8 diárias numa locação de 7: o que se compara é o que o cliente paga pelos mesmos dias.
+  const cobraDiasAMais =
+    !!s.totalPrice && !!s.dailyPrice && s.totalPrice / s.dailyPrice > days + 0.5;
   const base =
-    s.dailyPrice && s.dailyPrice > 0
+    s.dailyPrice && s.dailyPrice > 0 && !cobraDiasAMais
       ? s.dailyPrice
       : s.totalPrice && s.totalPrice > 0
         ? s.totalPrice / days

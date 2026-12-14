@@ -432,8 +432,9 @@ function Conteudo({
             ]}
           />
           <p>
-            Carnaval e Semana Santa são comparados com o mesmo dia do feriado, não do calendário. O{" "}
-            {L("ocupacao", "sinal de ocupação")} usa sempre esse mesmo ano.
+            Carnaval e Semana Santa são comparados com o mesmo dia do feriado, e um dia comum nunca
+            é comparado com um feriado. O {L("ocupacao", "sinal de ocupação")} usa sempre esse mesmo
+            ano.
           </p>
         </>
       );

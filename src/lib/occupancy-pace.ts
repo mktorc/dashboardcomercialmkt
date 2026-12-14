@@ -619,6 +619,8 @@ export function windowAnalysis(
       : PERIODOS_ANTERIORES.map((n, i) => ({ ...anosOrd[i]!, d: addDays(w, -n) }));
     for (const x of refs) {
       if (x.d >= base) continue;
+      // Dia comum não se compara com feriado: o Carnaval de 2026 caiu no dia da semana de uma data comum de 2027.
+      if (!isEvent && ehEvento(x.d)) continue;
       rotulos.set(x.key, x.label);
       m.set(x.key, buildRefItem(model, cur, x.d, lw));
     }

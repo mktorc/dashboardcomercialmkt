@@ -37,6 +37,16 @@ const snap = (competitor: string, daily: number | null, o: Partial<Snapshot> = {
 });
 
 describe("competitividade", () => {
+  it("diária: quando o site cobra mais dias que a locação, vale o total ÷ dias da locação", () => {
+    const f = {
+      ...snap("Florida Rental Car", 92.93),
+      pickupAt: "2027-05-23T10:00:00+00:00",
+      returnAt: "2027-05-30T10:00:00+00:00",
+    };
+    expect(dailyOf({ ...f, totalPrice: 743.4 })).toBeCloseTo(106.2);
+    expect(dailyOf({ ...f, totalPrice: 650.51 })).toBe(92.93); // 7 diárias: fica a do site
+    expect(dailyOf({ ...f, totalPrice: null })).toBe(92.93);
+  });
   it("mediana de ímpar, par e vazio", () => {
     expect(median([3, 1, 2])).toBe(2);
     expect(median([1, 2, 3, 10])).toBe(2.5);
