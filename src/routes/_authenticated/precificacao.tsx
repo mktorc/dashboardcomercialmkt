@@ -377,7 +377,7 @@ export function PricingHubView({
           ) : secao === "demanda" ? (
             <DemandaPreco
               key={focoAqui?.n ?? 0}
-              onAbrirPrioridades={() => setSecao("prioridades")}
+              onAbrirPrioridades={abrirPrioridades}
               foco={focoAqui}
             />
           ) : (

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ExternalLink, Plane } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InfoTip } from "@/components/precificacao/DemandaPreco";
@@ -86,20 +86,17 @@ export function PromocoesAereas({ periodo }: { periodo: { from: string; to: stri
     <TooltipProvider delayDuration={100}>
       <Card className="space-y-2 p-4">
         <div className="flex items-center gap-1.5">
-          <Plane className="size-4 text-link" />
           <h2 className="font-semibold">Promoções aéreas</h2>
-          <span className="text-xs text-muted-foreground">Orlando e Miami · datas de ida</span>
           <InfoTip>
             Datas exatas das promoções de passagem publicadas no Melhores Destinos, coletadas 1x/dia
-            das principais origens do Brasil. A data de ida é, aproximadamente, a retirada do carro:
-            nessas datas espere mais procura e segure descontos antes de baixar preço. Mostra só as
-            idas dentro do período filtrado.
+            das principais origens do Brasil. A data de ida é, aproximadamente, a retirada do carro.
+            Não entra na conta da fila.
           </InfoTip>
         </div>
 
         {dias.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Nenhuma passagem em promoção com ida dentro do período filtrado.
+            Nenhuma passagem em promoção com ida nos próximos meses.
           </p>
         ) : (
           <>
@@ -107,11 +104,11 @@ export function PromocoesAereas({ periodo }: { periodo: { from: string; to: stri
               type="button"
               onClick={() => setAberto((v) => !v)}
               aria-expanded={aberto}
-              className="flex w-full items-center justify-between gap-2 rounded-md bg-primary/10 px-3 py-2 text-left text-sm hover:bg-primary/15"
+              className="flex w-full items-center justify-between gap-2 text-left text-sm hover:underline"
             >
               <span>
-                <b>Segurar preço:</b> {dias.length} {dias.length === 1 ? "data" : "datas"} de ida
-                com passagem em promoção no período. Espere mais procura nesses dias.
+                {dias.length} {dias.length === 1 ? "data" : "datas"} de ida para Orlando ou Miami, a
+                partir de <b>{reais(Math.min(...dias.map((d) => d.min.preco ?? Infinity)))}</b>
               </span>
               <span className="shrink-0 text-xs text-muted-foreground">
                 {aberto ? "recolher" : "ver datas"}

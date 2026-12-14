@@ -39,7 +39,7 @@ import { LEVEL, gapTxt, pct, usd } from "@/lib/pricing-format";
    occupancy-detail e preco-analise. */
 
 /** Faixas de antecedência, do mais cedo (escuro) ao mais perto da data (claro): uma cor só em degradê. */
-const OUTROS_ANOS = ["var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+const OUTROS_ANOS = ["var(--cat-3)", "var(--cat-6)", "var(--cat-5)"];
 // Rampa sequencial azul (escuro → claro) das faixas; fora dos tokens de propósito, não é série categórica.
 const SEG_CORES = ["#1e3a8a", "#1d4ed8", "#3b82f6", "#60a5fa", "#93c5fd", "#dbeafe"];
 

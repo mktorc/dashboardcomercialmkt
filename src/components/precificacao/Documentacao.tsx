@@ -914,7 +914,10 @@ function Conteudo({
                 daquela data. Âmbar quer dizer que o sinal discorda da decisão.
               </>,
             ],
-            ["A frase de conclusão", "A conta que fecha a decisão: o que precisa acontecer."],
+            [
+              "A frase de conclusão",
+              "Em Ver detalhes: a conta que fecha a decisão, o que precisa acontecer.",
+            ],
             [
               "Por que este %",
               <>
@@ -924,7 +927,7 @@ function Conteudo({
             ],
             [
               "Promoção aérea",
-              "Passagem para Orlando ou Miami em promoção nessas datas. É um aviso: espere mais procura antes de baixar. Não entra na conta.",
+              "Em Ver detalhes: passagem para Orlando ou Miami em promoção nessas datas. É só um aviso, não entra na conta. A lista fica em Demanda & Preço.",
             ],
             [
               "Vários dias no mesmo cartão",

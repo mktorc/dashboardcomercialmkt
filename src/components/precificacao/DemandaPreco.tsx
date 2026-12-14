@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import type { FocoDecisao } from "@/components/precificacao/foco";
+import { mesDaData, type FocoDecisao } from "@/components/precificacao/foco";
+import { PromocoesAereas } from "@/components/precificacao/PromocoesAereas";
+import { SinaisDemanda } from "@/components/precificacao/SinaisDemanda";
 import { Carregando } from "./Carregando";
 import {
   Bar,
@@ -16,7 +18,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowRight, Info } from "lucide-react";
+import { Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -69,7 +71,7 @@ const tom = (v: number | null) =>
         : "";
 
 // Três séries com matizes bem distintos (azul, verde, laranja), legíveis no claro e no escuro.
-const COR = { mercado: "var(--chart-4)", locacoes: "var(--chart-2)", adr: "var(--chart-5)" };
+const COR = { mercado: "var(--cat-1)", locacoes: "var(--cat-4)", adr: "var(--cat-7)" };
 
 export function InfoTip({ children, label = "Como ler" }: { children: ReactNode; label?: string }) {
   return (
@@ -134,7 +136,7 @@ export function DemandaPreco({
   onAbrirPrioridades,
   foco,
 }: {
-  onAbrirPrioridades?: () => void;
+  onAbrirPrioridades?: (cat: string | null, range: { from: string; to: string }) => void;
   /** "Por quê?" do pilar Demanda: destaca a célula da categoria no mês da data. */
   foco?: FocoDecisao | null | undefined;
 }) {
@@ -253,21 +255,20 @@ export function DemandaPreco({
   const difUlt = ult?.adr != null && mediaOutras ? ult.adr / mediaOutras - 1 : null;
   const periodo = `${mesTxt(r.meses[0]!)} a ${mesTxt(r.meses.at(-1)!)}`;
 
+  // Abre a fila no mês do sinal, sem passar da base de ocupação.
+  const verNaFila = (categoria: string | null, mes: string) => {
+    const r = mesDaData(`${mes}-01`, hoje);
+    const p = pace.data?.payload;
+    const cat = categoria
+      ? p?.categorias.find((c) => normCategoria(c) === normCategoria(categoria))
+      : undefined;
+    onAbrirPrioridades?.(cat ?? null, { from: r.from, to: p && p.ate < r.to ? p.ate : r.to });
+  };
+
   return (
     <TooltipProvider delayDuration={100}>
       <div className="space-y-4">
-        <Card className="space-y-1 p-4 text-sm">
-          <h2 className="font-semibold">Como ler esta aba</h2>
-          <p className="text-muted-foreground">
-            Compara a procura de brasileiros por Orlando com as nossas reservas e o nosso preço.{" "}
-            <b className="text-foreground">Pickup</b> = reservas já feitas para retiradas futuras,
-            contra o que o ano passado tinha <i>na mesma data</i> (se hoje temos mais, estamos à
-            frente). <b className="text-foreground">ADR</b> = diária média paga, já com desconto e
-            sem taxas e extras.
-          </p>
-        </Card>
-
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Card className="p-4">
             <div className="text-xs text-muted-foreground">Reservas · {periodo}</div>
             <div className={`text-2xl font-semibold tabular-nums ${tom(r.varPickup)}`}>
@@ -286,19 +287,6 @@ export function DemandaPreco({
               {usd(r.adr)} hoje contra {usd(r.adrAnoAnterior)} do ano passado
             </div>
           </Card>
-          <Card className="flex flex-col justify-between p-4">
-            <div className="text-xs text-muted-foreground">Sinais para a fila de decisões</div>
-            <div className="text-2xl font-semibold tabular-nums">{m.al.length}</div>
-            {onAbrirPrioridades ? (
-              <button
-                type="button"
-                onClick={onAbrirPrioridades}
-                className="inline-flex items-center gap-1 self-start text-xs font-medium text-foreground underline-offset-4 hover:underline"
-              >
-                Ver na Prioridades <ArrowRight className="size-3.5" />
-              </button>
-            ) : null}
-          </Card>
         </div>
 
         <Card className="space-y-3 p-4">
@@ -307,7 +295,10 @@ export function DemandaPreco({
             sub="Reservas já feitas para cada mês contra o ano passado na mesma data. Verde: à frente; vermelho: atrás."
             info={
               <>
-                A cor satura em ±40%. Traço = menos de {CFG.minBase} reservas no ano anterior (base
+                Pickup = reservas já feitas para retiradas futuras, contra o que o ano passado tinha
+                na mesma data. ADR = diária média paga, com desconto e sem taxas e extras. O pickup
+                não muda a ação da fila, só a confiança, e só conta quando passa de ±10%. A cor
+                satura em ±40%. Traço = menos de {CFG.minBase} reservas no ano anterior (base
                 pequena para comparar). Passe o mouse para ver reservas e ADR.
               </>
             }
@@ -316,11 +307,9 @@ export function DemandaPreco({
             <p className="text-xs text-muted-foreground">
               <b className="text-foreground">Na fila das Prioridades</b> (até{" "}
               {efeito.ate.split("-").reverse().join("/")}): este pickup deixou a decisão mais
-              confiante em <b className="text-foreground">{efeito.favor}</b> e menos confiante em{" "}
+              confiante em <b className="text-foreground">{efeito.favor}</b> e menos em{" "}
               <b className="text-foreground">{efeito.contra}</b> de {efeito.datas} datas ×
-              categoria. Ele não muda a ação, só a confiança, e só conta quando o ritmo de reservas
-              passa de ±10% contra o mesmo ponto do ano anterior. Passe o mouse numa célula para ver
-              o efeito dela.
+              categoria.
             </p>
           ) : fila.carregando && pace.data ? (
             <p className="text-xs text-muted-foreground">Carregando a fila das Prioridades…</p>
@@ -410,6 +399,18 @@ export function DemandaPreco({
             </div>
           </div>
         </Card>
+
+        <SinaisDemanda
+          alertas={m.al}
+          hoje={hoje}
+          onVer={onAbrirPrioridades ? verNaFila : undefined}
+        />
+        <PromocoesAereas
+          periodo={{
+            from: hoje,
+            to: pace.data?.payload?.ate ?? `${mesesPk.at(-1) ?? hoje.slice(0, 7)}-28`,
+          }}
+        />
 
         <Card className="space-y-3 p-4">
           <Titulo
@@ -836,15 +837,15 @@ export function DemandaPreco({
               ) : difUlt < 0 ? (
                 <p>
                   Quem reserva em cima da hora (até 7 dias) paga <b>{usd(ult.adr)}</b>,{" "}
-                  <b className="text-warning">{Math.abs(Math.round(difUlt * 100))}% menos</b> que
-                  a média das outras faixas. Estamos dando desconto de última hora: com a ocupação
-                  boa perto da retirada, dá para segurar o preço.
+                  <b className="text-warning">{Math.abs(Math.round(difUlt * 100))}% menos</b> que a
+                  média das outras faixas. Estamos dando desconto de última hora: com a ocupação boa
+                  perto da retirada, dá para segurar o preço.
                 </p>
               ) : (
                 <p>
                   Quem reserva em cima da hora (até 7 dias) paga <b>{usd(ult.adr)}</b>,{" "}
-                  <b className="text-success">{Math.round(difUlt * 100)}% mais</b> que a média
-                  das outras faixas: o preço de última hora está funcionando.
+                  <b className="text-success">{Math.round(difUlt * 100)}% mais</b> que a média das
+                  outras faixas: o preço de última hora está funcionando.
                 </p>
               )}
             </div>

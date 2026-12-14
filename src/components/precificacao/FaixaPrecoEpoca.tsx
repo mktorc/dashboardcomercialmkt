@@ -1,3 +1,4 @@
+import { Ajuda } from "@/components/precificacao/Ajuda";
 import { useMemo, useState } from "react";
 import type { FocoDecisao } from "@/components/precificacao/foco";
 import { Carregando } from "./Carregando";
@@ -56,7 +57,7 @@ const MESES = [
   "Dezembro",
 ];
 // Um matiz bem diferente por ano (antes 2024 e 2025 eram dois verdes quase iguais).
-const CORES = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+const CORES = ["var(--cat-1)", "var(--cat-7)", "var(--cat-4)", "var(--cat-3)", "var(--cat-9)"];
 
 function Campo({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -286,15 +287,6 @@ function Painel({
           />
         </Campo>
       </Card>
-      <p className="text-xs text-muted-foreground">
-        Cada ponto é uma data passada (2024 em diante, encerrada antes de {dataBR(payload.hoje)}):
-        nossa diária média final contra o faturamento por veículo final (frota da época). Datas de
-        evento (Carnaval, Semana Santa, Corpus Christi) e datas sem preço ficam de fora. Não usa
-        preço de concorrente.
-        {cat === ALL
-          ? " Em todas as categorias a diária é faturamento ÷ diárias somando as categorias: o mix pode distorcer a faixa."
-          : ""}
-      </p>
       {naFila && periodoFila ? (
         <Card className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4 text-sm">
           <div className="min-w-0 flex-1 space-y-0.5">
@@ -343,7 +335,20 @@ function Painel({
       ) : (
         <>
           <Card className="space-y-2 p-4">
-            <h2 className="font-semibold">Diária média final × faturamento por veículo final</h2>
+            <div className="flex items-center gap-1.5">
+              <h2 className="font-semibold">Diária média final × faturamento por veículo final</h2>
+              <Ajuda titulo="Como ler o gráfico">
+                <p>
+                  Cada ponto é uma data passada (2024 em diante, encerrada antes de{" "}
+                  {dataBR(payload.hoje)}): nossa diária média final contra o faturamento por veículo
+                  final (frota da época). Datas de evento (Carnaval, Semana Santa, Corpus Christi) e
+                  datas sem preço ficam de fora. Não usa preço de concorrente.
+                  {cat === ALL
+                    ? " Em todas as categorias a diária é faturamento ÷ diárias somando as categorias: o mix pode distorcer a faixa."
+                    : ""}
+                </p>
+              </Ajuda>
+            </div>
             <div className="h-72 w-full">
               <ResponsiveContainer>
                 <ScatterChart margin={{ top: 8, right: 12, bottom: 16, left: 0 }}>

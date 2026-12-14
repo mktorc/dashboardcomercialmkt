@@ -26,8 +26,7 @@ import {
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { PeriodFilter } from "@/components/precificacao/PeriodFilter";
 import { normCategoria, rateKey } from "@/lib/categoria";
-import { SinaisDemanda } from "@/components/precificacao/SinaisDemanda";
-import { PromocoesAereas, usePromocoesAereas } from "@/components/precificacao/PromocoesAereas";
+import { usePromocoesAereas } from "@/components/precificacao/PromocoesAereas";
 import { useDemandaPreco } from "@/components/precificacao/useDemandaPreco";
 import { TODAS } from "@/lib/demanda-preco";
 import type { PickupCategoria } from "@/lib/decisao";
@@ -690,29 +689,6 @@ function Painel({
         </>
       )}
 
-      <PromocoesAereas periodo={range} />
-
-      <SinaisDemanda
-        periodo={range}
-        categoria={cat === ALL ? null : cat}
-        onVer={(categoria, mes) => {
-          // Mês do sinal (sem datas passadas nem além da base de ocupação) e, se houver, a categoria.
-          const [y, mm] = mes.split("-").map(Number) as [number, number];
-          const fim = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
-          const ini = `${mes}-01`;
-          aplicarPeriodo({
-            from: ini < base ? base : ini,
-            to: fim > payload.ate ? payload.ate : fim,
-          });
-          const alvo = categoria
-            ? payload.categorias.find((c) => normCategoria(c) === normCategoria(categoria))
-            : undefined;
-          setCat(alvo ?? ALL);
-          setFiltroDia(null);
-          setShown(PAGE);
-        }}
-      />
-
       <StatusDados
         base={base}
         geradoEm={geradoEm}
@@ -822,72 +798,87 @@ function StatusDados({
   comBenchmark: number;
 }) {
   const defasagem = diasAtras(base);
+  const velhas =
+    !coletasCarregando && fontes.some((f) => f.automatica && nivelIdade(f.iso) !== "ok");
   return (
-    <div className="space-y-1 text-xs text-muted-foreground">
-      <div className="flex flex-wrap gap-x-5 gap-y-1">
-        <span>
-          Referência da análise: <b className="text-foreground">{dataBR(base)}</b> (antecedências
-          contadas a partir dessa data)
-        </span>
-        <span>
-          Ocupação atualizada em: <b className="text-foreground">{formatLastUpdate(geradoEm)}</b>
-        </span>
-      </div>
-      {defasagem > 0 ? (
-        <p className="text-warning">
-          Dados de ocupação defasados: a posição das reservas é de {defasagem} dia
-          {defasagem > 1 ? "s" : ""} atrás. A análise não reflete reservas feitas desde então (rode
-          ritmo.py --publicar).
-        </p>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="font-medium text-foreground">Saúde dos dados:</span>
-        <span className={COR_IDADE[nivelIdade(geradoEm)]}>Ocupação {txtIdade(geradoEm)}</span>
-        <span className={temCancelamentos ? COR_IDADE.ok : COR_IDADE.atrasado}>
-          Cancelamentos {temCancelamentos ? "publicados" : "ausentes no relatório"}
-        </span>
-        {coletasCarregando ? (
-          <span>coletas: carregando…</span>
-        ) : (
-          <>
-            {fontes
-              .filter((f) => f.automatica)
-              .map((f) => (
-                <span key={f.nome} className={COR_IDADE[nivelIdade(f.iso)]}>
-                  {f.nome}{" "}
-                  {f.iso ? txtIdade(f.iso) : `sem coleta há mais de ${JANELA_COLETAS_DIAS} dias`}
+    <details className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer">
+        Dados:{" "}
+        <span className={COR_IDADE[nivelIdade(geradoEm)]}>ocupação {txtIdade(geradoEm)}</span>
+        {defasagem > 0 || velhas ? (
+          <span className="text-warning">
+            {defasagem > 0 ? ` · reservas até ${dataBR(base)}` : ""}
+            {velhas ? " · há coleta de mercado atrasada" : ""}
+          </span>
+        ) : null}
+      </summary>
+      <div className="mt-2 space-y-1">
+        <div className="flex flex-wrap gap-x-5 gap-y-1">
+          <span>
+            Referência da análise: <b className="text-foreground">{dataBR(base)}</b> (antecedências
+            contadas a partir dessa data)
+          </span>
+          <span>
+            Ocupação atualizada em: <b className="text-foreground">{formatLastUpdate(geradoEm)}</b>
+          </span>
+        </div>
+        {defasagem > 0 ? (
+          <p className="text-warning">
+            Dados de ocupação defasados: a posição das reservas é de {defasagem} dia
+            {defasagem > 1 ? "s" : ""} atrás. A análise não reflete reservas feitas desde então.
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="font-medium text-foreground">Saúde dos dados:</span>
+          <span className={COR_IDADE[nivelIdade(geradoEm)]}>Ocupação {txtIdade(geradoEm)}</span>
+          <span className={temCancelamentos ? COR_IDADE.ok : COR_IDADE.atrasado}>
+            Cancelamentos {temCancelamentos ? "publicados" : "ausentes no relatório"}
+          </span>
+          {coletasCarregando ? (
+            <span>coletas: carregando…</span>
+          ) : (
+            <>
+              {fontes
+                .filter((f) => f.automatica)
+                .map((f) => (
+                  <span key={f.nome} className={COR_IDADE[nivelIdade(f.iso)]}>
+                    {f.nome}{" "}
+                    {f.iso ? txtIdade(f.iso) : `sem coleta há mais de ${JANELA_COLETAS_DIAS} dias`}
+                  </span>
+                ))}
+              {fontes.some((f) => !f.automatica) ? (
+                <span title="Rentcars (busca manual no navegador): não gera alerta.">
+                  Rentcars:{" "}
+                  {fontes
+                    .filter((f) => !f.automatica)
+                    .map((f) => `${f.nome} ${f.iso ? txtIdade(f.iso) : "—"}`)
+                    .join(" · ")}
                 </span>
-              ))}
-            {fontes.some((f) => !f.automatica) ? (
-              <span title="Rentcars (busca manual no navegador): não gera alerta.">
-                Rentcars:{" "}
-                {fontes
-                  .filter((f) => !f.automatica)
-                  .map((f) => `${f.nome} ${f.iso ? txtIdade(f.iso) : "—"}`)
-                  .join(" · ")}
-              </span>
-            ) : null}
-          </>
-        )}
-      </div>
-      {!coletasCarregando && fontes.some((f) => f.automatica && nivelIdade(f.iso) !== "ok") ? (
-        <p className="text-warning">
-          Há coleta automática com mais de 26 h (ou sem registro): a comparação de mercado pode
-          estar desatualizada. Coletas com mais de 9 dias não entram no posicionamento.
-        </p>
-      ) : null}
-      <p>
-        Ocupação esperada = o melhor dos 2 últimos anos (o de maior faturamento por carro), na mesma
-        semana e na mesma antecedência. É uma meta, não uma previsão.
-      </p>
-      {total > 0 ? (
+              ) : null}
+            </>
+          )}
+        </div>
+        {velhas ? (
+          <p className="text-warning">
+            Há coleta automática com mais de 26 h (ou sem registro): a comparação de mercado pode
+            estar desatualizada. Coletas com mais de 9 dias não entram no posicionamento.
+          </p>
+        ) : null}
         <p>
-          {total} combinações de data × categoria no período ({comBenchmark} com benchmark)
-          {aposFiltros !== total ? `; ${aposFiltros} após os filtros de criticidade e mercado` : ""}
-          .
+          Ocupação esperada = o melhor dos 2 últimos anos (o de maior faturamento por carro), na
+          mesma semana e na mesma antecedência. É uma meta, não uma previsão.
         </p>
-      ) : null}
-    </div>
+        {total > 0 ? (
+          <p>
+            {total} combinações de data × categoria no período ({comBenchmark} com benchmark)
+            {aposFiltros !== total
+              ? `; ${aposFiltros} após os filtros de criticidade e mercado`
+              : ""}
+            .
+          </p>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
@@ -1199,10 +1190,6 @@ function CriticalityCalendar({
           </span>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">
-        Cada dia mostra a ação mais urgente entre as categorias do recorte; clique para filtrar a
-        fila por esse dia.
-      </p>
     </Card>
   );
 }

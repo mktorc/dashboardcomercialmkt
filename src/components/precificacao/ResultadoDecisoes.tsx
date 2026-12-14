@@ -1,3 +1,4 @@
+import { Ajuda } from "@/components/precificacao/Ajuda";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Carregando } from "./Carregando";
@@ -170,9 +171,7 @@ export function ResultadoDecisoes() {
       {/* Uma linha de status no lugar dos parágrafos: as regras ficam no "Como avaliamos" do topo. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border bg-card/60 px-4 py-2.5 text-sm">
         <span className="flex items-center gap-1.5">
-          <span
-            className={`size-2 rounded-full ${ligado.data ? "bg-success" : "bg-warning"}`}
-          />
+          <span className={`size-2 rounded-full ${ligado.data ? "bg-success" : "bg-warning"}`} />
           {ligado.data
             ? dados.data?.primeiroRegistro
               ? `Registrando desde ${dataBR(dados.data.primeiroRegistro)}`
@@ -350,14 +349,21 @@ function Calibracao({ linhas }: { linhas: LinhaCalibracao[] }) {
   const total = linhas.reduce((a, l) => a + l.n, 0);
   return (
     <Card className="space-y-2 p-4 text-sm">
-      <h2 className="font-semibold">Tamanho do passo × resultado</h2>
-      <p className="text-xs text-muted-foreground">
-        Só sugestões seguidas e já avaliadas, pela mudança que de fato foi aplicada. Se cortes
-        maiores não fecham mais que os menores, o degrau pode descer na aba Regras (e vice-versa).
-        {total < 20
-          ? " Amostra ainda pequena: espere juntar umas 20 por linha antes de mexer."
-          : ""}
-      </p>
+      <div className="flex items-center gap-1.5">
+        <h2 className="font-semibold">Tamanho do passo × resultado</h2>
+        <Ajuda titulo="Tamanho do passo × resultado">
+          <p>
+            Só sugestões seguidas e já avaliadas, pela mudança que de fato foi aplicada. Se cortes
+            maiores não fecham mais que os menores, o degrau pode descer na aba Regras (e
+            vice-versa).
+          </p>
+        </Ajuda>
+      </div>
+      {total < 20 ? (
+        <p className="text-xs text-muted-foreground">
+          Amostra pequena: espere umas 20 por linha antes de mexer.
+        </p>
+      ) : null}
       <table className="w-full text-xs tabular-nums">
         <thead className="text-muted-foreground">
           <tr className="text-left">

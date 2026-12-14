@@ -146,7 +146,7 @@ export function SeuPadrao({
     </label>
   );
   return (
-    <section className="rounded-lg border border-info/40 bg-info/5 p-3 text-sm">
+    <section className="border-t border-border pt-3 text-sm">
       <button
         type="button"
         onClick={() => setAberto((a) => !a)}
@@ -168,10 +168,10 @@ export function SeuPadrao({
             Cada "Vou aplicar", "Outro preço" e "Não vou mexer" ensina o modelo. Sem clique, ele
             aprende pela tarifa (a mesma leitura da aba Resultados): a tarifa mexeu na direção
             sugerida = aceitou (ou outro preço, se ficou longe do sugerido); tarifa parada não conta
-            como "não mexeu" por enquanto. Com pelo menos {config.minDecisoes} decisões num tipo de sugestão, ele
-            reordena a fila (o que você costuma aceitar sobe, o que costuma ignorar desce e ganha um
-            aviso) e ajusta o preço sugerido quando você sempre aplica outro valor. Decisões
-            recentes pesam mais. Nada altera tarifa.
+            como "não mexeu" por enquanto. Com pelo menos {config.minDecisoes} decisões num tipo de
+            sugestão, ele reordena a fila (o que você costuma aceitar sobe, o que costuma ignorar
+            desce e ganha um aviso) e ajusta o preço sugerido quando você sempre aplica outro valor.
+            Decisões recentes pesam mais. Nada altera tarifa.
           </p>
           {!podeSalvar ? (
             <p className="text-xs text-warning">

@@ -1926,9 +1926,9 @@ export type TomEtiqueta = Evidencia | "sem-dado";
 export type Etiqueta = { nome: "Ocupação" | "Mercado" | "Histórico"; tom: TomEtiqueta };
 /** Verde = a favor, cinza = neutro, âmbar = contra, tracejada = sem dado. */
 export const COR_ETIQUETA: Record<TomEtiqueta, string> = {
-  favor: "border-emerald-500/70 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  favor: "border-emerald-500/70 bg-emerald-500/10 text-success",
   neutro: "border-border bg-muted text-muted-foreground",
-  contra: "border-amber-500/70 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  contra: "border-amber-500/70 bg-amber-500/10 text-warning",
   "sem-dado": "border-dashed border-muted-foreground/50 text-muted-foreground",
 };
 
@@ -1957,11 +1957,11 @@ export const COR_BARRA: Record<TomBloco, string> = {
   "sem-dado": "bg-muted-foreground/20",
 };
 export const COR_CONCLUSAO: Record<TomBloco, string> = {
-  favor: "text-emerald-600 dark:text-emerald-400",
+  favor: "text-success",
   neutro: "text-muted-foreground",
-  problema: "text-red-600 dark:text-red-400",
-  "motivo-alta": "text-sky-600 dark:text-sky-400",
-  contra: "text-amber-600 dark:text-amber-400",
+  problema: "text-destructive",
+  "motivo-alta": "text-info",
+  contra: "text-warning",
   "sem-dado": "text-muted-foreground",
 };
 
@@ -2095,9 +2095,9 @@ export function pilarDemanda(d: Decisao): BlocoPilar {
 export type IconeAcao = "baixar" | "subir" | "canais" | "verificar" | "manter";
 export type EtiquetaAcao = { texto: string; icone: IconeAcao; cor: string };
 export const COR_ACAO_ETIQUETA: Record<IconeAcao, string> = {
-  baixar: "border-sky-500/60 bg-sky-500/10 text-sky-600 dark:text-sky-400",
-  subir: "border-emerald-500/60 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  canais: "border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  baixar: "border-sky-500/60 bg-sky-500/10 text-info",
+  subir: "border-emerald-500/60 bg-emerald-500/10 text-success",
+  canais: "border-amber-500/60 bg-amber-500/10 text-warning",
   verificar: "border-dashed border-muted-foreground/60 text-muted-foreground",
   manter: "border-border bg-muted text-muted-foreground",
 };
@@ -2367,20 +2367,20 @@ export function matrizOcupacaoMercado(itens: { occ: SinalOcc | null; merc: Sinal
 export const ETIQUETA_BLOCO: Record<TomBloco, { texto: string; cor: string }> = {
   favor: {
     texto: "sustenta a ação",
-    cor: "border-emerald-500/60 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    cor: "border-emerald-500/60 bg-emerald-500/10 text-success",
   },
   neutro: { texto: "não pesa na ação", cor: "border-border bg-muted text-muted-foreground" },
   contra: {
     texto: "contra",
-    cor: "border-amber-500/60 bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    cor: "border-amber-500/60 bg-amber-500/10 text-warning",
   },
   problema: {
     texto: "motivo da ação",
-    cor: "border-red-500/60 bg-red-500/10 text-red-600 dark:text-red-400",
+    cor: "border-red-500/60 bg-red-500/10 text-destructive",
   },
   "motivo-alta": {
     texto: "motivo da ação",
-    cor: "border-sky-500/60 bg-sky-500/10 text-sky-600 dark:text-sky-400",
+    cor: "border-sky-500/60 bg-sky-500/10 text-info",
   },
   "sem-dado": {
     texto: "sem dado",

@@ -747,7 +747,7 @@ function Acoes({
   if (noHq)
     return (
       <div
-        className="flex w-full flex-wrap items-center justify-end gap-2"
+        className="flex flex-wrap items-center justify-end gap-2"
         onClick={(e) => e.stopPropagation()}
       >
         <AplicarHq
@@ -776,9 +776,25 @@ function Acoes({
     );
   return (
     <div
-      className="flex w-full flex-wrap items-center justify-end gap-2"
+      className="flex flex-wrap items-center justify-end gap-2"
       onClick={(e) => e.stopPropagation()}
     >
+      {soTemporada ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex cursor-help items-center gap-1 text-xs text-warning"
+            >
+              <Info className="size-3.5" aria-hidden /> Tarifa de temporada: só registra
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs text-xs">
+            Antes de {dataCurta(inicio)} a tarifa é da temporada no HQ (Seasons): mudar lá altera o
+            período inteiro. Aqui só registra a decisão.
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
       <Button
         size="sm"
         disabled={off}
@@ -817,12 +833,6 @@ function Acoes({
         </PopoverContent>
       </Popover>
       {naoMexer}
-      {soTemporada ? (
-        <span className="basis-full text-right text-xs text-warning">
-          Antes de {dataCurta(inicio)} a tarifa é da temporada no HQ (Seasons): mudar lá altera o
-          período inteiro. Aqui só registra a decisão.
-        </span>
-      ) : null}
       {!ativo ? <span className="text-xs text-muted-foreground">em breve</span> : null}
     </div>
   );
@@ -910,34 +920,13 @@ function Cartao({
             <span className="text-xs text-muted-foreground">
               {cab.sub} {b.lead === 1 ? "dia" : "dias"}
             </span>
-            {promo.length ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span
-                    className="inline-flex cursor-help items-center gap-1 text-xs text-info"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <Plane className="size-3" /> promoção aérea
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-xs text-xs">
-                  Passagem para Orlando/Miami em promoção com ida em{" "}
-                  {promo.map((x) => dataCurta(x)).join(", ")}: espere mais procura nessas datas.
-                  {grupo === "baixar"
-                    ? " Antes de baixar, vale segurar alguns dias e ver se a procura chega."
-                    : grupo === "subir"
-                      ? " Reforça a subida."
-                      : ""}
-                </TooltipContent>
-              </Tooltip>
-            ) : null}
           </div>
           <TituloDecisao l={l} />
         </div>
         {l.jogo ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="cursor-help text-right" onClick={(e) => e.stopPropagation()}>
+              <div className="cursor-help sm:text-right" onClick={(e) => e.stopPropagation()}>
                 <div className="font-semibold tabular-nums">{l.jogo.titulo}</div>
                 <div className="text-xs tabular-nums text-muted-foreground">{l.jogo.parte}</div>
               </div>
@@ -958,8 +947,27 @@ function Cartao({
           l={l}
           moeda={moeda}
           onPorque={onPorque ? (pilar) => onPorque(pilar, d) : undefined}
+          aviso={av.length ? `Dados: ${av.join(" · ")}` : undefined}
+          acoes={
+            <Acoes
+              b={b}
+              original={original}
+              ajuste={ajuste}
+              ativo={ativo}
+              tarifaEm={tarifaEm}
+              feito={feito}
+              onFeito={onFeito}
+              moeda={moeda}
+            />
+          }
         >
           <Confianca d={d} />
+          {promo.length ? (
+            <p>
+              Passagem para Orlando ou Miami em promoção em{" "}
+              {promo.map((x) => dataCurta(x)).join(", ")}: pode haver mais procura.
+            </p>
+          ) : null}
           {notas.filter(Boolean).map((n) => (
             <p key={n}>{n}</p>
           ))}
@@ -974,7 +982,6 @@ function Cartao({
           <DiaADia b={b} infoDia={infoDia} onOpen={onOpen} />
         </CorpoDecisao>
       </div>
-      {av.length ? <p className="mt-2 text-xs text-warning">Dados: {av.join(" · ")}</p> : null}
       {ajuste ? (
         <p className="mt-2 text-xs text-muted-foreground">
           {ajuste.texto}
@@ -983,18 +990,6 @@ function Cartao({
             : ""}
         </p>
       ) : null}
-      <div className="mt-3 flex justify-end border-t border-border pt-3">
-        <Acoes
-          b={b}
-          original={original}
-          ajuste={ajuste}
-          ativo={ativo}
-          tarifaEm={tarifaEm}
-          feito={feito}
-          onFeito={onFeito}
-          moeda={moeda}
-        />
-      </div>
     </article>
   );
 }
@@ -1330,6 +1325,10 @@ export function FilaDecisoes({
                   e Última chance; Cedo e Tarde ficam nos grupos de baixo, sem botões.
                 </p>
                 <p>
+                  Ordem: primeiro onde mais dinheiro depende das vendas dos próximos 14 dias; quando
+                  um sinal falta ou contradiz os outros, a decisão desce.
+                </p>
+                <p>
                   Datas consecutivas da mesma categoria com a mesma ação e a mesma janela formam um
                   bloco. Regra {RULE_VERSION}. Nenhuma tarifa é alterada automaticamente.
                 </p>
@@ -1358,15 +1357,6 @@ export function FilaDecisoes({
             <span>{blocos.length} blocos</span>
           </div>
         </div>
-        {pad.data && REGISTRO_DECISOES_ATIVO ? (
-          <SeuPadrao
-            key={JSON.stringify(pad.data.config)}
-            perfil={perfil ?? pad.data.perfil}
-            inferidos={inferidos.length}
-            config={pad.data.config}
-            podeSalvar={pad.data.podeSalvar}
-          />
-        ) : null}
         {blocos.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             Nenhuma data com sinal de ocupação neste recorte.
@@ -1377,10 +1367,6 @@ export function FilaDecisoes({
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold">Decidir hoje</h3>
-                  <p className="text-xs text-muted-foreground">
-                    Primeiro onde mais dinheiro depende das vendas dos próximos 14 dias; quando um
-                    sinal falta ou contradiz os outros, a decisão desce na ordem
-                  </p>
                 </div>
                 <label className="flex items-center gap-1 text-xs text-muted-foreground">
                   Mostrar
@@ -1425,6 +1411,15 @@ export function FilaDecisoes({
             {grupo("passou", "Janela passou", fila.passou, compacta, "text-muted-foreground", 40)}
           </>
         )}
+        {pad.data && REGISTRO_DECISOES_ATIVO ? (
+          <SeuPadrao
+            key={JSON.stringify(pad.data.config)}
+            perfil={perfil ?? pad.data.perfil}
+            inferidos={inferidos.length}
+            config={pad.data.config}
+            podeSalvar={pad.data.podeSalvar}
+          />
+        ) : null}
       </Card>
     </TooltipProvider>
   );

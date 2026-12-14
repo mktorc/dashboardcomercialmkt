@@ -57,10 +57,11 @@ function LinhaMeta({ m, moeda }: { m: NonNullable<Leitura["meta"]>; moeda: strin
         <span className="inline-flex items-center gap-1.5">
           <span className={`size-2 rounded-full opacity-40 ${cor}`} aria-hidden />
           Previsto <b className="tabular-nums">{dinheiro(m.previsto, moeda)}</b>
+          <span className="text-muted-foreground">({Math.round(m.pct)}% da meta)</span>
         </span>
         <span>
           Meta <b className="tabular-nums">{dinheiro(m.alvo, moeda)}</b>{" "}
-          <span className="text-muted-foreground">({ano})</span>
+          <span className="text-muted-foreground">por carro/dia ({ano})</span>
         </span>
       </div>
       <div
@@ -73,10 +74,6 @@ function LinhaMeta({ m, moeda }: { m: NonNullable<Leitura["meta"]>; moeda: strin
           style={{ width: largura(m.previsto) }}
         />
         <div className={`absolute inset-y-0 left-0 ${cor}`} style={{ width: largura(m.hoje) }} />
-      </div>
-      <div className="text-xs text-muted-foreground">
-        Faturamento por carro por dia, na frota toda. Hoje = já reservado. Previsto = como termina
-        se o preço não mudar ({Math.round(m.pct)}% da meta).
       </div>
     </div>
   );
@@ -100,14 +97,16 @@ function ChipVoto({ voto, escolha }: { voto: Voto; escolha: Escolha }) {
 }
 
 /**
- * O corpo da decisão, igual no cartão da fila e no detalhe da data: dinheiro (previsto × meta), o que cada sinal pede e a conclusão.
- * O resto fica em "Ver detalhes".
+ * O corpo da decisão, igual no cartão da fila e no detalhe da data: dinheiro (previsto × meta) e o que cada sinal pede.
+ * A conclusão e o resto ficam em "Ver detalhes".
  */
 export function CorpoDecisao({
   l,
   moeda,
   onPorque,
   aberto = false,
+  aviso,
+  acoes,
   children,
 }: {
   l: Leitura;
@@ -115,6 +114,10 @@ export function CorpoDecisao({
   onPorque?: ((p: PilarNome) => void) | undefined;
   /** Detalhes já abertos (painel da data). */
   aberto?: boolean;
+  /** Ressalva sobre os dados, ao lado de "Ver detalhes". */
+  aviso?: string | undefined;
+  /** Botões da decisão, na mesma linha de "Ver detalhes". */
+  acoes?: ReactNode;
   /** Mais conteúdo dentro dos detalhes (curva, dia a dia, confiança). */
   children?: ReactNode;
 }) {
@@ -147,22 +150,32 @@ export function CorpoDecisao({
           </li>
         ))}
       </ul>
-      <p>{l.conclusao}</p>
       <div onClick={(e) => e.stopPropagation()}>
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
-          aria-expanded={ver}
-          onClick={() => setVer((v) => !v)}
-        >
-          <ChevronDown
-            className={`size-3.5 transition-transform ${ver ? "rotate-180" : ""}`}
-            aria-hidden
-          />
-          {ver ? "Esconder detalhes" : "Ver detalhes"}
-        </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
+            aria-expanded={ver}
+            onClick={() => setVer((v) => !v)}
+          >
+            <ChevronDown
+              className={`size-3.5 transition-transform ${ver ? "rotate-180" : ""}`}
+              aria-hidden
+            />
+            {ver ? "Esconder detalhes" : "Ver detalhes"}
+          </button>
+          {aviso ? <span className="text-xs text-warning">{aviso}</span> : null}
+          {acoes ? <div className="ml-auto">{acoes}</div> : null}
+        </div>
         {ver ? (
-          <div className="mt-2 space-y-3 text-xs">
+          <div className="mt-3 space-y-3 text-xs">
+            <p className="text-sm">{l.conclusao}</p>
+            {l.meta ? (
+              <p className="text-muted-foreground">
+                Faturamento por carro por dia, na frota toda. Hoje = já reservado. Previsto = como
+                termina se o preço não mudar.
+              </p>
+            ) : null}
             <dl className="grid gap-x-3 gap-y-1 sm:grid-cols-[9rem_1fr]">
               {l.detalhes.map((d) => (
                 <div key={d.nome} className="contents">
