@@ -48,6 +48,8 @@ import { Card } from "@/components/ui/card";
 import { PeriodoPicker } from "@/components/PeriodoPicker";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { PainelOperacional } from "@/components/comercial/PainelOperacional";
+import { serieAcumulada } from "@/lib/resumo-meta";
 import { GoalsPanel, GoalsReadOnly } from "@/components/comercial/GoalsBoard";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, pct } from "@/lib/analytics";
@@ -172,6 +174,7 @@ export function ComercialPage({
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [tab, setTab] = useState<"visao" | "metas">("visao");
   const showGoals = tab === "metas";
+  const operacional = active === "comercial-operacional";
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "faturamento", dir: -1 });
 
   const { data, isLoading, error } = useQuery({
@@ -203,7 +206,7 @@ export function ComercialPage({
     add(activeOppsData);
     return [...ids].sort();
   }, [data, activeOppsData]);
-  const { data: leadOrigins } = useQuery({
+  const { data: leadOrigins, error: originsError } = useQuery({
     queryKey: ["comercial", "lead-origins", from, to, originLeadIds?.length ?? 0],
     queryFn: () => fetchLeadOrigins(originLeadIds ?? []),
     enabled: !!originLeadIds,
@@ -664,11 +667,11 @@ export function ComercialPage({
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
       <main className="min-w-0 flex-1 overflow-x-hidden">
         <header
-          className="flex flex-wrap items-end justify-between gap-4 border-b border-border px-4 py-4 sm:px-6 sm:py-5"
-          style={{ background: "var(--gradient-brand)" }}
+          className={`flex flex-wrap items-end justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5 ${operacional ? "mx-auto max-w-[1360px]" : "border-b border-border"}`}
+          style={operacional ? undefined : { background: "var(--gradient-brand)" }}
         >
           <div>
-            <h1 className="text-xl font-semibold text-foreground">{title}</h1>
+            <h1 className="text-xl font-semibold text-foreground sm:text-2xl">{title}</h1>
             <p className="text-sm text-foreground/70">
               Equipe de vendas, com dados do ClickMassa e do HQ Rentals
             </p>
@@ -697,9 +700,11 @@ export function ComercialPage({
           </div>
         </header>
 
-        <div className="space-y-6 p-4 sm:p-6">
+        <div
+          className={`space-y-6 p-4 sm:p-6 ${operacional ? "mx-auto max-w-[1360px] sm:pt-2" : ""}`}
+        >
           {
-            <div className="flex gap-2 border-b border-border pb-2">
+            <div className="flex gap-2">
               <Button
                 size="sm"
                 variant={tab === "visao" ? "default" : "outline"}
@@ -745,6 +750,55 @@ export function ComercialPage({
                 {error ? FALHOU : "Carregando metas…"}
               </Card>
             )
+          ) : operacional ? (
+            <PainelOperacional
+              // Sem a origem dos leads as agências ainda entram na conta: espera para não piscar número errado.
+              kpis={leadOrigins || originsError ? k : undefined}
+              metas={cardGoals}
+              ritmo={revenuePace}
+              from={from}
+              to={to}
+              hoje={ymd(now)}
+              vendedores={(view?.rows ?? []).map((row) => ({
+                ...row,
+                emAberto: allTimeOpportunityRows.find((a) => a.key === row.key)?.oportunidades ?? 0,
+                atrasadas: overdueMap.get(row.key)?.noTask ?? 0,
+              }))}
+              acumulado={serieAcumulada(
+                view?.dailyRevenueBySeller ?? [],
+                from,
+                to,
+                ymd(now),
+                (dia) => expectedRevenueByDate(teamData?.goals ?? [], from, dia),
+              )}
+              ocupacao={[0, 1, 2].map((i) => {
+                const mes = (ano: number) =>
+                  ymd(new Date(now.getFullYear() - ano, now.getMonth() + i, 1)).slice(0, 7);
+                const taxa = (m: string) => occCards?.months.find((x) => x.month === m)?.rate;
+                return {
+                  month: mes(0),
+                  rate: taxa(mes(0)),
+                  yearAgo: taxa(mes(1)),
+                  goal: data?.goals.find(
+                    (g) => g.seller_name === OCCUPANCY_GOAL && g.month === mes(0),
+                  )?.discount_goal,
+                };
+              })}
+              atrasos={overdueRows}
+              totalAtrasos={activeOppsData ? overdueTotal : undefined}
+              semTarefa={activeOppsData ? noTaskList.length : undefined}
+              semVendedor={activeOppsData ? noSellerOpportunities.length : undefined}
+              abrir={{
+                atrasos: () => setOverdueOpen(true),
+                semTarefa: () => setNoTaskOpen(true),
+                semVendedor: () => setNoSellerOpen(true),
+              }}
+              falhou={!!error}
+            >
+              {view?.revenueBreakdown ? (
+                <RevenueBreakdownChart data={view.revenueBreakdown} solto />
+              ) : null}
+            </PainelOperacional>
           ) : (
             <>
               <SectionHeading
@@ -1098,19 +1152,6 @@ export function ComercialPage({
                   </table>
                 </div>
               </Card>
-              {active === "comercial-operacional" && view ? (
-                <SectionHeading
-                  title="Comissão"
-                  hint="Simulação da remuneração variável de cada vendedor no período."
-                />
-              ) : null}
-              {active === "comercial-operacional" && view ? (
-                <CommissionModule
-                  sellers={view.sellers.filter((x) => x.revenueGoal > 0 || x.faturamento > 0)}
-                  teamSold={k?.faturamento ?? 0}
-                  teamGoal={cardGoals.revenue}
-                />
-              ) : null}
             </>
           )}
         </div>
@@ -1271,7 +1312,7 @@ function MonthlyBarChart({
               maxBarSize={112}
               margin={{ top: 22, right: 24, left: 0, bottom: 8 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <CartesianGrid stroke="var(--border)" />
               <XAxis
                 dataKey={dataKey === "rate" ? "label" : "mes"}
                 interval={0}
@@ -1421,7 +1462,7 @@ function OpportunitySellerChart({
                 layout="vertical"
                 margin={{ top: 10, right: 56, left: 0, bottom: 8 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <CartesianGrid stroke="var(--border)" />
                 <XAxis type="number" {...axis} allowDecimals={false} />
                 <YAxis
                   type="category"
@@ -1572,7 +1613,7 @@ function NoTaskBySellerChart({
                   layout="vertical"
                   margin={{ top: 10, right: 56, left: 0, bottom: 8 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <CartesianGrid stroke="var(--border)" />
                   <XAxis type="number" {...axis} allowDecimals={false} />
                   <YAxis
                     type="category"
@@ -1680,7 +1721,7 @@ function SellerLineChart({
           <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : 348, minHeight: 0 }}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data} margin={{ top: 8, right: 24, left: 0, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <CartesianGrid stroke="var(--border)" />
                 <XAxis dataKey={dataKey} {...axis} minTickGap={8} />
                 <YAxis
                   {...axis}
@@ -1823,8 +1864,11 @@ function ExpandableChartPanel({
   subtitle,
   calc,
   expandable = true,
+  solto = false,
   render,
 }: {
+  /** Sem moldura, com título de seção (Comercial Operacional). */
+  solto?: boolean;
   title: string;
   subtitle?: string;
   /** Conta feita com os dados reais do período, aberta pelo botão de calculadora. */
@@ -1834,11 +1878,19 @@ function ExpandableChartPanel({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <Card className="p-5">
+    <Card className={solto ? "border-0 bg-transparent bg-none p-0 shadow-none" : "p-5"}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-h-7">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+            <h2
+              className={
+                solto
+                  ? "text-2xl font-bold text-foreground"
+                  : "text-sm font-semibold text-foreground"
+              }
+            >
+              {title}
+            </h2>
             {CHART_HELP[title] ? (
               <InfoPopover
                 icon={CircleHelp}
@@ -1959,7 +2011,7 @@ function GoalChart({
                 bottom: 8,
               }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <CartesianGrid stroke="var(--border)" />
               <XAxis
                 type="number"
                 {...axis}
@@ -2041,7 +2093,9 @@ function GoalChart({
 
 function RevenueBreakdownChart({
   data,
+  solto = false,
 }: {
+  solto?: boolean;
   data: Array<{
     dia: string;
     rackRate: number;
@@ -2059,24 +2113,21 @@ function RevenueBreakdownChart({
           ? `Rack Rate ${brl(sum("rackRate"))} + Taxas Diversas ${brl(sum("miscellaneousPrice"))} + Cobranças Adicionais ${brl(sum("additionalChargesPrice"))} = ${brl(sum("total"))} nos últimos 13 meses`
           : undefined
       }
+      solto={solto}
       title="Faturamento mensal por componente (Time Comercial)"
       subtitle="Últimos 13 meses: Rack Rate, Taxas Diversas e Cobranças Adicionais"
       expandable
       render={(expanded) => (
         <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : 348, minHeight: 0 }}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 8, right: 24, left: 0, bottom: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-              <XAxis
-                dataKey="dia"
-                interval={0}
-                minTickGap={8}
-                {...axis}
-                angle={-45}
-                textAnchor="end"
-                height={80}
-              />
-              <YAxis {...axis} tickFormatter={usdAxis} />
+            <BarChart
+              data={data}
+              maxBarSize={44}
+              margin={{ top: 8, right: 24, left: 0, bottom: 8 }}
+            >
+              <CartesianGrid vertical={false} stroke="var(--border)" />
+              <XAxis dataKey="dia" minTickGap={4} {...axis} tickLine={false} axisLine={false} />
+              <YAxis {...axis} tickLine={false} axisLine={false} tickFormatter={usdAxis} />
               <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => brl(value)} />
               <Legend {...legendProps} />
               <Bar
@@ -2085,7 +2136,8 @@ function RevenueBreakdownChart({
                 name="Rack Rate"
                 fill={CHART_PRIMARY}
                 stackId="a"
-                radius={[4, 4, 0, 0]}
+                stroke="var(--background)"
+                strokeWidth={1}
               />
               <Bar
                 isAnimationActive={false}
@@ -2093,6 +2145,8 @@ function RevenueBreakdownChart({
                 name="Taxas Diversas"
                 fill={CHART_SECONDARY}
                 stackId="a"
+                stroke="var(--background)"
+                strokeWidth={1}
               />
               <Bar
                 isAnimationActive={false}
@@ -2100,201 +2154,14 @@ function RevenueBreakdownChart({
                 name="Cobranças Adicionais"
                 fill="var(--chart-3)"
                 stackId="a"
-                radius={[0, 0, 4, 4]}
+                stroke="var(--background)"
+                strokeWidth={1}
+                radius={[4, 4, 0, 0]}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
       )}
     />
-  );
-}
-
-function useUsdBrl() {
-  return useQuery({
-    queryKey: ["usd-brl"],
-    staleTime: 10 * 60 * 1000,
-    queryFn: async () => {
-      const res = await fetch("https://economia.awesomeapi.com.br/json/last/USD-BRL");
-      if (!res.ok) throw new Error("cotação indisponível");
-      const json = await res.json();
-      const bid = Number(json?.USDBRL?.bid);
-      if (!Number.isFinite(bid) || bid <= 0) throw new Error("cotação inválida");
-      return bid;
-    },
-  });
-}
-
-function CommissionModule({
-  sellers,
-  teamSold,
-  teamGoal,
-}: {
-  sellers: { name: string; faturamento: number; revenueGoal: number }[];
-  teamSold: number;
-  teamGoal: number;
-}) {
-  const teamAtt = teamGoal > 0 ? teamSold / teamGoal : 0;
-  const { data: usdBrl } = useUsdBrl();
-  const brlReais = (v: number) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-  const hit = teamAtt >= 1;
-  const pctBR = (v: number) =>
-    `${(v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-  return (
-    <Card className="overflow-hidden p-5">
-      <div className="flex items-center gap-1.5">
-        <h2 className="text-sm font-semibold text-foreground">Simulador de remuneração variável</h2>
-        <InfoPopover
-          icon={CircleHelp}
-          ariaLabel="O que é o simulador de remuneração variável"
-          text={
-            "Estimativa da comissão de cada atendente, calculada sobre o valor vendido individual no período selecionado.\nA faixa depende do atingimento da meta individual; o gatilho de 1,75% só é liberado quando a meta geral da equipe é atingida.\nO valor em reais usa a cotação atual do dólar."
-          }
-        />
-        <InfoPopover
-          icon={Calculator}
-          ariaLabel="Níveis de comissão"
-          text={
-            "Níveis de comissão sobre o valor vendido:\n• Abaixo de 75% da meta: 1,25%\n• 75% da meta: 1,25%\n• 85% da meta: 1,40%\n• 100% da meta: 1,55%\n• 100% da meta + meta geral atingida: 1,75%\nComissão = valor vendido × percentual da faixa."
-          }
-        />
-      </div>
-      <div className={`mt-4 rounded-md p-4 ${hit ? "bg-accent/10" : "bg-secondary/40"}`}>
-        <p className="text-xs text-muted-foreground">Meta geral da equipe</p>
-        <p className="text-base font-semibold text-foreground">
-          {teamGoal > 0
-            ? `${brl(teamSold)} de ${brl(teamGoal)} (${pct(teamAtt)})`
-            : "Sem metas individuais no período"}
-        </p>
-        <p className="text-xs text-muted-foreground">
-          {hit
-            ? "Meta geral atingida: gatilho de 1,75% liberado para quem bateu 100% da meta individual."
-            : `Faltam ${brl(Math.max(0, teamGoal - teamSold))} para liberar o gatilho de 1,75%.`}
-        </p>
-      </div>
-      <div className="mt-4 space-y-3 md:hidden">
-        {sellers.map((s) => {
-          const c = commissionFor(s.faturamento, s.revenueGoal, teamAtt);
-          const tone =
-            c.attainment < 0.75
-              ? "text-destructive"
-              : c.attainment < 0.9
-                ? "text-warning"
-                : "text-success";
-          return (
-            <div key={s.name} className="rounded-md border border-border p-3 text-sm">
-              <div className="flex items-start justify-between gap-3">
-                <span className="font-semibold text-foreground">{s.name}</span>
-                <div className="text-right font-semibold text-accent">
-                  <div>{brl(c.commission)}</div>
-                  <div className="text-xs font-normal text-muted-foreground">
-                    {usdBrl ? brlReais(c.commission * usdBrl) : "cotação indisponível"}
-                  </div>
-                </div>
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">Vendido: {brl(s.faturamento)}</p>
-              {s.revenueGoal > 0 ? (
-                <div className="mt-2 flex items-center gap-2">
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-secondary">
-                    <div
-                      className="h-full bg-accent"
-                      style={{ width: `${Math.min(100, c.attainment * 100)}%` }}
-                    />
-                  </div>
-                  <span className="text-xs tabular-nums">{pct(c.attainment)}</span>
-                </div>
-              ) : (
-                <p className="mt-2 text-xs text-muted-foreground">Sem meta</p>
-              )}
-              <p className={`mt-2 text-xs font-medium ${tone}`}>{c.label}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {s.revenueGoal <= 0
-                  ? "Cadastre a meta individual"
-                  : c.next
-                    ? `Faltam ${brl(c.next.missing)} em vendas para atingir ${Math.round(c.next.pct * 100)}% e subir para ${pctBR(c.next.rate)}`
-                    : hit
-                      ? "Nível máximo atingido"
-                      : "Falta a meta geral para liberar 1,75%"}
-              </p>
-            </div>
-          );
-        })}
-        {!sellers.length ? (
-          <p className="py-6 text-center text-muted-foreground">Nenhum atendente no período.</p>
-        ) : null}
-      </div>
-      <div className="mt-4 hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[960px] text-sm [&_td]:px-3 [&_th]:px-3 [&_td]:align-middle">
-          <thead className="text-xs text-muted-foreground">
-            <tr>
-              <th className="py-2 text-left whitespace-nowrap">Atendente</th>
-              <th className="py-2 text-right whitespace-nowrap">Valor vendido</th>
-              <th className="py-2 text-left">Atingimento</th>
-              <th className="py-2 text-left">Faixa atual</th>
-              <th className="py-2 text-right">
-                Comissão estimada (USD / BRL
-                {usdBrl ? ` · US$1 = R$${usdBrl.toFixed(2).replace(".", ",")}` : ""})
-              </th>
-              <th className="py-2 text-left">Próximo nível</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sellers.map((s) => {
-              const c = commissionFor(s.faturamento, s.revenueGoal, teamAtt);
-              return (
-                <tr key={s.name} className="border-t border-border">
-                  <td className="py-3 text-foreground">{s.name}</td>
-                  <td className="py-3 text-right whitespace-nowrap">{brl(s.faturamento)}</td>
-                  <td className="py-3 min-w-[190px]">
-                    {s.revenueGoal > 0 ? (
-                      <div className="flex items-center gap-2">
-                        <div className="h-2 w-24 shrink-0 overflow-hidden rounded-full bg-secondary">
-                          <div
-                            className="h-full bg-accent"
-                            style={{ width: `${Math.min(100, c.attainment * 100)}%` }}
-                          />
-                        </div>
-                        <span className="w-12 shrink-0 text-right text-xs tabular-nums">
-                          {pct(c.attainment)}
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">Sem meta</span>
-                    )}
-                  </td>
-                  <td
-                    className={`py-3 text-xs min-w-[180px] font-medium ${c.attainment < 0.75 ? "text-destructive" : c.attainment < 0.9 ? "text-warning" : "text-success"}`}
-                  >
-                    {c.label}
-                  </td>
-                  <td className="py-3 text-right font-semibold text-accent whitespace-nowrap">
-                    <div>{brl(c.commission)}</div>
-                    <div className="text-xs font-normal text-muted-foreground">
-                      {usdBrl ? brlReais(c.commission * usdBrl) : "cotação indisponível"}
-                    </div>
-                  </td>
-                  <td className="py-3 text-xs text-muted-foreground min-w-[240px]">
-                    {s.revenueGoal <= 0
-                      ? "Cadastre a meta individual"
-                      : c.next
-                        ? `Faltam ${brl(c.next.missing)} em vendas para atingir ${Math.round(c.next.pct * 100)}% e subir para ${pctBR(c.next.rate)}`
-                        : hit
-                          ? "Nível máximo atingido"
-                          : "Falta a meta geral para liberar 1,75%"}
-                  </td>
-                </tr>
-              );
-            })}
-            {!sellers.length ? (
-              <tr>
-                <td colSpan={6} className="py-6 text-center text-muted-foreground">
-                  Nenhum atendente no período.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-    </Card>
   );
 }
