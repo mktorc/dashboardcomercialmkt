@@ -18,6 +18,13 @@ const TABELAS = [
 ] as const;
 /** Base diária da ocupação da Precificação (~1,7 MB): a parte que muda a cada reserva é lida à parte (occupancy-live.ts). */
 export const CHAVE_RITMO_PUBLICADO = "ritmo-publicado";
+/** Cargas pesadas que nenhum webhook muda (coletas e publicações, poucas vezes por dia): cada uma se renova no seu próprio ritmo. */
+const FORA_DO_AO_VIVO = new Set<unknown>([
+  CHAVE_RITMO_PUBLICADO,
+  "competitor-snapshots",
+  "our-rate-snapshots",
+  "promocoes-aereas-datas",
+]);
 const AGRUPAR_MS = 5_000; // espera a rajada terminar
 const INTERVALO_MIN_MS = 30_000; // no máximo uma recarga a cada 30 s
 const RESERVA_MS = 5 * 60_000;
@@ -42,8 +49,7 @@ export function useLiveUpdates() {
       // As cargas do ano inteiro do Dashboard ficam de fora (pesadas): renovam pelo staleTime de 10 min.
       void qc.invalidateQueries({
         predicate: (q) =>
-          !String(q.queryKey[0]).startsWith("analytics-12m") &&
-          q.queryKey[0] !== CHAVE_RITMO_PUBLICADO,
+          !String(q.queryKey[0]).startsWith("analytics-12m") && !FORA_DO_AO_VIVO.has(q.queryKey[0]),
       });
     };
     const agendar = () => {

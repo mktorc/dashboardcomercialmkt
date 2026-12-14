@@ -23,6 +23,7 @@ export function usePromocoesAereas(periodo: { from: string; to: string }) {
   return useQuery({
     queryKey: ["promocoes-aereas-datas", periodo.from, periodo.to],
     staleTime: 30 * 60_000,
+    refetchInterval: 30 * 60_000,
     queryFn: async () => {
       // Paginado: o banco corta em 1.000 linhas por consulta e as datas mais distantes ficavam sem promoção.
       const { data, error } = await fetchAll((de, ate) =>

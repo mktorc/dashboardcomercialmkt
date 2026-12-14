@@ -58,6 +58,8 @@ type RawSnapshot = {
 export const JANELA_COLETAS_DIAS = MAX_AGE_DAYS + 1;
 // Coleta roda 2x/dia: não precisa baixar tudo de novo a cada troca de aba.
 const CACHE_MS = 5 * 60_000;
+// Tela aberta o dia todo: busca a coleta nova sem depender do aviso ao vivo (live-updates.ts).
+const RENOVAR_MS = 30 * 60_000;
 
 // Só as fontes que o usuário mantém (2026-12-14): Rentcars, Florida, Allycar e UP. Coleta direta antiga (Alamo, National, Europcar...) e DiscoverCars ficam fora.
 export const COLETAS_VALIDAS = /\(rentcars\)|^(florida rental car|allycar|up rent a car)$/i;
@@ -119,6 +121,7 @@ export function useCompetitorSnapshots() {
   return useQuery({
     queryKey: ["competitor-snapshots"],
     staleTime: CACHE_MS,
+    refetchInterval: RENOVAR_MS,
     queryFn: () => carregarColetas(),
   });
 }
@@ -216,6 +219,7 @@ export function useOurRates() {
   return useQuery({
     queryKey: ["our-rate-snapshots"],
     staleTime: CACHE_MS,
+    refetchInterval: RENOVAR_MS,
     queryFn: () => carregarNossas(),
   });
 }
