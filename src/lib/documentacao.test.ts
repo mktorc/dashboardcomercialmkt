@@ -3,12 +3,13 @@ import {
   agruparBlocos,
   decidir,
   descontoDoGrupo,
+  grupoDe,
   mesmoGrupo,
   type Decisao,
   type DecisaoEntrada,
 } from "./decisao";
 import { levaA, SECOES_DOC, semAcento, trecho } from "./documentacao";
-import { EXEMPLO } from "./documentacao-exemplo";
+import { entradaDaSituacao, EXEMPLO, type Situacao } from "./documentacao-exemplo";
 import { lerDecisao } from "./leitura-decisao";
 
 const acao = (o: Partial<DecisaoEntrada>) => decidir({ ...EXEMPLO, ...o })!.acao;
@@ -151,5 +152,26 @@ describe("documentação: o que está escrito é o que a regra faz", () => {
     expect(jogo(0)).toBeGreaterThan(0);
     expect(jogo(0)).toBeCloseTo(jogo(1 / EXEMPLO.frota), 5);
     expect(jogo(3 / EXEMPLO.frota)).toBeGreaterThan(jogo(0));
+  });
+  it("simulador: cada situação escolhida cai na decisão que a documentação descreve", () => {
+    const base: Situacao = {
+      ocupacao: "atras",
+      previsto: "falta",
+      mercado: "alinhado",
+      historico: "dentro",
+    };
+    const sim = (o: Partial<Situacao>) => {
+      const d = decidir(entradaDaSituacao({ ...base, ...o }))!;
+      return [d.sinalMerc, d.sinalHist, grupoDe(d.acao)];
+    };
+    expect(sim({})).toEqual(["alinhado", "dentro", "acao-comercial"]);
+    expect(sim({ mercado: "acima" })).toEqual(["acima", "dentro", "baixar"]);
+    expect(sim({ ocupacao: "muito-atras" })[2]).toBe("baixar");
+    expect(sim({ ocupacao: "muito-atras", mercado: "abaixo" })[2]).toBe("acao-comercial");
+    expect(sim({ previsto: "chega", mercado: "acima" })[2]).toBe("manter");
+    expect(sim({ ocupacao: "ritmo" })[2]).toBe("subir");
+    expect(sim({ ocupacao: "ritmo", historico: "acima" })).toEqual(["alinhado", "acima", "manter"]);
+    expect(sim({ ocupacao: "ritmo", previsto: "chega" })[2]).toBe("manter");
+    expect(sim({ ocupacao: "frente", mercado: "acima" })[2]).toBe("subir");
   });
 });

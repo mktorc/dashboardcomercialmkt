@@ -24,7 +24,7 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
     return (
       <Ajuda titulo="Como avaliamos">
         <AjudaItem nome="Período padrão">
-          todas as retiradas, de hoje até a última data analisada. “Decidir hoje” traz só as que
+          todas as retiradas, de hoje até a última data analisada. A lista “Hoje” traz só as que
           estão em “Agora” ou “Última chance”.
         </AjudaItem>
         <AjudaItem nome="Ocupação">

@@ -229,7 +229,7 @@ export function SeuPadrao({
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              Nenhuma decisão registrada ainda. Use os botões dos cartões da fila.
+              Nenhuma decisão registrada ainda. Abra uma decisão da fila e use os botões.
             </p>
           )}
           {desligados.length ? (

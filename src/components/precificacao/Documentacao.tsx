@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, Minus, Search, X } from "lucide-react";
+import { flushSync } from "react-dom";
+import { ArrowDown, ArrowUp, ChevronDown, Minus, Search, X } from "lucide-react";
+import { Segmented } from "@/components/dashboard/Segmented";
+import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CorpoDecisao, TituloDecisao } from "@/components/precificacao/LeituraDecisao";
+import { CorpoDecisao, TituloDecisao, VotosCurtos } from "@/components/precificacao/LeituraDecisao";
 import { JANELA_PADRAO } from "@/lib/captura-categoria";
 import { MAX_AGE_DAYS } from "@/lib/competitiveness";
 import { JANELA_MUDANCA_DIAS } from "@/lib/competitive-data";
@@ -35,7 +38,12 @@ import {
   trecho,
   type SecaoDocId,
 } from "@/lib/documentacao";
-import { EXEMPLO, EXEMPLO_DADOS_DE } from "@/lib/documentacao-exemplo";
+import {
+  entradaDaSituacao,
+  EXEMPLO,
+  EXEMPLO_DADOS_DE,
+  type Situacao,
+} from "@/lib/documentacao-exemplo";
 import { MUDANCA_MAX } from "@/lib/hq-precos";
 import { lerDecisao } from "@/lib/leitura-decisao";
 import { META_TOLERANCIA, SUBIR_MAX_PCT, SUBIR_MIN_USD } from "@/lib/meta-faturamento";
@@ -187,41 +195,130 @@ function Ligacao({ id, ir, children }: { id: SecaoDocId; ir: Ir; children?: Reac
   );
 }
 
-/** O caminho inteiro, do dado à fila: cada parada leva à seção que a explica. */
-const CAMINHO: { pergunta: string; ids: SecaoDocId[] }[] = [
-  { pergunta: "Quanto queremos faturar?", ids: ["meta"] },
-  { pergunta: "Onde vamos terminar assim?", ids: ["previsto"] },
-  { pergunta: "O que os sinais dizem?", ids: ["ocupacao", "mercado", "historico"] },
-  { pergunta: "Mexe no preço?", ids: ["decisao", "ritmo", "baixar"] },
-  { pergunta: "Quanto?", ids: ["desconto", "aumento", "travas"] },
-  { pergunta: "Qual vem primeiro?", ids: ["quando", "confianca", "fila"] },
-];
-
-function Caminho({ ir }: { ir: Ir }) {
+/** Comparação em barras: rótulo, tamanho (0–1) e o que está escrito ao lado. */
+function Barras({
+  itens,
+}: {
+  itens: { nome: string; v: number; texto: ReactNode; cor?: string }[];
+}) {
   return (
-    <ol className="grid overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-2 xl:grid-cols-3">
-      {CAMINHO.map((p, i) => (
-        <li
-          key={p.pergunta}
-          className="relative -mb-px -mr-px flex flex-col gap-2 border-b border-r border-border p-4"
+    <dl className="max-w-2xl space-y-2 text-sm">
+      {itens.map((x) => (
+        <div
+          key={x.nome}
+          className="grid items-center gap-x-3 gap-y-1 sm:grid-cols-[13rem_1fr_9rem]"
         >
-          <span className="flex items-center gap-2 font-semibold">
-            <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs tabular-nums text-primary-foreground">
-              {i + 1}
+          <dt className="text-foreground/85">{x.nome}</dt>
+          <dd className="contents">
+            <span className="block h-4 overflow-hidden rounded bg-muted/50" aria-hidden>
+              <span
+                className={`block h-full rounded ${x.cor ?? "bg-link/70"}`}
+                style={{ width: `${Math.min(1, Math.max(0, x.v)) * 100}%` }}
+              />
             </span>
-            {p.pergunta}
-            {i < CAMINHO.length - 1 ? (
-              <ArrowRight className="ml-auto size-4 text-muted-foreground" aria-hidden />
-            ) : null}
-          </span>
-          <span className="flex flex-col items-start gap-1 pl-8 text-sm">
-            {p.ids.map((id) => (
-              <Ligacao key={id} id={id} ir={ir} />
-            ))}
-          </span>
-        </li>
+            <span className="font-medium tabular-nums">{x.texto}</span>
+          </dd>
+        </div>
       ))}
-    </ol>
+    </dl>
+  );
+}
+
+const SITUACAO: {
+  [K in keyof Situacao]: { pergunta: string; opcoes: { value: Situacao[K]; label: string }[] };
+} = {
+  ocupacao: {
+    pergunta: "Como está vendendo, contra o melhor ano?",
+    opcoes: [
+      { value: "muito-atras", label: "Muito atrás" },
+      { value: "atras", label: "Atrás" },
+      { value: "ritmo", label: "No ritmo" },
+      { value: "frente", label: "À frente" },
+    ],
+  },
+  previsto: {
+    pergunta: "Sem mexer no preço, chega à meta?",
+    opcoes: [
+      { value: "falta", label: "Não chega" },
+      { value: "chega", label: "Chega" },
+    ],
+  },
+  mercado: {
+    pergunta: "Nosso preço contra os concorrentes",
+    opcoes: [
+      { value: "acima", label: "Mais caro" },
+      { value: "alinhado", label: "Igual" },
+      { value: "abaixo", label: "Mais barato" },
+    ],
+  },
+  historico: {
+    pergunta: "Nosso preço contra a faixa que mais rendeu",
+    opcoes: [
+      { value: "acima", label: "Acima" },
+      { value: "dentro", label: "Dentro" },
+      { value: "abaixo", label: "Abaixo" },
+    ],
+  },
+};
+const PORQUE: Record<GrupoAcao, SecaoDocId> = {
+  baixar: "desconto",
+  subir: "aumento",
+  "acao-comercial": "baixar",
+  manter: "decisao",
+  verificar: "decisao",
+};
+
+/** Monte uma situação e veja a decisão: usa a mesma regra da fila, com os números da aba Regras. */
+function Simulador({ d, ir }: { d: ReturnType<typeof regrasDe>; ir: Ir }) {
+  const [x, setX] = useState<Situacao>({
+    ocupacao: "atras",
+    previsto: "falta",
+    mercado: "acima",
+    historico: "dentro",
+  });
+  const dec = useMemo(() => decidir(entradaDaSituacao(x), d), [x, d]);
+  if (!dec) return null;
+  const l = lerDecisao(agruparBlocos([dec])[0]!);
+  const g = grupoDe(dec.acao);
+  const porque = dec.noRitmo ? "ritmo" : PORQUE[g];
+  const campo = <K extends keyof Situacao>(k: K) => (
+    <div className="space-y-1.5">
+      <p className="text-sm text-muted-foreground">{SITUACAO[k].pergunta}</p>
+      <Segmented
+        label={SITUACAO[k].pergunta}
+        value={x[k]}
+        onChange={(v) => setX((s) => ({ ...s, [k]: v }))}
+        options={SITUACAO[k].opcoes}
+      />
+    </div>
+  );
+  return (
+    <Card className="grid gap-x-10 gap-y-6 p-5 lg:grid-cols-[auto_1fr]">
+      <div className="space-y-4">
+        <h3 className="font-semibold">Monte uma situação</h3>
+        {campo("ocupacao")}
+        {campo("previsto")}
+        {campo("mercado")}
+        {campo("historico")}
+      </div>
+      <div className="space-y-4 border-t border-border pt-5 lg:border-l lg:border-t-0 lg:pl-10 lg:pt-0">
+        <h3 className="font-semibold">O que a fila diria</h3>
+        <div className="space-y-4" aria-live="polite">
+          <TituloDecisao l={l} />
+          <VotosCurtos l={l} />
+          <p className="max-w-[60ch]">{l.conclusao}</p>
+          <p className="text-sm">
+            <Ligacao id={porque} ir={ir}>
+              Por quê: {secaoDoc(porque).titulo.toLowerCase()}
+            </Ligacao>
+          </p>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Exemplo com 20 carros e tarifa de US$ 60, faltando 52 dias. A conta é a mesma da fila, sem
+          as travas de época, dia isolado e piso.
+        </p>
+      </div>
+    </Card>
   );
 }
 
@@ -256,20 +353,19 @@ function Conteudo({
       return (
         <>
           <p>
-            Lotar barato e vender caro com carro parado são dois jeitos de perder dinheiro. Para
-            comparar os dois na mesma régua, usamos um número só:
+            Lotar barato e ficar com carro parado são dois jeitos de perder dinheiro. Um número só
+            compara os dois:
           </p>
           <Conta>
             Faturamento por carro por dia = valor das diárias do dia ÷ carros da categoria na frota
           </Conta>
-          <p>
-            Ele divide pela frota toda, inclusive pelos carros parados. Com 18 carros, 9 alugados a
-            US$ 60 rendem US$ 30 por carro. É o mesmo que 15 alugados a US$ 36.
-          </p>
-          <p>
-            A comparação é sempre dentro da mesma categoria e da mesma época. E a resposta é sempre
-            uma de três: baixar, manter ou subir o preço.
-          </p>
+          <p>Com 18 carros na frota, estes dois dias valem o mesmo:</p>
+          <Barras
+            itens={[
+              { nome: "9 alugados a US$ 60", v: 0.5, texto: "US$ 30 por carro" },
+              { nome: "15 alugados a US$ 36", v: 0.5, texto: "US$ 30 por carro" },
+            ]}
+          />
         </>
       );
     case "dados":
@@ -320,22 +416,24 @@ function Conteudo({
       return (
         <>
           <p>
-            Para cada data olhamos o mesmo período nos 2 anos anteriores: a data e os {JANELA_RAIO}{" "}
-            dias antes e depois, no mesmo dia da semana. O ano com maior faturamento por carro vira
-            a meta.
+            Olhamos a mesma época nos 2 anos anteriores ({JANELA_RAIO} dias antes e depois, no mesmo
+            dia da semana). Vale o ano que mais faturou por carro, mesmo que tenha vendido menos. Um
+            caso real, do Midsize em fevereiro:
           </p>
+          <Barras
+            itens={[
+              { nome: "2025: 16 de 18 carros", v: 48 / 60, texto: "US$ 48 por carro" },
+              {
+                nome: "2026: 10 de 18 carros",
+                v: 55 / 60,
+                texto: "US$ 55, a meta",
+                cor: "bg-success",
+              },
+            ]}
+          />
           <p>
-            O ano escolhido pode ter vendido menos carros. Um caso real, do Midsize em fevereiro:
-            2025 vendeu 16 de 18 carros e rendeu US$ 48 por carro. 2026 vendeu 10 de 18 e rendeu US$
-            55. A meta é 2026.
-          </p>
-          <p>
-            Em feriados que mudam de data, como Carnaval e Semana Santa, comparamos com o mesmo dia
-            do feriado, não com o mesmo dia do calendário.
-          </p>
-          <p>
-            Esse mesmo ano também serve de referência no {L("ocupacao", "sinal de ocupação")}. As
-            duas contas usam sempre o mesmo ano.
+            Carnaval e Semana Santa são comparados com o mesmo dia do feriado, não do calendário. O{" "}
+            {L("ocupacao", "sinal de ocupação")} usa sempre esse mesmo ano.
           </p>
         </>
       );
@@ -347,30 +445,21 @@ function Conteudo({
             hoje
           </Conta>
           <p>
-            Para saber quantos carros ainda entram, vemos qual dos 2 anos anteriores vendia mais
-            parecido com agora, e quanto ele vendeu desta altura até a data. Se os dois estão quase
-            iguais, usamos a média.
-          </p>
-          <p>
-            O previsto responde a uma pergunta só: <b>e se eu não mexer no preço?</b> Ele não conta
-            os carros a mais que um desconto traria. Por isso o cartão de baixar mostra, em “Se
-            baixar”, quanto daria com os mesmos carros, com 2 a mais e com todos vendidos.
-          </p>
-          <p>
-            Essa quantidade de carros é a única do sistema: a {L("fila", "fila")} usa a mesma para
-            calcular o dinheiro em jogo.
+            Responde a uma pergunta: <b>e se eu não mexer no preço?</b> Os carros que ainda entram
+            vêm do ano anterior que vendia mais parecido com agora.
           </p>
           <h4 className="pt-2 font-semibold">
             Por que {pct(1 - META_TOLERANCIA)} da meta já segura o preço
           </h4>
+          <Barras
+            itens={[
+              { nome: "Meta", v: 1, texto: "US$ 60 por carro" },
+              { nome: "Previsto", v: 0.95, texto: "US$ 57, não baixa", cor: "bg-success" },
+            ]}
+          />
           <p>
-            A {L("meta", "meta")} continua sendo 100%. Mas, quando vendemos menos carros que o
-            melhor ano e o previsto já chega a {pct(1 - META_TOLERANCIA)} dela, não baixamos.
-          </p>
-          <p>
-            Exemplo: a meta é US$ 60 por carro e o previsto é US$ 57. Faltam US$ 3. Para buscá-los
-            com desconto, todos os carros que ainda vão entrar pagariam menos, e poderíamos terminar
-            abaixo dos US$ 57. Tão perto da meta, o desconto arrisca mais do que pode trazer.
+            Para buscar os US$ 3 que faltam com desconto, todos os carros que ainda vão entrar
+            pagariam menos, e poderíamos terminar abaixo dos US$ 57.
           </p>
         </>
       );
@@ -493,8 +582,8 @@ function Conteudo({
             pedir para baixar um pouco.
           </p>
           <p>
-            Categoria que não vendeu nesta época nos anos anteriores não tem meta. Nesse caso o
-            cartão pede para conferir e decidir olhando o mercado.
+            Categoria que não vendeu nesta época nos anos anteriores não tem meta. Nesse caso a fila
+            pede para conferir e decidir olhando o mercado.
           </p>
         </>
       );
@@ -601,7 +690,7 @@ function Conteudo({
           </p>
           <p>
             Sem cotação, o mercado conta como alinhado. Sem histórico, a tarifa conta como dentro da
-            faixa. Sem os dois, o cartão pede para conferir.
+            faixa. Sem os dois, a fila pede para conferir.
           </p>
         </>
       );
@@ -619,19 +708,14 @@ function Conteudo({
       ] as const;
       return (
         <>
-          <p>
-            O tamanho sai do atraso da {L("ocupacao", "ocupação")}. Passo pequeno em atraso grande
-            não muda a venda.
-          </p>
-          <Tabela
-            legenda="Desconto pelo atraso da ocupação"
-            colunas={["Atraso", "Desconto"]}
-            linhas={casos.map(([a, p]) => [
-              a,
-              p == null
-                ? `Até ${d.passoMaxPct}%, em direção ao mercado e à nossa melhor faixa`
-                : `Pelo menos ${p}%`,
-            ])}
+          <p>O tamanho sai do atraso da {L("ocupacao", "ocupação")}:</p>
+          <Barras
+            itens={casos.map(([a, p]) => ({
+              nome: a,
+              v: (p ?? d.passoMaxPct) / 20,
+              texto: p == null ? `até ${d.passoMaxPct}%` : `pelo menos ${p}%`,
+              cor: "bg-info",
+            }))}
           />
           <p>
             Se as reservas da categoria no mês estão em {pct(d.pickupMuitoAtras)} ou menos do ano
@@ -639,20 +723,15 @@ function Conteudo({
           </p>
           <h4 className="pt-2 font-semibold">Dias seguidos, um desconto só</h4>
           <p>
-            Dias seguidos da mesma categoria que pedem para baixar formam um grupo e recebem o mesmo
-            desconto: a média do que cada dia pediria. Quem tem mais carro livre pesa mais.
-          </p>
-          <p>
-            Um dia fica fora do grupo quando é diferente: feriado ou evento ao lado de dia comum, ou
-            data quase esgotada, com 1 carro livre ou até 10% da frota. O piso de preço continua
-            valendo para cada data.
+            Dias seguidos que pedem para baixar recebem o mesmo desconto: a média do que cada um
+            pediria, com mais peso para quem tem mais carro livre. Feriado e data quase esgotada (1
+            carro livre ou até 10% da frota) ficam separados.
           </p>
           <h4 className="pt-2 font-semibold">O limite: a meta precisa continuar possível</h4>
           <p>
-            Antes de sugerir, fazemos uma conta: se eu vender <b>todos</b> os carros livres com esse
-            desconto, bato a {L("meta", "meta")}? No grupo, somamos as metas e os carros livres de
-            todos os dias. Se não bate, o desconto desce para o maior destes com que ainda dá:{" "}
-            {d.baixarFortePct}%, {d.baixarMedioPct}%, {d.baixarPoucoPct}% ou {d.minMudancaPct}%.
+            Vendendo <b>todos</b> os carros livres com esse desconto, bate a {L("meta", "meta")}? Se
+            não bate, ele desce para o maior destes com que ainda dá: {d.baixarFortePct}%,{" "}
+            {d.baixarMedioPct}%, {d.baixarPoucoPct}% ou {d.minMudancaPct}%.
           </p>
           <Termos
             itens={[
@@ -665,13 +744,9 @@ function Conteudo({
           />
           <h4 className="pt-2 font-semibold">Quantos carros o desconto traz</h4>
           <p>
-            Em “Ver detalhes”, o cartão estima os carros a mais e compara com quantos são precisos
-            para o desconto se pagar. A conta usa a reação que a categoria já teve a mudanças de
-            preço, e só aparece quando essa medida é estável. Senão, o cartão diz “ainda sem dados
-            para prever”.
-          </p>
-          <p>
-            É uma informação para você decidir. Ela não muda a sugestão nem o tamanho do desconto.
+            “Ver detalhes” estima os carros a mais e quantos são precisos para o desconto se pagar,
+            só nas categorias em que a reação ao preço é estável. É uma informação: não muda a
+            sugestão.
           </p>
         </>
       );
@@ -683,14 +758,17 @@ function Conteudo({
             <b>Vendendo à frente do melhor ano</b>, o tamanho sai do adiantamento da{" "}
             {L("ocupacao", "ocupação")}:
           </p>
-          <Tabela
-            legenda="Aumento pelo adiantamento da ocupação"
-            colunas={["Adiantamento", "Aumento de pelo menos"]}
-            linhas={[
-              [`Até ${SUBIR_MEDIO_PP} pontos`, `${SUBIR_PASSO_PCT}%`],
-              [`De ${SUBIR_MEDIO_PP} a ${d.subirFortePp} pontos`, `${SUBIR_MEDIO_PCT}%`],
-              [`${d.subirFortePp} pontos ou mais`, `${d.subirFortePct}%`],
-            ]}
+          <Barras
+            itens={[
+              [`Até ${SUBIR_MEDIO_PP} pontos`, SUBIR_PASSO_PCT] as const,
+              [`De ${SUBIR_MEDIO_PP} a ${d.subirFortePp} pontos`, SUBIR_MEDIO_PCT] as const,
+              [`${d.subirFortePp} pontos ou mais`, d.subirFortePct] as const,
+            ].map(([nome, v]) => ({
+              nome,
+              v: v / 20,
+              texto: `pelo menos ${v}%`,
+              cor: "bg-success",
+            }))}
           />
           <p>
             <b>Quando vai faltar carro</b>, ou seja, quando o ritmo aponta mais procura do que
@@ -807,14 +885,10 @@ function Conteudo({
               [
                 "Agora",
                 `Os próximos 14 dias trazem ${pct(j.agora14)} ou mais`,
-                <b key="a">Decidir hoje</b>,
+                <b key="a">Hoje</b>,
               ],
-              [
-                "Última chance",
-                `Falta entrar menos de ${pct(j.ultima)}`,
-                <b key="u">Decidir hoje</b>,
-              ],
-              ["Tarde", `Falta entrar ${pct(j.tarde)} ou menos`, "Fora da lista do dia"],
+              ["Última chance", `Falta entrar menos de ${pct(j.ultima)}`, <b key="u">Hoje</b>],
+              ["Tarde", `Falta entrar ${pct(j.tarde)} ou menos`, "Já passou"],
             ]}
           />
         </>
@@ -823,16 +897,28 @@ function Conteudo({
       return (
         <>
           <p>
-            Compara a {L("decisao", "decisão")} com os três sinais. Ela não muda a decisão: muda a
-            posição na fila.
+            Compara a {L("decisao", "decisão")} com os três sinais. Não muda a decisão, só quanto o
+            dinheiro dela vale na ordem da fila.
           </p>
-          <Tabela
-            legenda="Níveis de confiança e peso na fila"
-            colunas={["Confiança", "Quando", "Peso na ordem"]}
-            linhas={[
-              ["Alta", "Os três sinais sustentam a decisão", pct(PESO_CONFIANCA.alta)],
-              ["Média", "Um sinal falta ou não ajuda a decidir", pct(PESO_CONFIANCA.media)],
-              ["Baixa", "Um sinal aponta para o lado contrário", pct(PESO_CONFIANCA.baixa)],
+          <Barras
+            itens={[
+              {
+                nome: "Alta: os três concordam",
+                v: PESO_CONFIANCA.alta,
+                texto: `vale ${pct(PESO_CONFIANCA.alta)}`,
+                cor: "bg-success",
+              },
+              {
+                nome: "Média: um falta ou não ajuda",
+                v: PESO_CONFIANCA.media,
+                texto: `vale ${pct(PESO_CONFIANCA.media)}`,
+              },
+              {
+                nome: "Baixa: um discorda",
+                v: PESO_CONFIANCA.baixa,
+                texto: `vale ${pct(PESO_CONFIANCA.baixa)}`,
+                cor: "bg-warning",
+              },
             ]}
           />
           <p>
@@ -847,13 +933,12 @@ function Conteudo({
       return (
         <>
           <p>
-            O cartão mostra dois valores. Em cima, quanto falta para a {L("meta", "meta")} somando a
-            frota e os dias. Embaixo, a parte que depende das vendas dos próximos 14 dias. É o valor
-            de baixo que ordena a fila.
+            A coluna “Em jogo” é a parte do que falta para a {L("meta", "meta")} que depende das
+            vendas dos próximos 14 dias. É ela que ordena a fila.
           </p>
           <Conta>
-            Valor de baixo = o que falta para a meta, limitado aos carros que ainda devem entrar ×
-            parte das reservas que entra em 14 dias
+            Em jogo = o que falta para a meta, limitado aos carros que ainda devem entrar × parte
+            das reservas que entra em 14 dias
           </Conta>
           <p>
             Os carros que ainda devem entrar são os mesmos do {L("previsto", "previsto")}. Em baixar
@@ -878,7 +963,7 @@ function Conteudo({
           <p>
             <b>A fila aprende com você.</b> Depois de {CONFIG_PADRAO.minDecisoes} decisões do mesmo
             tipo, as que você costuma aceitar sobem e as que costuma ignorar descem. Isso muda a
-            ordem e pode ajustar o preço sugerido, sempre com aviso no cartão.
+            ordem e pode ajustar o preço sugerido, sempre com aviso na linha.
           </p>
         </>
       );
@@ -894,24 +979,24 @@ function Conteudo({
               </>,
             ],
             [
-              "Faltam US$ X para a meta",
+              "Em jogo",
               <>
-                A distância no cartão inteiro, e a parte que se decide agora.{" "}
-                {L("fila", "Como é calculado")}
+                A parte do dinheiro que depende das vendas dos próximos 14 dias. É o que ordena a
+                fila. {L("fila", "Como é calculado")}
               </>,
             ],
             [
-              "Hoje, Previsto, Meta",
+              "Previsto: 72% da meta",
               <>
-                Faturamento por carro por dia: já reservado, {L("previsto", "onde vai terminar")} e{" "}
+                Cheio: já reservado. Claro: {L("previsto", "onde vai terminar")}. O fim da barra é o{" "}
                 {L("meta", "melhor ano")}.
               </>,
             ],
             [
-              "Ocupação, Mercado, Histórico",
+              "Setas dos três sinais",
               <>
-                O que cada sinal pede, sozinho. Clique no nome para abrir a aba com os números
-                daquela data. Âmbar quer dizer que o sinal discorda da decisão.
+                O que cada um pede, sozinho. Âmbar discorda da decisão. Com a linha aberta, clique
+                no nome para ver os números daquela data.
               </>,
             ],
             [
@@ -930,7 +1015,7 @@ function Conteudo({
               "Em Ver detalhes: passagem para Orlando ou Miami em promoção nessas datas. É só um aviso, não entra na conta. A lista fica em Demanda & Preço.",
             ],
             [
-              "Vários dias no mesmo cartão",
+              "Vários dias na mesma linha",
               "Datas seguidas com a mesma decisão e o mesmo %. Os números são a média dos dias.",
             ],
           ]}
@@ -972,9 +1057,9 @@ function Conteudo({
                 nome: "O efeito do desconto",
                 texto: (
                   <>
-                    O cartão já estima quantos carros a mais o desconto traz, mas só onde a reação
-                    ao preço é estável no histórico. Hoje, só a Mini Van 8 Seats. Nas outras, ele
-                    diz quantos carros seriam necessários. As mudanças de preço registradas na aba
+                    A fila já estima quantos carros a mais o desconto traz, mas só onde a reação ao
+                    preço é estável no histórico. Hoje, só a Mini Van 8 Seats. Nas outras, ela diz
+                    quantos carros seriam necessários. As mudanças de preço registradas na aba
                     Resultados vão permitir medir as demais. Até lá, a estimativa não muda a
                     decisão. {L("desconto", "Ver a estimativa")}.
                   </>
@@ -1132,7 +1217,7 @@ function Exemplo({ d, ir }: { d: ReturnType<typeof regrasDe>; ir: Ir }) {
           },
         ]}
       />
-      <p>E o cartão fica assim:</p>
+      <p>E a decisão fica assim:</p>
       <div className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
         <TituloDecisao l={l} />
         <CorpoDecisao l={l} moeda="USD" />
@@ -1155,14 +1240,24 @@ const VER_NA_ABA: Partial<Record<SecaoDocId, [AbaDoc, string]>> = {
   depois: ["resultados", "Resultados"],
 };
 
+/** Texto de uma seção, mesmo recolhida: junta os pedaços com espaço (textContent colaria parágrafos e células). */
+function textoDe(el: Element | null | undefined): string {
+  if (!el) return "";
+  const partes: string[] = [];
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) partes.push(w.currentNode.textContent ?? "");
+  return partes
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .replace(/ ([.,;:)%])/g, "$1");
+}
+
 function Busca({ raiz, ir }: { raiz: React.RefObject<HTMLDivElement | null>; ir: Ir }) {
   const [q, setQ] = useState("");
   const achados = useMemo(() => {
     if (q.trim().length < 2) return null;
     return SECOES_DOC.flatMap((s) => {
-      // innerText separa parágrafos e células (textContent colaria as palavras).
-      const el = raiz.current?.querySelector<HTMLElement>(`[data-doc="${s.id}"]`);
-      const texto = (el?.innerText ?? "").replace(/\s+/g, " ");
+      const texto = textoDe(raiz.current?.querySelector(`[data-doc="${s.id}"]`));
       const t = trecho(texto, q);
       const noTitulo = !!trecho(s.titulo, q);
       return t || noTitulo ? [{ s, t, noTitulo }] : [];
@@ -1237,26 +1332,24 @@ function Busca({ raiz, ir }: { raiz: React.RefObject<HTMLDivElement | null>; ir:
 export function Documentacao({ onAbrirAba }: { onAbrirAba: (aba: AbaDoc) => void }) {
   const d = regrasDe(useRegrasPrecificacao().data);
   const raiz = useRef<HTMLDivElement>(null);
-  const [atual, setAtual] = useState<SecaoDocId>("objetivo");
-  const indice = useRef<HTMLDivElement>(null);
+  const [abertas, setAbertas] = useState<ReadonlySet<SecaoDocId>>(new Set());
+  const tudo = abertas.size === SECOES_DOC.length;
+  const alternar = (id: SecaoDocId) =>
+    setAbertas((x) => {
+      const n = new Set(x);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
 
-  // O índice não cabe inteiro em tela baixa: rola junto para a seção em leitura ficar à vista (só ele, nunca a página).
-  useEffect(() => {
-    const caixa = indice.current;
-    const item = caixa?.querySelector<HTMLElement>("[aria-current]");
-    if (!caixa || !item) return;
-    const c = caixa.getBoundingClientRect();
-    const i = item.getBoundingClientRect();
-    if (i.top < c.top + 24 || i.bottom > c.bottom - 24)
-      caixa.scrollTop += i.top - c.top - c.height / 2;
-  }, [atual]);
-
+  /** Abre a seção e leva até ela. */
   const ir: Ir = (id) => {
+    // flushSync: a seção precisa já estar aberta para a rolagem parar no lugar certo.
+    flushSync(() => setAbertas((x) => new Set(x).add(id)));
     const el = document.getElementById(id);
     if (!el) return;
     const calmo = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     el.scrollIntoView({ behavior: calmo ? "auto" : "smooth", block: "start" });
-    el.querySelector("h3")?.focus({ preventScroll: true });
+    el.querySelector("button")?.focus({ preventScroll: true });
     // O endereço guarda a seção: dá para mandar o link direto para ela. Pelo protótipo, sem passar pelo roteador: a restauração de
     // rolagem dele interromperia a rolagem suave no meio do caminho.
     History.prototype.replaceState.call(window.history, window.history.state, "", `#${id}`);
@@ -1264,147 +1357,101 @@ export function Documentacao({ onAbrirAba }: { onAbrirAba: (aba: AbaDoc) => void
 
   // Link direto (#secao): depois que a página já voltou ao topo na troca de aba.
   useEffect(() => {
-    const id = window.location.hash.slice(1);
-    if (!SECOES_DOC.some((s) => s.id === id)) return;
+    const id = SECOES_DOC.find((s) => s.id === window.location.hash.slice(1))?.id;
+    if (!id) return;
+    setAbertas(new Set([id]));
     const t = setTimeout(() => document.getElementById(id)?.scrollIntoView(), 80);
     return () => clearTimeout(t);
   }, []);
 
-  // Seção em leitura: a última cujo título já passou do alto da tela.
-  useEffect(() => {
-    let quadro = 0;
-    const ler = () => {
-      quadro = 0;
-      let id: SecaoDocId = "objetivo";
-      for (const s of SECOES_DOC) {
-        const el = document.getElementById(s.id);
-        if (el && el.getBoundingClientRect().top <= 140) id = s.id;
-      }
-      const fim = window.innerHeight + window.scrollY >= document.body.scrollHeight - 4;
-      setAtual(fim ? SECOES_DOC[SECOES_DOC.length - 1]!.id : id);
-    };
-    const aoRolar = () => {
-      if (!quadro) quadro = requestAnimationFrame(ler);
-    };
-    window.addEventListener("scroll", aoRolar, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", aoRolar);
-      cancelAnimationFrame(quadro);
-    };
-  }, []);
-
   return (
-    <div ref={raiz} className="space-y-10 px-2 pb-24 sm:px-0">
-      <div className="space-y-6">
-        <div className="max-w-[68ch] space-y-2">
-          <h2 className="text-balance text-2xl font-semibold">Como a precificação decide</h2>
-          <p className="text-foreground/85">
-            Todas as regras num lugar só, na ordem em que acontecem. Cada seção diz de onde parte e
-            aonde leva. Os números saem das regras em vigor: mudou na aba Regras, muda aqui.
+    <div ref={raiz} className="space-y-6 pb-24">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="space-y-1">
+          <h2 className="text-2xl font-semibold">Como a precificação decide</h2>
+          <p className="text-sm text-muted-foreground">
+            Os números são os das regras em vigor: mudou na aba Regras, muda aqui.
           </p>
         </div>
-        <Busca raiz={raiz} ir={ir} />
-        <Caminho ir={ir} />
+        <div className="w-full sm:w-96">
+          <Busca raiz={raiz} ir={ir} />
+        </div>
       </div>
 
-      <div className="grid gap-10 lg:grid-cols-[13rem_minmax(0,1fr)]">
-        <nav aria-label="Seções da documentação" className="hidden lg:block">
-          <div
-            ref={indice}
-            className="sticky top-6 max-h-[calc(100vh-3rem)] space-y-4 overflow-y-auto pb-4 text-sm"
-          >
-            {GRUPOS_DOC.map((g) => (
-              <div key={g} className="space-y-1">
-                <p className="px-2 text-xs text-muted-foreground">{g}</p>
-                <ul>
-                  {SECOES_DOC.filter((s) => s.grupo === g).map((s) => (
-                    <li key={s.id}>
-                      <a
-                        href={`#${s.id}`}
-                        aria-current={atual === s.id ? "location" : undefined}
-                        onClick={(e) => {
-                          if (e.metaKey || e.ctrlKey) return;
-                          e.preventDefault();
-                          ir(s.id);
-                        }}
-                        className={`block rounded-md px-2 py-1 transition-colors focus-visible:outline-2 ${
-                          atual === s.id
-                            ? "bg-muted font-medium text-foreground"
-                            : "text-foreground/75 hover:bg-muted/60 hover:text-foreground"
-                        }`}
-                      >
-                        {s.titulo}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </nav>
+      <Simulador d={d} ir={ir} />
 
-        <div className="min-w-0 space-y-14">
-          {SECOES_DOC.map((s) => {
+      <div className="flex justify-end">
+        <button
+          type="button"
+          className="text-xs font-medium text-link hover:underline"
+          onClick={() => setAbertas(tudo ? new Set() : new Set(SECOES_DOC.map((s) => s.id)))}
+        >
+          {tudo ? "Fechar tudo" : "Abrir tudo"}
+        </button>
+      </div>
+
+      {GRUPOS_DOC.map((g) => (
+        <Card key={g} className="p-4">
+          <h3 className="pb-2 font-semibold">{g}</h3>
+          {SECOES_DOC.filter((s) => s.grupo === g).map((s) => {
+            const aberta = abertas.has(s.id);
             const leva = levaA(s.id);
             const aba = VER_NA_ABA[s.id];
             return (
               <section
                 key={s.id}
                 id={s.id}
-                aria-labelledby={`${s.id}-titulo`}
-                className="scroll-mt-20 space-y-4 lg:scroll-mt-6"
+                data-doc={s.id}
+                className="scroll-mt-20 border-t border-border lg:scroll-mt-6"
               >
-                <div data-doc={s.id} className="space-y-4">
-                  <div className="max-w-[68ch] space-y-1.5">
-                    <h3
-                      id={`${s.id}-titulo`}
-                      tabIndex={-1}
-                      className="text-balance text-xl font-semibold outline-none"
-                    >
-                      {s.titulo}
-                    </h3>
-                    <p className="text-foreground/85">{s.resumo}</p>
-                  </div>
-                  <div className="space-y-4 text-[0.9375rem] leading-relaxed [&>h4]:max-w-[68ch] [&>p]:max-w-[68ch]">
-                    <Conteudo id={s.id} d={d} ir={ir} />
-                  </div>
+                <button
+                  type="button"
+                  aria-expanded={aberta}
+                  aria-controls={`${s.id}-corpo`}
+                  onClick={() => alternar(s.id)}
+                  className="grid w-full grid-cols-[1fr_1rem] items-center gap-x-4 gap-y-0.5 py-3 text-left text-sm hover:bg-muted/40 sm:grid-cols-[15rem_1fr_1rem]"
+                >
+                  <span className="font-medium">{s.titulo}</span>
+                  <span className="order-last col-span-2 text-muted-foreground sm:order-none sm:col-span-1">
+                    {s.resumo}
+                  </span>
+                  <ChevronDown
+                    aria-hidden
+                    className={`size-4 text-muted-foreground transition-transform ${aberta ? "rotate-180" : ""}`}
+                  />
+                </button>
+                <div
+                  id={`${s.id}-corpo`}
+                  hidden={!aberta}
+                  className="space-y-4 pb-6 pt-1 text-[0.9375rem] leading-relaxed sm:pl-[16rem] [&>h4]:max-w-[68ch] [&>p]:max-w-[68ch]"
+                >
+                  <Conteudo id={s.id} d={d} ir={ir} />
+                  {leva.length || aba ? (
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
+                      {aba ? (
+                        <Button size="sm" variant="outline" onClick={() => onAbrirAba(aba[0])}>
+                          Ver na aba {aba[1]}
+                        </Button>
+                      ) : null}
+                      {leva.length ? (
+                        <p className="text-muted-foreground">
+                          Continue em{" "}
+                          {leva.slice(0, 3).map((id, i) => (
+                            <span key={id}>
+                              {i ? ", " : ""}
+                              <Ligacao id={id} ir={ir} />
+                            </span>
+                          ))}
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-                {s.parteDe.length || leva.length || aba ? (
-                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-                    {s.parteDe.length ? (
-                      <p className="text-muted-foreground">
-                        Parte de{" "}
-                        {s.parteDe.map((id, i) => (
-                          <span key={id}>
-                            {i ? ", " : ""}
-                            <Ligacao id={id} ir={ir} />
-                          </span>
-                        ))}
-                      </p>
-                    ) : null}
-                    {leva.length ? (
-                      <p className="text-muted-foreground">
-                        Leva a{" "}
-                        {leva.map((id, i) => (
-                          <span key={id}>
-                            {i ? ", " : ""}
-                            <Ligacao id={id} ir={ir} />
-                          </span>
-                        ))}
-                      </p>
-                    ) : null}
-                    {aba ? (
-                      <Button size="sm" variant="outline" onClick={() => onAbrirAba(aba[0])}>
-                        Abrir {aba[1]}
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
               </section>
             );
           })}
-        </div>
-      </div>
+        </Card>
+      ))}
     </div>
   );
 }

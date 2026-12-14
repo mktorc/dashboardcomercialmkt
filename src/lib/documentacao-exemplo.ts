@@ -163,3 +163,82 @@ export const EXEMPLO: DecisaoEntrada = {
   // Desconto dos dias seguidos (31/01 a 03/02), calculado com os dados do mesmo dia.
   grupo: { pct: 10, pedido: 15, limitado: true, de: "2027-01-31", ate: "2027-02-03", dias: 4 },
 };
+
+/** As quatro escolhas do simulador da Documentação. */
+export type Situacao = {
+  ocupacao: "muito-atras" | "atras" | "ritmo" | "frente";
+  previsto: "falta" | "chega";
+  mercado: "acima" | "alinhado" | "abaixo";
+  historico: "acima" | "dentro" | "abaixo";
+};
+
+/**
+ * Uma data inventada que cabe na situação escolhida: 20 carros, tarifa de US$ 60 (o cliente paga US$ 54), faltando 52 dias, e o
+ * melhor ano com 10 vendidos a esta altura. Quem decide é o mesmo `decidir` da fila, então o simulador nunca diverge da regra.
+ */
+export function entradaDaSituacao(s: Situacao): DecisaoEntrada {
+  const frota = 20;
+  const tarifa = 60;
+  const paga = 54;
+  const vendidos = { "muito-atras": 3, atras: 8, ritmo: 10, frente: 13 }[s.ocupacao];
+  const gapCarros = vendidos - 10;
+  const occAtual = vendidos / frota;
+  const entra = 0.35;
+  const occPrevista = Math.min(1, occAtual + entra);
+  const revPrevista = occPrevista * paga;
+  const razao = s.previsto === "falta" ? 0.8 : 1;
+  const revMeta = revPrevista / razao;
+  const atras = s.ocupacao === "muito-atras" || s.ocupacao === "atras";
+  return {
+    ...EXEMPLO,
+    category: "Exemplo",
+    frota,
+    vagos: frota - vendidos,
+    tarifa,
+    occ: atras ? "abaixo" : s.ocupacao === "ritmo" ? "dentro" : "acima",
+    gapPp: (gapCarros / frota) * 100,
+    gapCarros,
+    epoca: null,
+    viz: atras ? EXEMPLO.viz! : null,
+    pisoPreco: null,
+    grupo: null,
+    hist: {
+      faixa: {
+        ...{ acima: { de: 48, ate: 53 }, dentro: { de: 57, ate: 63 }, abaixo: { de: 68, ate: 73 } }[
+          s.historico
+        ],
+        datas: 20,
+        revVeic: revMeta,
+      },
+      fonte: "mes",
+      rotulo: "o mês",
+    },
+    mercado: {
+      n: 4,
+      idadeDias: 0,
+      ...{
+        acima: { pct: 15, mediana: 52 },
+        alinhado: { pct: 0, mediana: 60 },
+        abaixo: { pct: -15, mediana: 71 },
+      }[s.mercado],
+    },
+    meta: {
+      ...EXEMPLO.meta!,
+      frota,
+      revMeta,
+      revPrevista,
+      razao,
+      sinal: s.previsto === "falta" ? "abaixo" : "alvo",
+      // No ritmo, a diferença para a meta vem da diária (mesma quantidade de carros); atrás, vem dos carros.
+      occMeta: s.ocupacao === "ritmo" ? occPrevista : 0.95,
+      entra,
+      occAtual,
+      occPrevista,
+      occLivre: occPrevista,
+      diariaPaga: paga,
+      revJa: occAtual * paga,
+      occNecessaria: revMeta / paga,
+      tetoTarifa: 75,
+    },
+  };
+}
