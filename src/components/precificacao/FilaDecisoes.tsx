@@ -43,6 +43,9 @@ import {
   tipoDoBloco,
   type AjustePreco,
   type Leitura,
+  type DecisaoFeita,
+  decisaoDoBloco,
+  DECISAO_VALE_DIAS,
 } from "@/lib/padrao-aceite";
 import {
   SeuPadrao,
@@ -97,7 +100,11 @@ const GRUPO_TOM: Record<GrupoAcao, string> = {
   verificar: "text-muted-foreground",
   manter: "text-muted-foreground",
 };
-const FEITO_TXT = { aceitou: "vou aplicar", ajustou: "outro preço", ignorou: "não vou mexer" };
+const FEITO_TXT = {
+  aceitou: "sugestão aceita",
+  ajustou: "outro preço",
+  ignorou: "não mexer",
+};
 
 /* ───────────────────────── cards do topo ───────────────────────── */
 
@@ -105,12 +112,15 @@ const FEITO_TXT = { aceitou: "vou aplicar", ajustou: "outro preço", ignorou: "n
 export function ResumoDecisoes({
   r,
   moeda,
+  decididas,
   porCategoria,
   onCategoria,
   children,
 }: {
   r: ResumoDia;
   moeda: string;
+  /** Quantas decisões de hoje já foram tomadas (estão em "Já decididas"). */
+  decididas: number;
   /** Dinheiro em jogo nas decisões de hoje, por categoria, da maior para a menor. */
   porCategoria: { category: string; valor: number; n: number }[];
   onCategoria: (category: string) => void;
@@ -126,7 +136,15 @@ export function ResumoDecisoes({
           <p className="text-2xl font-semibold">
             {r.paraDecidir
               ? `${r.paraDecidir} ${r.paraDecidir === 1 ? "decisão" : "decisões"} para hoje`
-              : "Nada para decidir hoje"}
+              : decididas
+                ? "Tudo decidido por hoje"
+                : "Nada para decidir hoje"}
+            {decididas ? (
+              <span className="ml-3 text-sm font-normal text-success">
+                <Check className="mr-1 inline size-4 align-text-bottom" aria-hidden />
+                {decididas} já {decididas === 1 ? "decidida" : "decididas"}
+              </span>
+            ) : null}
           </p>
           {acoes.length ? (
             <div className="max-w-md">
@@ -745,6 +763,7 @@ function Acoes({
   const [preco, setPreco] = useState("");
   const [motivo, setMotivo] = useState("");
   const [enviando, setEnviando] = useState(false);
+  const [refazer, setRefazer] = useState(false);
   const inicioQ = useInicioCalendarioHq();
   const inicio = inicioQ.data ?? null;
   // "Vou aplicar" grava a ponta da sugestão mais próxima da tarifa atual (o movimento mais conservador).
@@ -761,11 +780,20 @@ function Acoes({
       setEnviando(false);
     }
   };
-  if (feito)
+  if (feito && !refazer)
     return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
-        <Check className="size-3.5" aria-hidden />
-        {FEITO_TXT[feito]}
+      <span className="inline-flex items-center gap-3 text-xs">
+        <span className="inline-flex items-center gap-1 font-medium text-success">
+          <Check className="size-3.5" aria-hidden />
+          {FEITO_TXT[feito]}
+        </span>
+        <button
+          type="button"
+          className="font-medium text-link hover:underline"
+          onClick={() => setRefazer(true)}
+        >
+          Decidir de novo
+        </button>
       </span>
     );
   const off = !ativo || enviando;
@@ -937,6 +965,9 @@ const DOC_DA_ACAO: Record<GrupoAcao, string> = {
 };
 
 /** Uma decisão da fila: a linha resume, o clique abre a conta e os botões. */
+const diaDe = (iso: string) =>
+  new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+
 function Linha({
   b,
   aberta,
@@ -946,6 +977,7 @@ function Linha({
   ativo,
   tarifaEm,
   feito,
+  registro,
   onFeito,
   minimos,
   repetindo,
@@ -971,6 +1003,8 @@ function Linha({
   ativo: boolean;
   tarifaEm: string | null;
   feito: Tomada | undefined;
+  /** A decisão gravada que cobre o bloco (lista "Já decididas"). */
+  registro: DecisaoFeita | null;
   onFeito: (t: Tomada) => void;
   minimos: MinimoLinha[];
   repetindo: Repetindo[];
@@ -1031,7 +1065,7 @@ function Linha({
           {feito ? (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
               <Check className="size-3.5" aria-hidden />
-              {FEITO_TXT[feito]}
+              {registro ? diaDe(registro.decided_at) : FEITO_TXT[feito]}
             </span>
           ) : (
             <span className="font-medium">{b.emJogo >= 0.5 ? dinheiro(b.emJogo, moeda) : "—"}</span>
@@ -1044,6 +1078,20 @@ function Linha({
       </div>
       {aberta ? (
         <div className="space-y-3 border-t border-border bg-muted/20 px-4 py-4 text-sm">
+          {registro ? (
+            <p className="text-success">
+              Decidido em {diaDe(registro.decided_at)}
+              {registro.user_email ? ` por ${registro.user_email.split("@")[0]}` : ""}:{" "}
+              {FEITO_TXT[registro.decision]}
+              {registro.applied_price != null
+                ? `, ${dinheiro(Number(registro.applied_price), moeda)}`
+                : ""}
+              .{" "}
+              <span className="text-muted-foreground">
+                Volta para a fila em {DECISAO_VALE_DIAS} dias, ou antes se a sugestão mudar de ação.
+              </span>
+            </p>
+          ) : null}
           {l.jogo ? (
             <p className="tabular-nums">
               <b>{l.jogo.titulo}</b>
@@ -1310,14 +1358,15 @@ function LinhaCompacta({ b, onOpen }: { b: Bloco; onOpen: (d: Decisao) => void }
 const PAGINA = 10;
 
 /** As listas da fila: a do dia, uma por ação e as que estão fora da janela. */
-type ListaFila = "hoje" | GrupoAcao | "cedo" | "passou";
-const LISTAS: ListaFila[] = ["hoje", ...GRUPOS, "cedo", "passou"];
+type ListaFila = "hoje" | GrupoAcao | "cedo" | "passou" | "decididas";
+const LISTAS: ListaFila[] = ["hoje", ...GRUPOS, "cedo", "passou", "decididas"];
 const LISTA_TXT: Record<ListaFila, string> = {
   hoje: "Hoje",
   ...GRUPO_TXT,
   "acao-comercial": "Revisar canais",
   cedo: "Ainda cedo",
   passou: "Já passou",
+  decididas: "Já decididas",
 };
 
 export function FilaDecisoes({
@@ -1372,14 +1421,25 @@ export function FilaDecisoes({
   const blocosP = blocos.map((b) => ajustados.get(b.key)!.bloco);
   const originais = new Map(blocos.map((b) => [b.key, b]));
   const ordenar = (l: Bloco[]) => (perfil ? ordenarPorPadrao(l, perfil) : l);
-  const fila0 = separarFila(blocosP);
+  // O que já foi decidido sai das listas de ação até o resultado ser conferido.
+  const feitas = new Map(
+    blocosP.flatMap((b) => {
+      const f = decisaoDoBloco(b, pad.data?.registros ?? []);
+      return f ? [[b.key, f] as const] : [];
+    }),
+  );
+  const pendentes = blocosP.filter((b) => !feitas.has(b.key));
+  const fila0 = separarFila(pendentes);
   const listas: Record<ListaFila, Bloco[]> = {
-    hoje: ordenar(decidirHoje(blocosP, blocosP.length)),
+    hoje: ordenar(decidirHoje(pendentes, pendentes.length)),
     ...(Object.fromEntries(
       Object.entries(fila0.porGrupo).map(([g, l]) => [g, ordenar(l)]),
     ) as typeof fila0.porGrupo),
     cedo: fila0.cedo,
     passou: fila0.passou,
+    decididas: blocosP
+      .filter((b) => feitas.has(b.key))
+      .sort((a, b) => feitas.get(b.key)!.decided_at.localeCompare(feitas.get(a.key)!.decided_at)),
   };
   const comItens = LISTAS.filter((k) => k === "hoje" || listas[k].length);
   // Com um dia escolhido no calendário, "Hoje" pode ficar vazia: mostra a primeira lista que tem esse dia.
@@ -1404,10 +1464,15 @@ export function FilaDecisoes({
       onOpen={onOpen}
       ativo={REGISTRO_DECISOES_ATIVO && !!reg.data}
       tarifaEm={tarifaEm}
-      feito={feitos[b.key]}
+      feito={feitos[b.key] ?? feitas.get(b.key)?.decision}
+      registro={feitas.get(b.key) ?? null}
       onFeito={(t) => {
         setFeitos((f) => ({ ...f, [b.key]: t }));
-        void recarregarPadrao();
+        // Relida do banco, a decisão vai para "Já decididas" e a próxima da lista abre sozinha.
+        void recarregarPadrao().then(() => {
+          setFeitos(({ [b.key]: _, ...resto }) => resto);
+          setAberta(undefined);
+        });
       }}
       minimos={minimos}
       repetindo={repetindo}

@@ -1,3 +1,5 @@
+import { usePadraoAceite } from "@/components/precificacao/SeuPadrao";
+import { decisaoDoBloco } from "@/lib/padrao-aceite";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { perfisPreco } from "@/lib/meta-faturamento";
 import type { AbrirPorque, PilarNome } from "@/components/precificacao/foco";
@@ -513,10 +515,17 @@ function Painel({
     [filaRows, decisaoDe],
   );
   // A resposta do topo é do período inteiro: escolher um dia no calendário filtra só a fila.
-  const blocosPeriodo = useMemo(
-    () => agruparBlocos(rows.map(decisaoDe).filter((d): d is Decisao => d != null)),
-    [rows, decisaoDe],
-  );
+  const registradas = usePadraoAceite().data?.registros;
+  // Os números do topo são do que falta decidir: o que já foi decidido sai, como na fila.
+  const { blocosPeriodo, jaDecididas } = useMemo(() => {
+    const todos = agruparBlocos(rows.map(decisaoDe).filter((d): d is Decisao => d != null));
+    const pendentes = todos.filter((b) => !decisaoDoBloco(b, registradas ?? []));
+    return {
+      blocosPeriodo: pendentes,
+      jaDecididas:
+        decidirHoje(todos, todos.length).length - decidirHoje(pendentes, pendentes.length).length,
+    };
+  }, [rows, decisaoDe, registradas]);
   const resumoDecisoes = useMemo(() => resumoDia(blocosPeriodo), [blocosPeriodo]);
   const dinheiroPorCategoria = useMemo(() => {
     const m = new Map<string, { category: string; valor: number; n: number }>();
@@ -649,6 +658,7 @@ function Painel({
           <ResumoDecisoes
             r={resumoDecisoes}
             moeda={moeda}
+            decididas={jaDecididas}
             porCategoria={dinheiroPorCategoria}
             onCategoria={(c) => (setCat((x) => (x === c ? ALL : c)), setShown(PAGE))}
           >

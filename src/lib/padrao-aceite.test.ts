@@ -4,10 +4,12 @@ import {
   CONFIG_PADRAO,
   ajustarBloco,
   construirPerfil,
+  decisaoDoBloco,
   lerPadrao,
   ordenarPorPadrao,
   registrosInferidos,
   tipoChave,
+  type DecisaoFeita,
   type DecisaoRegistrada,
 } from "./padrao-aceite";
 import type { Avaliacao } from "./resultado-decisoes";
@@ -164,5 +166,36 @@ describe("registrosInferidos (aprende pela tarifa, sem clique)", () => {
     expect(registrosInferidos([av({ seguida: "sem-leitura", como: null })], "2026-12-10")).toEqual(
       [],
     );
+  });
+});
+
+describe("decisão que já cobre o bloco (lista Já decididas)", () => {
+  const feita = (p: Partial<DecisaoFeita> = {}): DecisaoFeita => ({
+    ...reg(),
+    category: "Midsize Suv",
+    pickup_date_start: "2027-02-16",
+    pickup_date_end: "2027-02-18",
+    user_email: "a@b.c",
+    ...p,
+  });
+  const b = (datas: string[], acao = "baixar") => ({
+    category: "Midsize Suv",
+    acao: acao as Bloco["acao"],
+    itens: datas.map((date) => ({ date })),
+  });
+  const ver = (x: ReturnType<typeof b>, ds: DecisaoFeita[]) =>
+    decisaoDoBloco(x, ds, AGORA.getTime())?.decision ?? null;
+
+  it("vale para as datas cobertas, por até 7 dias e para a mesma ação", () => {
+    expect(ver(b(["2027-02-16", "2027-02-17"]), [feita()])).toBe("aceitou");
+    expect(ver(b(["2027-02-18", "2027-02-19"]), [feita()])).toBeNull(); // 19/02 nunca foi decidida
+    expect(ver(b(["2027-02-16"]), [feita({ category: "Luxury" })])).toBeNull();
+    expect(ver(b(["2027-02-16"]), [feita({ decided_at: "2026-11-14T12:00:00Z" })])).toBeNull();
+    expect(ver(b(["2027-02-16"], "subir"), [feita()])).toBeNull(); // a fila mudou de ideia
+    expect(ver(b(["2027-02-16"], "baixar-pouco"), [feita()])).toBe("aceitou"); // mesma direção
+  });
+  it("vale a última decisão da data", () => {
+    const nova = feita({ decided_at: "2026-11-21T12:00:00Z", decision: "ignorou" });
+    expect(ver(b(["2027-02-16"]), [nova, feita()])).toBe("ignorou");
   });
 });

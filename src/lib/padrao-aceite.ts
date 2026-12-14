@@ -22,6 +22,44 @@ export type DecisaoRegistrada = {
   suggested_max: number | null;
 };
 
+/** Uma decisão gravada, com as datas que ela cobre e quem decidiu. */
+export type DecisaoFeita = DecisaoRegistrada & {
+  category: string;
+  pickup_date_start: string;
+  pickup_date_end: string;
+  user_email: string | null;
+};
+/** Por quantos dias uma decisão tira o bloco da fila: o prazo em que a aba Resultados confere se funcionou. */
+export const DECISAO_VALE_DIAS = 7;
+
+/**
+ * A decisão que já cobre o bloco; null se ele ainda precisa ser decidido. Vale a ÚLTIMA decisão de cada data, e todas as datas do
+ * bloco precisam de uma, feita há até DECISAO_VALE_DIAS dias e para a mesma ação: se a fila passou a pedir outra coisa, ele volta.
+ */
+export function decisaoDoBloco(
+  b: Pick<Bloco, "category" | "acao"> & { itens: { date: string }[] },
+  feitas: DecisaoFeita[],
+  agora: number = Date.now(),
+): DecisaoFeita | null {
+  let ultima: DecisaoFeita | null = null;
+  for (const { date } of b.itens) {
+    const r = feitas
+      .filter(
+        (f) =>
+          f.category === b.category && f.pickup_date_start <= date && f.pickup_date_end >= date,
+      )
+      .reduce<DecisaoFeita | null>((a, f) => (!a || f.decided_at > a.decided_at ? f : a), null);
+    if (
+      !r ||
+      agora - Date.parse(r.decided_at) > DECISAO_VALE_DIAS * 86400000 ||
+      grupoDe(r.recommended_action as Bloco["acao"]) !== grupoDe(b.acao)
+    )
+      return null;
+    if (!ultima || r.decided_at > ultima.decided_at) ultima = r;
+  }
+  return ultima;
+}
+
 /** Calibração do modelo (gravada em pricing_pattern_settings; sem a tabela, valem os padrões). */
 export type ConfigPadrao = {
   /** Decisões (com peso) exigidas num tipo antes de ele influenciar a fila. */

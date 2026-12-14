@@ -9,7 +9,7 @@ import {
   construirPerfil,
   tipoTexto,
   type ConfigPadrao,
-  type DecisaoRegistrada,
+  type DecisaoFeita,
   type Perfil,
 } from "@/lib/padrao-aceite";
 
@@ -65,12 +65,12 @@ export function usePadraoAceite() {
       const [dec, cfg] = await Promise.all([
         de("pricing_decisions")
           .select(
-            "decided_at,recommended_action,occ_signal,market_signal,signals,decision,applied_price,suggested_min,suggested_max",
+            "decided_at,recommended_action,occ_signal,market_signal,signals,decision,applied_price,suggested_min,suggested_max,category,pickup_date_start,pickup_date_end,user_email",
           )
           .order("decided_at", { ascending: true }),
         de("pricing_pattern_settings").select("*").eq("id", "padrao").maybeSingle(),
       ]);
-      const registros = ((dec.data ?? []) as DecisaoRegistrada[]).map((r) => ({
+      const registros = ((dec.data ?? []) as DecisaoFeita[]).map((r) => ({
         ...r,
         applied_price: r.applied_price == null ? null : Number(r.applied_price),
         suggested_min: r.suggested_min == null ? null : Number(r.suggested_min),
