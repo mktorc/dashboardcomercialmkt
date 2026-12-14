@@ -167,8 +167,8 @@ export function SeuPadrao({
           <p className="text-xs text-muted-foreground">
             Cada "Vou aplicar", "Outro preço" e "Não vou mexer" ensina o modelo. Sem clique, ele
             aprende pela tarifa (a mesma leitura da aba Resultados): a tarifa mexeu na direção
-            sugerida = aceitou (ou outro preço, se ficou longe do sugerido); não mexeu em 3 dias =
-            não mexeu. Com pelo menos {config.minDecisoes} decisões num tipo de sugestão, ele
+            sugerida = aceitou (ou outro preço, se ficou longe do sugerido); tarifa parada não conta
+            como "não mexeu" por enquanto. Com pelo menos {config.minDecisoes} decisões num tipo de sugestão, ele
             reordena a fila (o que você costuma aceitar sobe, o que costuma ignorar desce e ganha um
             aviso) e ajusta o preço sugerido quando você sempre aplica outro valor. Decisões
             recentes pesam mais. Nada altera tarifa.

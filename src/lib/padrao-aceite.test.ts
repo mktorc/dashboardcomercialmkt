@@ -138,7 +138,7 @@ describe("registrosInferidos (aprende pela tarifa, sem clique)", () => {
     variacao: null,
     resultado: null,
   });
-  it("seguida no preço sugerido = aceitou; longe dele = ajustou; não mexeu = ignorou", () => {
+  it("seguida no preço sugerido = aceitou; longe dele = ajustou; não mexeu fica de fora (regra pausada)", () => {
     const r = registrosInferidos(
       [
         av({ seguida: "sim", depois: 90 }),
@@ -148,8 +148,8 @@ describe("registrosInferidos (aprende pela tarifa, sem clique)", () => {
       ],
       "2026-12-10",
     );
-    expect(r).toHaveLength(3);
-    expect(r.map((x) => x.decision).sort()).toEqual(["aceitou", "ajustou", "ignorou"]);
+    expect(r).toHaveLength(2);
+    expect(r.map((x) => x.decision).sort()).toEqual(["aceitou", "ajustou"]);
     const a = r.find((x) => x.decision === "aceitou")!;
     expect(a.occ_signal).toBe("abaixo");
     expect(a.market_signal).toBe("acima");

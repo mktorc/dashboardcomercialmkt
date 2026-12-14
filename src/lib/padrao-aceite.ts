@@ -301,6 +301,8 @@ export const tipoTexto = (t: TipoPartes) =>
 
 /** Dias depois da sugestão para "a tarifa não mexeu" contar como ignorada (seguir pode levar um ou dois dias). */
 export const INFERIR_NAO_APOS_DIAS = 3;
+/** Pausada: o time ainda não usa aprovar/não mexer, então "tarifa parada" não prova que ignorou. Religar quando usarem. */
+export const INFERIR_IGNOROU = false;
 /** Preço aplicado a mais de 3% do sugerido = "ajustou" (outro preço). */
 const AJUSTE_TOL = 0.03;
 
@@ -328,6 +330,7 @@ export function registrosInferidos(avs: Avaliacao[], hoje: string): DecisaoRegis
   for (const xs of grupos.values()) {
     const sim = xs.filter((a) => a.seguida === "sim");
     const seguiu = sim.length * 2 >= xs.length;
+    if (!seguiu && !INFERIR_IGNOROU) continue;
     const ref = (seguiu ? sim : xs)[0]!;
     const s = ref.s;
     const sugRef = precoReferencia(
