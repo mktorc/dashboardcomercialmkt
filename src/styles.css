@@ -109,6 +109,23 @@
   --sidebar-ring: oklch(0.85 0.27 135);
   --brand-dark: #005c29;
   --brand-vivid: #44e500;
+  /* Cores categóricas dos concorrentes (Competitividade): 15 + Sixt, legíveis no fundo escuro. */
+  --cat-1: #60a5fa;
+  --cat-2: #f59e0b;
+  --cat-3: #a78bfa;
+  --cat-4: #34d399;
+  --cat-5: #f472b6;
+  --cat-6: #22d3ee;
+  --cat-7: #fb923c;
+  --cat-8: #a3e635;
+  --cat-9: #facc15;
+  --cat-10: #e879f9;
+  --cat-11: #818cf8;
+  --cat-12: #94a3b8;
+  --cat-13: #14b8a6;
+  --cat-14: #d4a373;
+  --cat-15: #fb7185;
+  --cat-16: #65a30d;
   --gradient-brand: linear-gradient(135deg, #005c29 0%, #0b130e 100%);
   --shadow-glow: 0 0 0 1px oklch(0.85 0.27 135 / 25%), 0 8px 30px oklch(0.85 0.27 135 / 12%);
 }

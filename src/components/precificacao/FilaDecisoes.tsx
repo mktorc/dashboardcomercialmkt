@@ -832,7 +832,7 @@ const ICONE: Record<IconeAcao, typeof ArrowDown> = {
   manter: Minus,
 };
 
-/** Barra lateral do card pela janela de captura (antes a borda inteira, grossa, em todos os cards). */
+/** Ponto do card pela janela de captura (antes a borda inteira, grossa, em todos os cards). */
 const JANELA_BARRA: Record<string, string> = {
   agora: "bg-destructive",
   ultima: "bg-warning",
@@ -887,20 +887,24 @@ function Cartao({
   const av = avisosVisiveis(d);
   const grupo = grupoDe(b.acao);
   return (
-    <div
-      role="button"
-      tabIndex={0}
+    <article
       onClick={() => onOpen(d)}
-      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && onOpen(d)}
-      className="relative cursor-pointer overflow-hidden rounded-xl border border-border bg-card/60 p-4 pl-5 text-sm transition-colors hover:bg-muted/40"
+      className="cursor-pointer rounded-xl border border-border bg-card/60 p-4 text-sm transition-colors hover:bg-muted/40"
     >
-      <span
-        className={`absolute inset-y-0 left-0 w-1 ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
-      />
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="font-semibold">{cab.titulo}</span>
+            <span
+              className={`size-2 shrink-0 self-center rounded-full ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
+              aria-hidden
+            />
+            <button
+              type="button"
+              onClick={() => onOpen(d)}
+              className="font-semibold hover:underline"
+            >
+              {cab.titulo}
+            </button>
             <span className="text-xs text-muted-foreground">
               {cab.sub} {b.lead === 1 ? "dia" : "dias"}
             </span>
@@ -989,7 +993,7 @@ function Cartao({
           moeda={moeda}
         />
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -1320,7 +1324,7 @@ export function FilaDecisoes({
               </TooltipTrigger>
               <TooltipContent className="max-w-md space-y-1.5 text-xs">
                 <p>
-                  Borda vermelha = janela Agora; âmbar = Última chance. Grupos de ação só com Agora
+                  Ponto vermelho = janela Agora; âmbar = Última chance. Grupos de ação só com Agora
                   e Última chance; Cedo e Tarde ficam nos grupos de baixo, sem botões.
                 </p>
                 <p>

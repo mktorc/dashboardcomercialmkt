@@ -1,5 +1,5 @@
 # 002 — Faixa lateral colorida nos cartões (side-tab)
-Status: aberto · **REQUIRES-APPROVAL** · não toca o DS
+Status: executado (rota A escolhida pelo dono em 14/12) · não toca o DS
 Regras: DEC-1/DEC-2 (julgamento, soft), KR-5 (borda para estado) · judgement
 ## Problema
 `FilaDecisoes.tsx:872-878` e `GestaoOcupacao.tsx:634-641`: `<span className="absolute inset-y-0 left-0 w-1 ${JANELA_BARRA|BARRA_NIVEL}" />` com `pl-5`/`pl-2.5` no cartão. É o tell clássico de "accent border" lateral.

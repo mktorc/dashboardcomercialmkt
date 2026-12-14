@@ -631,14 +631,16 @@ function Calendario({
                     key={date}
                     onClick={() => onSelect(date)}
                     title={`${dataBR(date)} · ${d.closed ? "encerrada (D-0)" : `D-${d.lead}`}${d.event ? ` · ${EVENT_LABEL[d.event]} (${d.eventRel! > 0 ? "+" : ""}${d.eventRel})` : ""} · ${lv ? lv.label : "sem benchmark (histórico insuficiente)"}${ac ? ` · Na fila: ${ACAO_TXT[ac.decisao.acao]} (${ac.decisao.category}, ${NIVEL_DECISAO_TXT[nivelDe(ac.decisao)]})${ac.count > 1 ? `; ${ac.count} categorias, a mais urgente` : ""}` : ""}`}
-                    className={`relative min-h-16 overflow-hidden rounded-lg border border-border bg-card/60 p-1.5 pl-2.5 ${apagada ? "opacity-25" : ""} text-left transition hover:bg-muted/50 focus-visible:outline focus-visible:outline-2`}
+                    className={`min-h-16 rounded-lg border border-border bg-card/60 p-1.5 ${apagada ? "opacity-25" : ""} text-left transition hover:bg-muted/50 focus-visible:outline focus-visible:outline-2`}
                   >
-                    {/* Célula neutra com a cor do nível só numa barra lateral: o fundo saturado cansava e tirava o contraste. */}
-                    <span
-                      className={`absolute inset-y-0 left-0 w-1 ${d.gap != null ? BARRA_NIVEL[gapLevel(d.gap, bands)] : "bg-border"}`}
-                    />
                     <div className="flex items-center justify-between text-xs font-medium">
-                      <span>{Number(date.slice(8))}</span>
+                      <span className="flex items-center gap-1">
+                        <span
+                          className={`size-2 rounded-full ${d.gap != null ? BARRA_NIVEL[gapLevel(d.gap, bands)] : "bg-border"}`}
+                          aria-hidden
+                        />
+                        {Number(date.slice(8))}
+                      </span>
                       <span className="text-[10px] font-normal text-muted-foreground">
                         {d.closed ? "D-0" : `D-${d.lead}`}
                       </span>
