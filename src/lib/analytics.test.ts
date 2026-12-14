@@ -5,9 +5,11 @@ import {
   computeOpportunityOrigins,
   filterAnalyticsByOrigin,
   normalizeOrigin,
+  parceiroPeloLead,
   resolveLeadSource,
   type AnalyticsData,
   type OpportunityOriginRow,
+  type ReservationRow,
 } from "./analytics";
 
 describe("origem de lead ClickMassa", () => {
@@ -457,4 +459,26 @@ describe("origem das reservas do HQ", () => {
     });
     expect(rows.map((r) => r.utm)).toEqual(["Meta Ads / todas as campanhas (por origem)"]);
   });
+});
+
+describe("parceiroPeloLead", () => {
+  const reserva = (r: Partial<ReservationRow>) =>
+    ({ created_at: "2026-12-10T12:00:00Z", lead_origin: "Google Ads", ...r }) as ReservationRow;
+  it("preenche só o parceiro vazio, e marca que veio do lead", () => {
+    const [vazio, preenchido, semLead] = parceiroPeloLead([
+      reserva({ commission_partner: null }),
+      reserva({ commission_partner: "Meta ADS" }),
+      reserva({ commission_partner: " ", lead_origin: null }),
+    ]);
+    expect(vazio).toMatchObject({ commission_partner: "Google Ads", parceiro_do_lead: true });
+    expect(preenchido).toMatchObject({ commission_partner: "Meta ADS" });
+    expect(preenchido!.parceiro_do_lead).toBeUndefined();
+    expect(semLead!.parceiro_do_lead).toBeUndefined();
+  });
+  it("não mexe no histórico de antes de o HQ registrar parceiro", () =>
+    expect(
+      parceiroPeloLead([
+        reserva({ created_at: "2026-07-31T12:00:00Z", commission_partner: null }),
+      ])[0]!.commission_partner,
+    ).toBeNull());
 });

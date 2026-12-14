@@ -3,6 +3,7 @@ import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { usd2, type AdRow } from "@/lib/analytics";
 import { Segmented } from "@/components/dashboard/Segmented";
+import { Titulo } from "@/components/dashboard/painel";
 import { SortHeader } from "@/components/dashboard/SortHeader";
 
 type Canal = "Meta Ads" | "Google Ads";
@@ -211,13 +212,9 @@ export function CampaignTable({
       <div className="flex flex-col gap-4 px-5 pb-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 className="text-2xl font-bold text-foreground">
+            <Titulo ajuda="Números das próprias plataformas, sem depender de UTM. Leads no Meta são conversas iniciadas no WhatsApp; no Google, conversões. Marque campanhas para somar só elas.">
               Investimento e leads por campanha
-            </h2>
-            <p className="max-w-[75ch] text-sm text-muted-foreground">
-              Números das próprias plataformas, sem depender de UTM. Leads no Meta são conversas
-              iniciadas no WhatsApp; no Google, conversões. Marque campanhas para somar só elas.
-            </p>
+            </Titulo>
           </div>
           {loading ? <span className="text-xs text-muted-foreground">Carregando…</span> : null}
         </div>

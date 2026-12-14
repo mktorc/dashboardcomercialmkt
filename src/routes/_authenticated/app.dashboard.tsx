@@ -821,7 +821,12 @@ function Dashboard() {
                   />
                 </div>
               </div>
-              <AttributionTable rows={attribution} semOrigem={semOrigem} loading={isLoading} />
+              <AttributionTable
+                rows={attribution}
+                semOrigem={semOrigem}
+                pelaOrigem={(originData?.reservations ?? []).filter((r) => r.parceiro_do_lead)}
+                loading={isLoading}
+              />
             </>
           ) : null}
           <div className="grid gap-x-12 gap-y-14 lg:grid-cols-12">

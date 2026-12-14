@@ -66,7 +66,7 @@ export function RotaInvestimento({
   return (
     <section aria-label="Retorno do investimento" className="placa">
       <div className="px-3 py-3 sm:px-6 sm:py-5">
-        <h2 className="max-w-[26ch] text-3xl font-bold leading-tight sm:text-5xl">
+        <h2 className="max-w-[32ch] text-3xl font-bold leading-tight sm:text-5xl">
           {k.spend > 0
             ? `Cada US$ 1 investido voltou ${usd2(k.roas)}`
             : `${brl(k.roasRevenue)} em reservas de ${de}`}
@@ -127,7 +127,7 @@ export function Avisos({ avisos, abrir }: { avisos: Aviso[]; abrir: (c: CanalAvi
   if (!avisos.length) return null;
   return (
     <section aria-label="Merece atenção">
-      <Titulo nota="Quedas em relação ao período anterior que não se explicam por oscilação normal.">
+      <Titulo ajuda="Quedas em relação ao período anterior que não se explicam por oscilação normal.">
         Merece atenção
       </Titulo>
       <ul className="divide-y divide-border">

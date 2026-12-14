@@ -50,6 +50,8 @@ export type ReservationRow = {
   /** Lead vinculado por telefone/e-mail (liga a reserva à oportunidade ganha). */
   lead_id?: string | null;
   seller_name?: string | null;
+  /** Sem parceiro no HQ: `commission_partner` foi preenchido aqui com a origem do lead. */
+  parceiro_do_lead?: boolean;
 };
 
 /** Deduplicação inteligente de leads Kommo + ClickMassa por email/telefone com regra de booking_date */
@@ -422,7 +424,7 @@ export async function fetchAnalytics(from: string, to: string): Promise<Analytic
   return {
     meta: num((meta.data ?? []) as never[]),
     google: num((google.data ?? []) as never[]),
-    reservations: linkedReservations,
+    reservations: parceiroPeloLead(linkedReservations),
     opportunities,
     updatedOpportunities: updated,
     kommoLeadsAll: attachOrigin(
@@ -436,6 +438,20 @@ export async function fetchAnalytics(from: string, to: string): Promise<Analytic
     contactsByOrigin,
   };
 }
+
+/** Desde quando o HQ registra o parceiro de comissão. Antes, o vazio é o normal e a regra é outra. */
+const PARCEIRO_NO_HQ_DESDE = "2026-08-01";
+
+/**
+ * Reserva sem parceiro de comissão no HQ passa a valer pela origem do lead. Só no painel: a API do HQ
+ * não aceita o campo na atualização da reserva. Preenchido no HQ, vale o HQ.
+ */
+export const parceiroPeloLead = <T extends ReservationRow>(rows: T[]): T[] =>
+  rows.map((r) =>
+    !r.commission_partner?.trim() && r.lead_origin?.trim() && r.created_at >= PARCEIRO_NO_HQ_DESDE
+      ? { ...r, commission_partner: r.lead_origin, parceiro_do_lead: true }
+      : r,
+  );
 
 /**
  * Vincula cada reserva ao lead (telefone/e-mail) e herda a origem dele em `lead_origin`.

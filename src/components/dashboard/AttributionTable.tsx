@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
 import { brl, usd2, pct, type computeAttribution, type ReservationRow } from "@/lib/analytics";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Titulo } from "@/components/dashboard/painel";
 import {
   SortHeader,
   channelColor,
@@ -53,11 +54,14 @@ const roasFmt = (v: number | null) => (v == null ? "—" : `${v.toFixed(2).repla
 export function AttributionTable({
   rows,
   semOrigem,
+  pelaOrigem,
   loading,
 }: {
   rows: Row[];
   /** Reservas da linha "Sem origem", para listar quais são. */
   semOrigem: ReservationRow[];
+  /** Sem parceiro no HQ, contadas pela origem do lead. */
+  pelaOrigem: ReservationRow[];
   loading: boolean;
 }) {
   const [listaAberta, setListaAberta] = useState(false);
@@ -92,7 +96,7 @@ export function AttributionTable({
     setSoSelecionadas(false);
   };
 
-  const comPista = semOrigem.filter((r) => r.lead_origin?.trim()).length;
+  const semParceiro = [...semOrigem, ...pelaOrigem];
   // Poucos canais concentram quase tudo; o resto abre no botão. O total sempre soma todos.
   const [todos, setTodos] = useState(false);
   const visiveis = todos || sel.size ? sorted : sorted.slice(0, PRIMEIROS);
@@ -117,11 +121,7 @@ export function AttributionTable({
     <section className="-mx-4 sm:-mx-5">
       <div className="flex flex-wrap items-start justify-between gap-2 px-5 pb-4">
         <div>
-          <h2 className="text-2xl font-bold text-foreground">Canais</h2>
-          <p className="max-w-[75ch] text-sm text-muted-foreground">
-            Do anúncio à reserva: investimento em mídia, oportunidades no CRM e reservas confirmadas
-            no HQ. Clique na interrogação de cada coluna para ver como ela é calculada.
-          </p>
+          <Titulo ajuda={AJUDA}>Canais</Titulo>
         </div>
         {loading ? <span className="text-xs text-muted-foreground">Carregando…</span> : null}
       </div>
@@ -297,19 +297,17 @@ export function AttributionTable({
           {todos ? "Mostrar só os principais" : `Ver os ${sorted.length} canais`}
         </button>
       ) : null}
-      {semOrigem.length ? (
+      {semParceiro.length ? (
         <div className="mx-5 mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-4">
           <p className="min-w-0 flex-1 basis-72 text-base text-foreground">
-            {semOrigem.length === 1
-              ? "1 reserva sem origem soma "
-              : `${semOrigem.length} reservas sem origem somam `}
-            <b className="font-semibold">
-              {brl(semOrigem.reduce((soma, r) => soma + r.total_amount, 0))}
-            </b>
-            .
-            {comPista
-              ? ` ${comPista === 1 ? "Uma delas tem" : `${comPista} delas têm`} o canal no cadastro do lead.`
+            {semParceiro.length === 1
+              ? "1 reserva está sem parceiro no HQ"
+              : `${semParceiro.length} reservas estão sem parceiro no HQ`}
+            {pelaOrigem.length ? `: ${pelaOrigem.length} contadas pela origem do lead` : ""}
+            {semOrigem.length
+              ? `${pelaOrigem.length ? " e " : ": "}${semOrigem.length} sem origem nenhuma (${brl(semOrigem.reduce((soma, r) => soma + r.total_amount, 0))})`
               : ""}
+            .
           </p>
           <button
             type="button"
@@ -323,11 +321,11 @@ export function AttributionTable({
       <Dialog open={listaAberta} onOpenChange={setListaAberta}>
         <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Reservas sem origem ({semOrigem.length})</DialogTitle>
+            <DialogTitle>Reservas sem parceiro no HQ ({semParceiro.length})</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Para a reserva entrar no canal certo, preencha o parceiro de comissão dela no HQ. A
-            última coluna mostra a origem do lead com o mesmo telefone ou e-mail.
+            Sem parceiro de comissão no HQ, o painel usa a origem do lead com o mesmo telefone ou
+            e-mail. Se ela estiver errada, preencha o parceiro no HQ: ele sempre vale mais.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -338,11 +336,11 @@ export function AttributionTable({
                   <th className="py-2 pr-3 text-left font-medium">Vendedor</th>
                   <th className="py-2 pr-3 text-right font-medium">Dias</th>
                   <th className="py-2 pr-3 text-right font-medium">Valor</th>
-                  <th className="py-2 text-left font-medium">Origem do lead</th>
+                  <th className="py-2 text-left font-medium">Contada como</th>
                 </tr>
               </thead>
               <tbody>
-                {[...semOrigem]
+                {[...semParceiro]
                   .sort((a, b) => b.total_amount - a.total_amount)
                   .map((r, i) => (
                     <tr key={r.reservation_id ?? i} className="border-t border-border/60">
@@ -358,10 +356,10 @@ export function AttributionTable({
                         {brl(r.total_amount)}
                       </td>
                       <td className="py-2.5 font-medium text-foreground">
-                        {r.lead_origin?.trim() || (
-                          <span className="font-normal text-muted-foreground">
-                            nenhum lead com origem
-                          </span>
+                        {r.parceiro_do_lead ? (
+                          originDisplay(normalizeOrigin(r.commission_partner ?? null))
+                        ) : (
+                          <span className="font-normal text-muted-foreground">Sem origem</span>
                         )}
                       </td>
                     </tr>
@@ -371,16 +369,12 @@ export function AttributionTable({
           </div>
         </DialogContent>
       </Dialog>
-      <p className="max-w-[90ch] px-5 py-3 text-sm text-muted-foreground">
-        Meta Ads e Google Ads usam as mesmas reservas dos números do topo (parceiro de comissão no
-        HQ, mês a mês). O total soma todas as linhas, inclusive leads e reservas de origens sem
-        investimento (orgânico, indicação etc.); por isso o ROAS e o CAC do total podem diferir do
-        topo, que conta só Meta + Google.
-      </p>
     </section>
   );
 }
 
+const AJUDA =
+  "Do anúncio à reserva: investimento em mídia, oportunidades no CRM e reservas confirmadas no HQ.\nMeta Ads e Google Ads usam as mesmas reservas dos números do topo: parceiro de comissão no HQ ou, se ele estiver vazio, a origem do lead.\nO total soma todas as linhas, inclusive origens sem investimento; por isso o ROAS e o CAC do total podem diferir do topo, que conta só Meta + Google.";
 const PRIMEIROS = 6;
 const Dash = () => <span className="text-muted-foreground">—</span>;
 
