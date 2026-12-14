@@ -26,10 +26,12 @@ import {
   type Decisao,
 } from "@/lib/decisao";
 import { priorityRows, DEFAULT_CRIT } from "@/lib/prioridades";
-import type { PacePayload } from "@/lib/occupancy-pace";
+import { addDays, carregarRitmoPublicado } from "@/lib/occupancy-pace";
+import { ritmoAoVivo } from "@/lib/occupancy-live";
 
 const TABELA = "pricing_suggestion_log";
 const LOTE = 500;
+const MAX_ATRASO_DIAS = 3;
 const seco = process.argv.includes("--dry-run");
 
 const url = process.env["SUPABASE_URL"];
@@ -43,18 +45,15 @@ const db = createClient(url, chave, { auth: { persistSession: false } });
 const dataBR = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 async function main() {
-  const pace = await db
-    .from("pricing_occupancy_pace")
-    .select("generated_at,payload")
-    .order("generated_at", { ascending: false })
-    .limit(1)
-    .single();
-  if (pace.error || !pace.data) throw pace.error ?? new Error("Sem ritmo de reservas publicado.");
-  const payload = pace.data.payload as PacePayload;
+  const publicado = await carregarRitmoPublicado(db);
+  if (!publicado) throw new Error("Sem ritmo de reservas publicado.");
+  const { payload, vivoEm } = await ritmoAoVivo(db, publicado);
   const hoje = horaNY(new Date()).slice(0, 10);
-  if (payload.hoje !== hoje) {
-    // Ritmo de ontem (previsao-ocupacao.yml falhou?): registrar com ele gravaria sugestões velhas com a data de ontem.
-    console.error(`Ritmo de reservas é de ${payload.hoje}, hoje é ${hoje}: nada registrado.`);
+  // As reservas são lidas na hora; só o histórico e as canceladas vêm da publicação (previsao-ocupacao.yml), que atrasa horas.
+  if (!vivoEm || publicado.payload.hoje < addDays(hoje, -MAX_ATRASO_DIAS)) {
+    console.error(
+      `Ritmo publicado em ${publicado.payload.hoje}${vivoEm ? "" : ", sem leitura ao vivo"}; hoje é ${hoje}: nada registrado.`,
+    );
     process.exit(1);
   }
   const [snaps, rates, dem, regras] = await Promise.all([

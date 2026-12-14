@@ -1,7 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase as typedClient } from "@/integrations/supabase/client";
 import { segmentDays } from "@/lib/occupancy";
+import { ritmoAoVivo } from "./occupancy-live";
+import { CHAVE_RITMO_PUBLICADO } from "./live-updates";
 
 // pricing_occupancy_pace ainda não está em types.ts (gerado): cliente sem tipos, como em pricing-forecast.ts.
 const supabase = typedClient as unknown as SupabaseClient;
@@ -911,20 +913,33 @@ export function pickupCurve(model: PaceModel, rows: PaceRow[], date: string, bas
   return leads.map((L) => ({ ...dayPace(model, rows, date, base, L), L, effective: L === lead }));
 }
 
+/** Última publicação diária do ritmo (histórico, canceladas e calendário). */
+export async function carregarRitmoPublicado(db: SupabaseClient = supabase) {
+  const { data, error } = await db
+    .from("pricing_occupancy_pace")
+    .select("generated_at,payload")
+    .order("generated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data as { generated_at: string; payload: PacePayload } | null;
+}
+
+/** Ritmo com as reservas de agora: refeito a cada mudança que chega do HQ (live-updates.ts). */
 export function usePace() {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ["pricing-occupancy-pace"],
-    // Publicado 1x por dia e pesa ~1,7 MB: não baixar de novo a cada troca de aba ou foco da janela.
     staleTime: 5 * 60_000,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("pricing_occupancy_pace")
-        .select("generated_at,payload")
-        .order("generated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (error) throw error;
-      return data as { generated_at: string; payload: PacePayload } | null;
+      const publicado = await qc.fetchQuery({
+        // Publicado 1x por dia e pesa ~1,7 MB: live-updates.ts não invalida esta chave a cada reserva.
+        queryKey: [CHAVE_RITMO_PUBLICADO],
+        queryFn: () => carregarRitmoPublicado(),
+        staleTime: 30 * 60_000,
+        gcTime: 60 * 60_000,
+      });
+      return publicado && ritmoAoVivo(supabase, publicado);
     },
   });
 }

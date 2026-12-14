@@ -16,6 +16,8 @@ const TABELAS = [
   "fleet_vehicles",
   "fleet_transfers_done",
 ] as const;
+/** Base diária da ocupação da Precificação (~1,7 MB): a parte que muda a cada reserva é lida à parte (occupancy-live.ts). */
+export const CHAVE_RITMO_PUBLICADO = "ritmo-publicado";
 const AGRUPAR_MS = 5_000; // espera a rajada terminar
 const INTERVALO_MIN_MS = 30_000; // no máximo uma recarga a cada 30 s
 const RESERVA_MS = 5 * 60_000;
@@ -39,7 +41,9 @@ export function useLiveUpdates() {
       // Só as consultas ativas (da tela aberta) são refeitas; as outras ficam marcadas como velhas.
       // As cargas do ano inteiro do Dashboard ficam de fora (pesadas): renovam pelo staleTime de 10 min.
       void qc.invalidateQueries({
-        predicate: (q) => !String(q.queryKey[0]).startsWith("analytics-12m"),
+        predicate: (q) =>
+          !String(q.queryKey[0]).startsWith("analytics-12m") &&
+          q.queryKey[0] !== CHAVE_RITMO_PUBLICADO,
       });
     };
     const agendar = () => {

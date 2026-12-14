@@ -378,7 +378,7 @@ function Conteudo({
               [
                 "Reservas, diárias pagas e frota",
                 "HQ, desde 2024",
-                "Toda madrugada, ou no botão Sincronizar",
+                "Reservas e frota: ao vivo. Histórico e cancelamentos: 1 vez por dia",
                 <>
                   {L("meta", "Meta")}, {L("previsto", "previsto")} e {L("ocupacao", "ocupação")}
                 </>,

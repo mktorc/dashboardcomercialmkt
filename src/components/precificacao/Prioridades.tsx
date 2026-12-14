@@ -203,6 +203,7 @@ export function Prioridades({
     <Painel
       payload={q.data.payload}
       geradoEm={q.data.generated_at}
+      vivoEm={q.data.vivoEm}
       range={range}
       onRangeChange={onRangeChange}
       categoriaInicial={categoriaInicial ?? null}
@@ -215,6 +216,7 @@ export function Prioridades({
 function Painel({
   payload,
   geradoEm,
+  vivoEm,
   range,
   onRangeChange,
   categoriaInicial,
@@ -223,6 +225,7 @@ function Painel({
 }: {
   payload: NonNullable<ReturnType<typeof usePace>["data"]>["payload"];
   geradoEm: string;
+  vivoEm: string | null;
   range: Range;
   onRangeChange: (r: Range) => void;
   categoriaInicial: string | null;
@@ -705,6 +708,7 @@ function Painel({
       <StatusDados
         base={base}
         geradoEm={geradoEm}
+        vivoEm={vivoEm}
         fontes={fontes}
         temCancelamentos={payload.versao >= 3 && payload.linhas.some((l) => l.x && l.x.length > 0)}
         coletasCarregando={snaps.isLoading || nossaColeta.isLoading}
@@ -772,7 +776,7 @@ function AvisoDadosParados({
   geradoEm: string;
 }) {
   const parados = [
-    ...(nivelIdade(geradoEm) === "parado" ? [`Ocupação (${txtIdade(geradoEm)})`] : []),
+    ...(nivelIdade(geradoEm) === "parado" ? [`Histórico da ocupação (${txtIdade(geradoEm)})`] : []),
     ...fontes
       .filter((f) => f.automatica && nivelIdade(f.iso) === "parado")
       .map((f) => `${f.nome} (${f.iso ? txtIdade(f.iso) : `mais de ${JANELA_COLETAS_DIAS} dias`})`),
@@ -794,6 +798,7 @@ function AvisoDadosParados({
 function StatusDados({
   base,
   geradoEm,
+  vivoEm,
   fontes,
   temCancelamentos,
   coletasCarregando,
@@ -802,7 +807,10 @@ function StatusDados({
   comBenchmark,
 }: {
   base: string;
+  /** Publicação diária (histórico e cancelamentos). */
   geradoEm: string;
+  /** Leitura ao vivo das reservas; null = sem leitura ao vivo, vale a publicação. */
+  vivoEm: string | null;
   fontes: { nome: string; iso: string | null; automatica: boolean }[];
   temCancelamentos: boolean;
   coletasCarregando: boolean;
@@ -817,7 +825,9 @@ function StatusDados({
     <details className="text-xs text-muted-foreground">
       <summary className="cursor-pointer">
         Dados:{" "}
-        <span className={COR_IDADE[nivelIdade(geradoEm)]}>ocupação {txtIdade(geradoEm)}</span>
+        <span className={COR_IDADE[nivelIdade(vivoEm ?? geradoEm)]}>
+          ocupação {vivoEm ? "ao vivo" : txtIdade(geradoEm)}
+        </span>
         {defasagem > 0 || velhas ? (
           <span className="text-warning">
             {defasagem > 0 ? ` · reservas até ${dataBR(base)}` : ""}
@@ -832,7 +842,8 @@ function StatusDados({
             contadas a partir dessa data)
           </span>
           <span>
-            Ocupação atualizada em: <b className="text-foreground">{formatLastUpdate(geradoEm)}</b>
+            Ocupação{vivoEm ? " ao vivo, lida" : " atualizada"} em:{" "}
+            <b className="text-foreground">{formatLastUpdate(vivoEm ?? geradoEm)}</b>
           </span>
         </div>
         {defasagem > 0 ? (
@@ -843,7 +854,9 @@ function StatusDados({
         ) : null}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="font-medium text-foreground">Saúde dos dados:</span>
-          <span className={COR_IDADE[nivelIdade(geradoEm)]}>Ocupação {txtIdade(geradoEm)}</span>
+          <span className={COR_IDADE[nivelIdade(geradoEm)]}>
+            Histórico e cancelamentos {txtIdade(geradoEm)}
+          </span>
           <span className={temCancelamentos ? COR_IDADE.ok : COR_IDADE.atrasado}>
             Cancelamentos {temCancelamentos ? "publicados" : "ausentes no relatório"}
           </span>
