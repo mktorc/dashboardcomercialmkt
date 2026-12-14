@@ -551,6 +551,12 @@ export function alertas(
 /** Nome da categoria para exibir ("Midsize Suv" → "Midsize SUV"). Só exibição: comparações seguem pelo nome original. */
 export const nomeCategoria = (c: string) => c.replace(/\bsuv\b/gi, "SUV");
 
+/** "2026-12" → "dez/26". */
+export const mesTxt = (m: string) => `${MES_CURTO[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`;
+/** 0,12 → "+12%". */
+export const varTxt = (v: number | null) =>
+  v == null ? "—" : `${Math.round(v * 100) >= 0 ? "+" : ""}${Math.round(v * 100)}%`;
+
 /** Ritmo semanal: reservas já feitas para retiradas de cada semana contra o ano anterior na mesma data (364 dias, mesmo dia da semana). */
 export type LinhaSemana = {
   /** Segunda-feira da semana (AAAA-MM-DD). */

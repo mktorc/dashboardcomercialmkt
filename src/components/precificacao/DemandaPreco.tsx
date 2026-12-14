@@ -1,7 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { mesDaData, type FocoDecisao } from "@/components/precificacao/foco";
-import { PromocoesAereas } from "@/components/precificacao/PromocoesAereas";
-import { SinaisDemanda } from "@/components/precificacao/SinaisDemanda";
 import { Carregando } from "./Carregando";
 import {
   Bar,
@@ -38,38 +36,25 @@ import {
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
-  CFG,
   LOTADO,
-  MIN_BASE_SEMANA,
   ocupacaoQuinzenal,
   TODAS,
   adrAntecedencia,
   nomeCategoria,
-  pickupSemanal,
-  type LinhaPickup,
+  mesTxt,
+  varTxt,
 } from "@/lib/demanda-preco";
+import { QuadroMeses } from "@/components/precificacao/QuadroMeses";
 import { useDemandaPreco } from "@/components/precificacao/useDemandaPreco";
 import { usePace } from "@/lib/occupancy-pace";
 import { normCategoria } from "@/lib/categoria";
 import type { Decisao } from "@/lib/decisao";
-import { efeitoPickupPorMes, efeitoPickupTxt } from "@/lib/decisao-apoio";
 import { DEFAULT_CRIT, priorityRows } from "@/lib/prioridades";
+import { tomVar } from "@/lib/pricing-format";
 import { useDecisorPadrao } from "@/components/precificacao/decisor-padrao";
 
 const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-const mesTxt = (m: string) => `${MESES[Number(m.slice(5, 7)) - 1]}/${m.slice(2, 4)}`;
 const usd = (v: number | null) => (v == null ? "—" : `US$ ${v.toFixed(0)}`);
-const varTxt = (v: number | null) =>
-  v == null ? "—" : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(0)}%`;
-const tom = (v: number | null) =>
-  v == null
-    ? "text-muted-foreground"
-    : v > 0.02
-      ? "text-success"
-      : v < -0.02
-        ? "text-destructive"
-        : "";
-
 // Três séries com matizes bem distintos (azul, verde, laranja), legíveis no claro e no escuro.
 const COR = { mercado: "var(--cat-1)", locacoes: "var(--cat-4)", adr: "var(--cat-7)" };
 
@@ -116,22 +101,6 @@ function Titulo({
   );
 }
 
-/** "15/12 a 21/12" a partir da segunda-feira da semana. */
-const semanaTxt = (seg: string) => {
-  const d = new Date(`${seg}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 6);
-  const fim = d.toISOString().slice(0, 10);
-  return `${seg.slice(8, 10)}/${seg.slice(5, 7)} a ${fim.slice(8, 10)}/${fim.slice(5, 7)}`;
-};
-
-/** Cor da célula do mapa de calor pela variação do pickup vs ano anterior (±40% satura). */
-function corCelula(p: LinhaPickup | undefined): string {
-  if (!p || p.razao == null) return "var(--muted)";
-  const v = Math.max(-0.4, Math.min(0.4, p.razao - 1));
-  const a = 0.15 + (Math.abs(v) / 0.4) * 0.75;
-  return v >= 0 ? `rgb(22 163 74 / ${a})` : `rgb(220 38 38 / ${a})`;
-}
-
 export function DemandaPreco({
   onAbrirPrioridades,
   foco,
@@ -141,8 +110,6 @@ export function DemandaPreco({
   foco?: FocoDecisao | null | undefined;
 }) {
   const q = useDemandaPreco();
-  // Rola até a célula do "por quê?" uma vez só (não a cada nova renderização).
-  const rolou = useRef(false);
   const { hoje, dados: m } = q;
   const pace = usePace();
   // Ocupação por quinzena: frota inteira ou uma categoria (a trava "época que lota" da fila usa a da categoria).
@@ -150,6 +117,11 @@ export function DemandaPreco({
     () => [...new Set((pace.data?.payload?.linhas ?? []).map((l) => l.c))].sort(),
     [pace.data],
   );
+  const quinzenasFrota = useMemo(
+    () => (pace.data?.payload ? ocupacaoQuinzenal(pace.data.payload.linhas, hoje) : null),
+    [pace.data, hoje],
+  );
+  const [mesSel, setMesSel] = useState<string | null>(foco?.date.slice(0, 7) ?? null);
   const [catQuinzena, setCatQuinzena] = useState<string>(foco?.category ?? TODAS);
   const quinzenas = useMemo(
     () =>
@@ -163,18 +135,18 @@ export function DemandaPreco({
         : null,
     [pace.data, hoje, catQuinzena],
   );
-  // O pickup só muda a confiança da fila (4º pilar): o efeito dele nas próximas datas, com o mesmo decisor da fila.
+  // As decisões da fila nos meses do quadro, com o mesmo decisor das Prioridades.
   const fila = useDecisorPadrao(pace.data?.payload ?? null);
   const { decide: decideFila, model: modelFila } = fila;
   const ultimoMesPk = m?.pk.length ? m.pk.reduce((a, p) => (p.mes > a ? p.mes : a), "") : null;
-  const efeito = useMemo(() => {
-    if (!decideFila || !modelFila || !ultimoMesPk) return null;
+  const decisoes = useMemo(() => {
+    if (!decideFila || !modelFila || !ultimoMesPk) return [];
     const [y, mm] = ultimoMesPk.split("-").map(Number) as [number, number];
     const fim = new Date(Date.UTC(y, mm, 0)).toISOString().slice(0, 10);
     const de = modelFila.payload.hoje;
     const ate = fim < modelFila.payload.ate ? fim : modelFila.payload.ate;
-    if (ate < de) return null;
-    const ds = priorityRows(
+    if (ate < de) return [];
+    return priorityRows(
       modelFila,
       de,
       { from: de, to: ate, category: null, minLead: 0, maxLead: 9999 },
@@ -182,16 +154,8 @@ export function DemandaPreco({
     )
       .map((r) => decideFila(r))
       .filter((d): d is Decisao => d != null);
-    return {
-      porMes: efeitoPickupPorMes(ds),
-      favor: ds.filter((d) => d.evPickup === "favor").length,
-      contra: ds.filter((d) => d.evPickup === "contra").length,
-      datas: ds.length,
-      ate,
-    };
   }, [decideFila, modelFila, ultimoMesPk]);
   const [catFaixa, setCatFaixa] = useState<string>(TODAS);
-  const [catSemana, setCatSemana] = useState<string>(TODAS);
   const [verDados, setVerDados] = useState(false);
   // Séries ocultas pelo clique na legenda do gráfico de sazonalidade.
   const [ocultas, setOcultas] = useState<Set<string>>(new Set());
@@ -223,12 +187,6 @@ export function DemandaPreco({
 
   const r = m.resumo;
   const faixas = adrAntecedencia(m.rs, hoje, catFaixa);
-  const semanas = pickupSemanal(m.rs, hoje, catSemana);
-  const maxSemana = Math.max(1, ...semanas.map((x) => Math.max(x.otb, x.finalAnoAnterior ?? 0)));
-  const mesesPk = [...new Set(m.pk.map((p) => p.mes))];
-  const catsPk = [TODAS, ...m.categorias].filter((c) =>
-    m.pk.some((p) => p.categoria === c && (p.otb > 0 || (p.otbAnoAnterior ?? 0) > 0)),
-  );
   // Índice → "% acima/abaixo de um mês médio": 1,30 vira +30%, mais fácil de ler que o índice.
   const emPct = (v: number | null) => (v == null ? null : Math.round((v - 1) * 100));
   const dadosSaz = m.saz.map((s) => ({
@@ -236,22 +194,14 @@ export function DemandaPreco({
     Procura: emPct(s.procura),
     "Nosso preço (ADR)": emPct(s.adr),
   }));
-  // O que o gráfico diz, em frases: meses de pico (procura 10%+ acima da média) e se o preço acompanhou.
-  const leituras = m.saz
-    .filter((s) => s.leitura && s.adr != null)
-    .map((s) => {
-      return {
-        mes: MESES[s.mes - 1]!,
-        procura: emPct(s.procura)!,
-        preco: emPct(s.adr)!,
-        abaixo: s.leitura.includes("menos"),
-      };
-    });
   // Preço por antecedência: quem reserva em cima da hora (0–7 dias) contra a média das outras faixas.
   const ult = faixas.find((f) => f.faixa === "0–7");
   const outras = faixas.filter((f) => f.faixa !== "0–7" && f.adr != null);
   const mediaOutras = outras.length ? outras.reduce((a, f) => a + f.adr!, 0) / outras.length : null;
   const difUlt = ult?.adr != null && mediaOutras ? ult.adr / mediaOutras - 1 : null;
+  const descontoUltimaHora = m.al.filter(
+    (a) => a.categoria !== TODAS && a.acao === "Revisar desconto de última hora",
+  );
   const periodo = `${mesTxt(r.meses[0]!)} a ${mesTxt(r.meses.at(-1)!)}`;
 
   // Abre a fila no mês do sinal, sem passar da base de ocupação.
@@ -267,226 +217,45 @@ export function DemandaPreco({
   return (
     <TooltipProvider delayDuration={100}>
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Card className="p-4">
-            <div className="text-xs text-muted-foreground">Reservas · {periodo}</div>
-            <div className={`text-2xl font-semibold tabular-nums ${tom(r.varPickup)}`}>
-              {varTxt(r.varPickup)}
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {r.otb} hoje contra {r.otbAnoAnterior} do ano passado na mesma data
-            </div>
-          </Card>
-          <Card className="p-4">
-            <div className="text-xs text-muted-foreground">Diária média (ADR) · {periodo}</div>
-            <div className={`text-2xl font-semibold tabular-nums ${tom(r.varAdr)}`}>
-              {varTxt(r.varAdr)}
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {usd(r.adr)} hoje contra {usd(r.adrAnoAnterior)} do ano passado
-            </div>
-          </Card>
-        </div>
+        <p className="text-xl font-semibold">
+          De {periodo}, reservas{" "}
+          <span
+            className={tomVar(r.varPickup)}
+            title={`${r.otb} hoje, ${r.otbAnoAnterior} no ano passado`}
+          >
+            {varTxt(r.varPickup)}
+          </span>{" "}
+          e diária{" "}
+          <span
+            className={tomVar(r.varAdr)}
+            title={`${usd(r.adr)} hoje, ${usd(r.adrAnoAnterior)} no ano passado`}
+          >
+            {varTxt(r.varAdr)}
+          </span>{" "}
+          <span className="text-sm font-normal text-muted-foreground">
+            contra o ano passado na mesma data
+          </span>
+        </p>
 
-        <Card className="space-y-3 p-4">
-          <Titulo
-            texto="Reservas por mês e categoria"
-            sub="Reservas já feitas para cada mês contra o ano passado na mesma data. Verde: à frente; vermelho: atrás."
-            info={
-              <>
-                Pickup = reservas já feitas para retiradas futuras, contra o que o ano passado tinha
-                na mesma data. ADR = diária média paga, com desconto e sem taxas e extras. O pickup
-                não muda a ação da fila, só a confiança, e só conta quando passa de ±10%. A cor
-                satura em ±40%. Traço = menos de {CFG.minBase} reservas no ano anterior (base
-                pequena para comparar). Passe o mouse para ver reservas e ADR.
-              </>
-            }
-          />
-          {efeito ? (
-            <p className="text-xs text-muted-foreground">
-              <b className="text-foreground">Na fila das Prioridades</b> (até{" "}
-              {efeito.ate.split("-").reverse().join("/")}): este pickup deixou a decisão mais
-              confiante em <b className="text-foreground">{efeito.favor}</b> e menos em{" "}
-              <b className="text-foreground">{efeito.contra}</b> de {efeito.datas} datas ×
-              categoria.
-            </p>
-          ) : fila.carregando && pace.data ? (
-            <p className="text-xs text-muted-foreground">Carregando a fila das Prioridades…</p>
-          ) : null}
-          {foco ? (
-            <p className="rounded-md border border-primary/40 bg-primary/5 p-2 text-xs">
-              Destacado: <b>{foco.category}</b> em <b>{mesTxt(foco.date.slice(0, 7))}</b>, o mês da
-              decisão de {foco.date.split("-").reverse().join("/")}.
-              {efeito
-                ? ` ${efeitoPickupTxt(efeito.porMes.get(`${normCategoria(foco.category)}|${foco.date.slice(0, 7)}`))}`
-                : ""}
-            </p>
-          ) : null}
-          <div className="overflow-x-auto">
-            <div
-              className="grid min-w-[520px] gap-1 text-xs"
-              style={{
-                gridTemplateColumns: `minmax(140px, 1.4fr) repeat(${mesesPk.length}, minmax(48px, 1fr))`,
-              }}
-            >
-              <div />
-              {mesesPk.map((mes) => (
-                <div key={mes} className="text-center text-muted-foreground">
-                  {mesTxt(mes)}
-                </div>
-              ))}
-              {catsPk.map((c) => (
-                <div key={c} className="contents">
-                  <div className={`truncate py-1.5 pr-2 ${c === TODAS ? "font-semibold" : ""}`}>
-                    {nomeCategoria(c)}
-                  </div>
-                  {mesesPk.map((mes) => {
-                    const p = m.pk.find((x) => x.categoria === c && x.mes === mes);
-                    const alvo =
-                      !!foco &&
-                      c !== TODAS &&
-                      mes === foco.date.slice(0, 7) &&
-                      normCategoria(c) === normCategoria(foco.category);
-                    return (
-                      <Tooltip key={mes}>
-                        <TooltipTrigger asChild>
-                          <div
-                            ref={
-                              alvo
-                                ? (el) => {
-                                    if (el && !rolou.current) {
-                                      rolou.current = true;
-                                      el.scrollIntoView({ block: "center" });
-                                    }
-                                  }
-                                : undefined
-                            }
-                            className={`flex h-8 cursor-default items-center justify-center rounded-md text-xs font-medium tabular-nums ${alvo ? "outline outline-2 outline-offset-1 outline-foreground" : ""}`}
-                            style={{ background: corCelula(p) }}
-                            aria-label={`${nomeCategoria(c)} ${mesTxt(mes)}`}
-                          >
-                            {p?.razao != null ? (
-                              varTxt(p.razao - 1)
-                            ) : (
-                              <span className="text-muted-foreground/60">—</span>
-                            )}
-                          </div>
-                        </TooltipTrigger>
-                        <TooltipContent className="text-xs">
-                          <p className="font-medium">
-                            {nomeCategoria(c)} · {mesTxt(mes)}
-                          </p>
-                          <p>
-                            Reservas: {p?.otb ?? 0} vs {p?.otbAnoAnterior ?? "—"} (
-                            {varTxt(p?.razao != null ? p.razao - 1 : null)})
-                          </p>
-                          <p>
-                            ADR: {usd(p?.adr ?? null)} vs {usd(p?.adrAnoAnterior ?? null)} (
-                            {varTxt(p?.varAdr ?? null)})
-                          </p>
-                          {c !== TODAS && efeito ? (
-                            <p className="mt-1 max-w-64 border-t border-border pt-1">
-                              {efeitoPickupTxt(efeito.porMes.get(`${normCategoria(c)}|${mes}`))}
-                            </p>
-                          ) : null}
-                        </TooltipContent>
-                      </Tooltip>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
-        </Card>
-
-        <SinaisDemanda
+        <QuadroMeses
+          rs={m.rs}
+          saz={m.saz}
+          pk={m.pk}
           alertas={m.al}
           hoje={hoje}
-          onVer={onAbrirPrioridades ? verNaFila : undefined}
+          quinzenas={quinzenasFrota}
+          decisoes={decisoes}
+          carregandoFila={fila.carregando || pace.isLoading}
+          mesSel={mesSel}
+          onMes={setMesSel}
+          categoriaFoco={foco?.category ?? null}
+          onVerNaFila={onAbrirPrioridades ? verNaFila : undefined}
         />
-        <PromocoesAereas
-          periodo={{
-            from: hoje,
-            to: pace.data?.payload?.ate ?? `${mesesPk.at(-1) ?? hoje.slice(0, 7)}-28`,
-          }}
-        />
-
-        <Card className="space-y-3 p-4">
-          <Titulo
-            texto="Ritmo semanal · próximas 12 semanas"
-            sub="O mesmo pickup, semana a semana: mostra antes do mês fechar se uma semana está ficando para trás."
-            info={
-              <>
-                Semana de segunda a domingo. Ano passado = a mesma semana 364 dias antes (mesmos
-                dias da semana), com as reservas feitas até a mesma data. Variação só com{" "}
-                {MIN_BASE_SEMANA} reservas ou mais no ano passado. “Final do ano passado” = quantas
-                reservas aquela semana teve no fim: a distância até ele é o que ainda costuma
-                entrar.
-              </>
-            }
-          >
-            <Select value={catSemana} onValueChange={setCatSemana}>
-              <SelectTrigger className="h-8 w-48 text-xs" aria-label="Categoria do ritmo semanal">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {[TODAS, ...m.categorias].map((c) => (
-                  <SelectItem key={c} value={c}>
-                    {nomeCategoria(c)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Titulo>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead className="text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="py-1 font-normal">Retiradas na semana</th>
-                  <th className="font-normal">Reservas hoje</th>
-                  <th className="font-normal">Ano passado na mesma data</th>
-                  <th className="font-normal">Variação</th>
-                  <th className="font-normal">Final do ano passado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {semanas.map((s) => {
-                  return (
-                    <tr key={s.inicio} className="border-t border-border">
-                      <td className="py-1.5 whitespace-nowrap">{semanaTxt(s.inicio)}</td>
-                      <td>
-                        <div className="flex items-center gap-2 tabular-nums">
-                          <span className="w-8 text-right">{s.otb}</span>
-                          <span
-                            className="h-2 rounded bg-success/70"
-                            style={{ width: `${(s.otb / maxSemana) * 80}px` }}
-                          />
-                        </div>
-                      </td>
-                      <td className="tabular-nums">{s.otbAnoAnterior ?? "—"}</td>
-                      <td className={`font-medium tabular-nums ${tom(s.variacao)}`}>
-                        {varTxt(s.variacao)}
-                      </td>
-                      <td className="tabular-nums text-muted-foreground">
-                        {s.finalAnoAnterior ?? "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Carnaval e Semana Santa mudam de data de um ano para o outro: a semana do feriado e a do
-            ano passado podem ser épocas diferentes (uma variação grande perto do feriado pode ser
-            só isso).
-          </p>
-        </Card>
 
         <Card className="space-y-3 p-4">
           <Titulo
             texto="Procura × nosso preço ao longo do ano"
-            sub="Cada linha mostra quanto o mês costuma ficar acima ou abaixo de um mês normal (0%), já descontado o crescimento da empresa. Se a procura sobe e o nosso preço não sobe junto, estamos cobrando pouco no pico. A ocupação da frota está no gráfico abaixo, por quinzena."
+            sub="Quanto cada mês costuma ficar acima ou abaixo de um mês comum. Onde a procura passa do preço, há espaço para cobrar mais."
             info={
               <>
                 Procura = o maior entre as chegadas de brasileiros pelo aeroporto de Orlando (NTTO,
@@ -524,6 +293,13 @@ export function DemandaPreco({
                     fill: "currentColor",
                   }}
                 />
+                {mesSel ? (
+                  <ReferenceLine
+                    x={MESES[Number(mesSel.slice(5, 7)) - 1]!}
+                    stroke="var(--foreground)"
+                    strokeOpacity={0.6}
+                  />
+                ) : null}
                 <ChartTooltip
                   formatter={(v: number) =>
                     typeof v === "number" ? `${v > 0 ? "+" : ""}${v}% vs mês médio` : "—"
@@ -561,26 +337,6 @@ export function DemandaPreco({
               </LineChart>
             </ResponsiveContainer>
           </div>
-          {leituras.length ? (
-            <div className="space-y-1 rounded-md bg-muted/40 p-3 text-sm">
-              <p className="text-xs font-medium text-muted-foreground">O que o gráfico diz</p>
-              {leituras.map((l) => (
-                <p key={l.mes}>
-                  <b className="capitalize">{l.mes}</b>: procura {l.procura > 0 ? "+" : ""}
-                  {l.procura}% e nosso preço {l.preco > 0 ? "+" : ""}
-                  {l.preco}% sobre o mês médio
-                  {l.abaixo ? (
-                    <span className="text-warning">
-                      {" "}
-                      · o preço sobe menos que a procura: espaço para cobrar mais nesse pico
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground"> · o preço acompanha a procura</span>
-                  )}
-                </p>
-              ))}
-            </div>
-          ) : null}
           {verDados ? (
             <div className="overflow-x-auto">
               <Table>
@@ -618,7 +374,7 @@ export function DemandaPreco({
                 ? "Ocupação da frota ao longo do ano"
                 : `Ocupação de ${nomeCategoria(catQuinzena)} ao longo do ano`
             }
-            sub={`Quanto da frota fica alugada em cada quinzena (média dos anos desde fev/2024). Acima de ${Math.round(LOTADO * 100)}% a frota está lotada: a procura é maior do que conseguimos atender e o sinal aparece no preço, não aqui.`}
+            sub={`Média por quinzena desde fev/2024. A partir de ${Math.round(LOTADO * 100)}% a frota está lotada.`}
             info={
               <>
                 Ocupação = diárias vendidas ÷ carros da frota em cada dia, contando os carros que
@@ -708,6 +464,11 @@ export function DemandaPreco({
                       {quinzenas.map((x) => (
                         <Cell
                           key={x.q}
+                          fillOpacity={
+                            mesSel && Math.floor(x.q / 2) !== Number(mesSel.slice(5, 7)) - 1
+                              ? 0.3
+                              : 1
+                          }
                           fill={
                             (x.ocupacao ?? 0) >= 0.9
                               ? "var(--destructive)"
@@ -720,38 +481,6 @@ export function DemandaPreco({
                     </Bar>
                   </BarChart>
                 </ResponsiveContainer>
-              </div>
-              <div className="space-y-1 rounded-md bg-muted/40 p-3 text-sm">
-                <p className="text-xs font-medium text-muted-foreground">O que o gráfico diz</p>
-                {quinzenas.filter((x) => (x.ocupacao ?? 0) >= 0.9).length ? (
-                  <p>
-                    <b>Frota cheia ou quase</b> (90%+):{" "}
-                    {quinzenas
-                      .filter((x) => (x.ocupacao ?? 0) >= 0.9)
-                      .map(
-                        (x) =>
-                          `${x.rotulo} (${Math.round(x.ocupacao! * 100)}%, ${x.diasLotados} de ${x.dias} dias lotados)`,
-                      )
-                      .join(", ")}
-                    <span className="text-warning">
-                      {" "}
-                      · a procura aqui é maior do que conseguimos atender: dá para subir o preço
-                    </span>
-                  </p>
-                ) : null}
-                {quinzenas.filter((x) => x.ocupacao != null && x.ocupacao < 0.7).length ? (
-                  <p>
-                    <b>Sobra carro</b> (abaixo de 70%):{" "}
-                    {quinzenas
-                      .filter((x) => x.ocupacao != null && x.ocupacao < 0.7)
-                      .map((x) => `${x.rotulo} (${Math.round(x.ocupacao! * 100)}%)`)
-                      .join(", ")}
-                    <span className="text-muted-foreground">
-                      {" "}
-                      · época para promoção ou preço mais baixo
-                    </span>
-                  </p>
-                ) : null}
               </div>
             </>
           )}
@@ -847,6 +576,17 @@ export function DemandaPreco({
                   outras faixas: o preço de última hora está funcionando.
                 </p>
               )}
+              {catFaixa === TODAS && descontoUltimaHora.length ? (
+                <p className="text-xs text-muted-foreground">
+                  Onde o desconto é maior:{" "}
+                  {[...descontoUltimaHora]
+                    .sort((a, b) => a.valor - b.valor)
+                    .slice(0, 3)
+                    .map((a) => `${nomeCategoria(a.categoria)} ${varTxt(a.valor)}`)
+                    .join(", ")}
+                  .
+                </p>
+              ) : null}
             </div>
           </div>
         </Card>

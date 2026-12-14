@@ -7,6 +7,15 @@ export const gapTxt = (g: number | null) =>
 /** Valor em dólar (o HQ fatura em US$), sem centavos. */
 export const usd = (v: number | null) =>
   v == null ? "—" : `US$ ${v.toLocaleString("pt-BR", { maximumFractionDigits: 0 })}`;
+/** Cor de uma variação contra o ano passado (0,12 = +12%); até ±2% fica neutra. */
+export const tomVar = (v: number | null) =>
+  v == null
+    ? "text-muted-foreground"
+    : v > 0.02
+      ? "text-success"
+      : v < -0.02
+        ? "text-destructive"
+        : "";
 export const dataBR = (iso: string) => iso.split("-").reverse().join("/");
 
 export const LEVEL: Record<GapLevel, { card: string; text: string; label: string }> = {

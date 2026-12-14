@@ -26,7 +26,7 @@ import {
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { PeriodFilter } from "@/components/precificacao/PeriodFilter";
 import { normCategoria, rateKey } from "@/lib/categoria";
-import { usePromocoesAereas } from "@/components/precificacao/PromocoesAereas";
+import { usePromocoesAereas } from "@/components/precificacao/usePromocoesAereas";
 import { useDemandaPreco } from "@/components/precificacao/useDemandaPreco";
 import { TODAS } from "@/lib/demanda-preco";
 import type { PickupCategoria } from "@/lib/decisao";

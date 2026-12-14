@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decidir, type DecisaoEntrada } from "./decisao";
-import {
-  contarAcoes,
-  decisoesDaCelula,
-  efeitoPickupPorMes,
-  efeitoPickupTxt,
-  matrizDaFila,
-  mercadoNaFila,
-} from "./decisao-apoio";
+import { contarAcoes, decisoesDaCelula, leituraDoMes, matrizDaFila } from "./decisao-apoio";
 
 const ent = (o: Partial<DecisaoEntrada>): DecisaoEntrada => ({
   date: "2027-01-10",
@@ -42,12 +35,21 @@ describe("leituras da decisão para as abas de apoio", () => {
       { g: "manter", n: 1 },
     ]);
   });
-  it("% de mercado por categoria = média do % que a decisão usou", () => {
-    const m = mercadoNaFila(ds);
-    expect(m.map((x) => x.category)).toEqual(["SUV", "Van"]);
-    expect(m[0]!.pctMedio).toBeCloseTo((15 + 25 + 15) / 3);
-    expect(m[0]!.datasComMercado).toBe(3);
-    expect(m[1]!.pctMedio).toBeNull();
+  it("quadro do mês: avisa só quando reservas e fila apontam para lados opostos", () => {
+    const base = { precoAtrasDaProcura: false, frota: 0.8 };
+    const baixa = [
+      { g: "baixar" as const, n: 5 },
+      { g: "subir" as const, n: 2 },
+    ];
+    const sobe = [{ g: "subir" as const, n: 5 }];
+    expect(leituraDoMes({ ...base, varReservas: 0.2, acoes: baixa })?.discorda).toBe(true);
+    expect(leituraDoMes({ ...base, varReservas: -0.2, acoes: sobe })?.discorda).toBe(true);
+    expect(leituraDoMes({ ...base, varReservas: 0.05, acoes: baixa })).toBeNull();
+    expect(leituraDoMes({ ...base, varReservas: -0.2, acoes: baixa })).toBeNull();
+    expect(leituraDoMes({ ...base, varReservas: null, acoes: baixa })).toBeNull();
+    expect(
+      leituraDoMes({ varReservas: 0.2, acoes: sobe, precoAtrasDaProcura: true, frota: 0.95 }),
+    ).toEqual({ texto: expect.stringContaining("cobrar pouco"), discorda: false });
   });
   it("matriz com os sinais da própria decisão e a célula devolve as decisões", () => {
     const mx = matrizDaFila(ds);
@@ -55,13 +57,5 @@ describe("leituras da decisão para as abas de apoio", () => {
     expect(c.count).toBe(2);
     expect(decisoesDaCelula(ds, c)).toHaveLength(2);
     expect(mx.cells.find((x) => x.occ === "abaixo" && x.market === "sem-dados")!.count).toBe(1);
-  });
-  it("efeito do pickup por categoria × mês", () => {
-    const pk = { razao: 1.3, otb: 13, otbAnoAnterior: 10 };
-    const e = efeitoPickupPorMes([d({ pickupCat: pk }), d({ date: "2027-01-12", pickupCat: pk })]);
-    const x = e.get("suv|2027-01")!;
-    expect(x).toMatchObject({ datas: 2, contra: 2, favor: 0, sinal: "acima" });
-    expect(efeitoPickupTxt(x)).toContain("menos confiante em 2");
-    expect(efeitoPickupTxt(undefined)).toContain("nenhuma data");
   });
 });
