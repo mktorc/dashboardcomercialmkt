@@ -633,7 +633,7 @@ function Calendario({
                       <span className="text-xs text-muted-foreground">sem dados</span>
                     ) : (
                       <span className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
-                        <span className="text-base font-semibold leading-tight">
+                        <span className="text-sm font-semibold leading-tight sm:text-base">
                           {pct(d.atual)}
                         </span>
                         <span className={`text-xs ${lv?.text ?? "text-muted-foreground"}`}>

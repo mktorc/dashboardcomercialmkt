@@ -6,6 +6,24 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase as typedClient } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ChevronDown } from "lucide-react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip as ChartTooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   CHAVE_REGISTRO,
   TABELA_REGISTRO,
@@ -13,7 +31,7 @@ import {
 } from "@/components/precificacao/registro-sugestoes";
 import { fetchAll } from "@/lib/fetch-all";
 import { gapNaBase, referenciaNaBase } from "@/lib/decisao-pipeline";
-import { ESPERADA_ESTATISTICA, buildModel, usePace } from "@/lib/occupancy-pace";
+import { ESPERADA_ESTATISTICA, addDays, buildModel, usePace } from "@/lib/occupancy-pace";
 import { dataBR, gapTxt, usd } from "@/lib/pricing-format";
 import {
   AVALIAR_APOS_DIAS,
@@ -40,9 +58,9 @@ const GRUPO_TXT: Record<GrupoSugestao, string> = {
   "acao-comercial": "Revisar canais",
 };
 const OK_TXT: Record<GrupoSugestao, string> = {
-  baixar: "fecharam o gap",
+  baixar: "recuperaram a ocupação",
   subir: "mantiveram o ritmo",
-  "acao-comercial": "fecharam o gap",
+  "acao-comercial": "recuperaram a ocupação",
 };
 const RESULTADO_TXT = {
   fechou: "fechou o gap",
@@ -162,114 +180,302 @@ export function ResultadoDecisoes() {
       <Card className="p-6 text-sm text-destructive">Não foi possível carregar os resultados.</Card>
     );
 
-  const avaliadas = avs.filter((a) => a.status === "avaliada");
-  const aguardando = avs.filter((a) => a.status === "aguardando");
-  const proximo = aguardando.map((a) => a.liberaEm!).sort()[0] ?? null;
+  const avaliadas = avs.filter((a) => a.status === "avaliada").length;
+  const proximo =
+    avs
+      .filter((a) => a.status === "aguardando")
+      .map((a) => a.liberaEm!)
+      .sort()[0] ?? null;
+  const semResultado = proximo
+    ? `Os primeiros resultados saem em ${dataBR(proximo)}.`
+    : `Os primeiros resultados saem ${AVALIAR_APOS_DIAS} dias depois do primeiro registro.`;
 
   return (
     <div className="space-y-4">
-      {/* Uma linha de status no lugar dos parágrafos: as regras ficam no "Como avaliamos" do topo. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border bg-card/60 px-4 py-2.5 text-sm">
-        <span className="flex items-center gap-1.5">
-          <span className={`size-2 rounded-full ${ligado.data ? "bg-success" : "bg-warning"}`} />
-          {ligado.data
-            ? dados.data?.primeiroRegistro
-              ? `Registrando desde ${dataBR(dados.data.primeiroRegistro)}`
-              : "Registro ligado"
-            : "Registro desligado (falta o SQL)"}
-        </span>
-        <span className="text-muted-foreground">{avs.length} sugestões</span>
-        <span className="text-muted-foreground">{avaliadas.length} avaliadas</span>
-        <span className="text-muted-foreground">
-          {aguardando.length} aguardando
-          {proximo ? ` · próximos resultados em ${dataBR(proximo)}` : ""}
-        </span>
+      {ligado.data ? null : (
+        <p className="rounded-lg border border-warning/50 bg-warning/10 px-4 py-2.5 text-sm text-warning">
+          O registro diário das sugestões está desligado: falta rodar o SQL no Supabase.
+        </p>
+      )}
+      <Card className="space-y-3 p-4">
+        <div>
+          <p className="text-2xl font-semibold">
+            {avaliadas
+              ? `${avaliadas} de ${avs.length} sugestões já têm resultado`
+              : avs.length
+                ? `${avs.length} sugestões registradas, nenhuma com resultado ainda`
+                : "Nenhuma sugestão registrada ainda"}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {dados.data?.primeiroRegistro
+              ? `Registrando desde ${dataBR(dados.data.primeiroRegistro)}. `
+              : ""}
+            Cada sugestão é conferida {AVALIAR_APOS_DIAS} dias depois, ou na retirada, se vier
+            antes.
+          </p>
+        </div>
+        {avs.length ? <LinhaDoTempo avs={avs} hoje={pace.data?.payload.hoje ?? ""} /> : null}
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="space-y-3 p-4">
+          <h2 className="font-semibold">Seguir a sugestão deu mais certo?</h2>
+          <SeguirOuNao resumo={resumo} vazio={semResultado} />
+        </Card>
+        <Card className="space-y-3 p-4">
+          <div className="flex items-center gap-1.5">
+            <h2 className="font-semibold">Que tamanho de mudança funciona</h2>
+            <Ajuda titulo="Que tamanho de mudança funciona">
+              <p>
+                Só sugestões seguidas e já avaliadas, pela mudança que de fato foi aplicada. Se
+                cortes maiores não dão mais certo que os menores, o degrau pode descer na aba Regras
+                (e vice-versa). Espere umas 20 por barra antes de mexer.
+              </p>
+            </Ajuda>
+          </div>
+          <TamanhoDoPasso linhas={calib} vazio={semResultado} />
+        </Card>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-3">
-        {resumo.map((r) => (
-          <CartaoGrupo key={r.grupo} grupo={r.grupo} r={r} />
+      {avs.length ? <Lista avs={avs} /> : null}
+    </div>
+  );
+}
+
+const taxa = (p: Placar) => (p.n ? Math.round((p.ok / p.n) * 100) : null);
+const COR_GRUPO: Record<GrupoSugestao, string> = {
+  baixar: "var(--info)",
+  subir: "var(--success)",
+  "acao-comercial": "var(--warning)",
+};
+/** Com menos que isto a porcentagem ainda balança muito: a barra aparece apagada. */
+const AMOSTRA_MIN = 20;
+
+function Vazio({ texto }: { texto: string }) {
+  return (
+    <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+      {texto}
+    </p>
+  );
+}
+
+/** Quantas sugestões são conferidas em cada dia, por ação. Dias que já passaram, cheios; os que faltam, apagados. */
+function LinhaDoTempo({ avs, hoje }: { avs: Avaliacao[]; hoje: string }) {
+  const por = new Map<string, Record<GrupoSugestao, number>>();
+  for (const a of avs) {
+    const prazo = addDays(a.s.snapshotDate, AVALIAR_APOS_DIAS);
+    const dia = a.s.pickupDate < prazo ? a.s.pickupDate : prazo;
+    const x = por.get(dia) ?? { baixar: 0, subir: 0, "acao-comercial": 0 };
+    x[a.s.grupo]++;
+    por.set(dia, x);
+  }
+  // Os últimos 30 dias de conferência bastam: o registro cresce todo dia.
+  const dados = [...por]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-30)
+    .map(([dia, x]) => ({ dia, saiu: dia <= hoje, ...x }));
+  return (
+    <div className="space-y-2">
+      <div className="h-40 w-full">
+        <ResponsiveContainer>
+          <BarChart data={dados} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+            <XAxis
+              dataKey="dia"
+              tickFormatter={(d: string) => dataBR(d).slice(0, 5)}
+              tick={{ fontSize: 11 }}
+            />
+            <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+            <ChartTooltip
+              cursor={{ fill: "var(--muted)", opacity: 0.4 }}
+              contentStyle={{ fontSize: 12 }}
+              labelFormatter={(d: string) =>
+                `${d <= hoje ? "Conferidas em" : "Serão conferidas em"} ${dataBR(d)}`
+              }
+            />
+            {(Object.keys(COR_GRUPO) as GrupoSugestao[]).map((g) => (
+              <Bar
+                key={g}
+                dataKey={g}
+                name={GRUPO_TXT[g]}
+                stackId="dia"
+                fill={COR_GRUPO[g]}
+                isAnimationActive={false}
+              >
+                {dados.map((d) => (
+                  <Cell key={d.dia} fillOpacity={d.saiu ? 1 : 0.45} />
+                ))}
+              </Bar>
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>Sugestões por dia em que o resultado sai:</span>
+        {(Object.keys(COR_GRUPO) as GrupoSugestao[]).map((g) => (
+          <span key={g} className="flex items-center gap-1">
+            <span className="size-2 rounded-full" style={{ background: COR_GRUPO[g] }} />
+            {GRUPO_TXT[g]}
+          </span>
         ))}
       </div>
-
-      <Calibracao linhas={calib} />
-
-      {avs.length === 0 ? (
-        <Card className="p-6 text-sm text-muted-foreground">
-          Nenhuma sugestão registrada ainda. Os primeiros resultados aparecem {AVALIAR_APOS_DIAS}{" "}
-          dias depois do primeiro registro.
-        </Card>
-      ) : (
-        <>
-          <Lista avs={avs} />
-        </>
-      )}
     </div>
   );
 }
 
-function taxa(p: Placar) {
-  return p.n ? Math.round((p.ok / p.n) * 100) : null;
-}
-
-function CartaoGrupo({
-  grupo,
-  r,
-}: {
-  grupo: GrupoSugestao;
-  r: ReturnType<typeof resumir>[number];
-}) {
-  const ts = taxa(r.seguidas);
-  const tn = taxa(r.naoSeguidas);
-  const lado = (rotulo: string, p: Placar, t: number | null, cor: string) => (
-    <div className="space-y-1">
-      <div className="text-xs text-muted-foreground">{rotulo}</div>
-      <div className="text-2xl font-semibold tabular-nums">{t != null ? `${t}%` : "—"}</div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-        <div className={`h-full ${cor}`} style={{ width: `${t ?? 0}%` }} />
-      </div>
-      <div className="text-xs text-muted-foreground tabular-nums">
-        {p.n ? `${p.ok} de ${p.n}` : "nenhuma avaliada"}
-      </div>
-    </div>
-  );
+/** Uma barra de 0 a 100% com o acerto e quantas decisões estão por trás. */
+function BarraAcerto({ rotulo, p, cor }: { rotulo: string; p: Placar; cor: string }) {
+  const t = taxa(p);
   return (
-    <Card className="space-y-3 p-4 text-sm">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="font-semibold">{GRUPO_TXT[grupo]}</span>
-        <span className="text-xs text-muted-foreground">
-          {r.aguardando} aguardando
-          {r.semLeitura ? ` · ${r.semLeitura} sem leitura` : ""}
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-4">
-        {lado("Seguidas", r.seguidas, ts, "bg-success")}
-        {lado("Não seguidas", r.naoSeguidas, tn, "bg-muted-foreground/50")}
-      </div>
-      <p className="text-xs text-muted-foreground">% que {OK_TXT[grupo]}</p>
-      {ts != null && tn != null ? (
-        <p
-          className={`text-xs font-medium ${ts > tn ? "text-success" : ts < tn ? "text-warning" : "text-muted-foreground"}`}
-        >
-          {ts > tn
-            ? `Seguir rendeu +${ts - tn} p.p.`
-            : ts < tn
-              ? `Não seguir foi ${tn - ts} p.p. melhor: rever a regra`
-              : "Mesmo resultado"}
-          {r.seguidas.n + r.naoSeguidas.n < 20 ? " · amostra pequena" : ""}
-        </p>
-      ) : null}
-    </Card>
+    <div className="flex items-center gap-2 text-xs tabular-nums">
+      <span className="w-20 shrink-0 text-muted-foreground">{rotulo}</span>
+      <span className="h-4 flex-1 overflow-hidden rounded bg-muted/50">
+        <span
+          className="block h-full"
+          style={{ width: `${t ?? 0}%`, background: cor, opacity: p.n < AMOSTRA_MIN ? 0.5 : 1 }}
+        />
+      </span>
+      <span className="w-24 shrink-0">
+        {t == null ? (
+          <span className="text-muted-foreground">sem resultado</span>
+        ) : (
+          <>
+            <b className="text-sm">{t}%</b>{" "}
+            <span className="text-muted-foreground">
+              {p.ok} de {p.n}
+            </span>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
+function SeguirOuNao({ resumo, vazio }: { resumo: ReturnType<typeof resumir>; vazio: string }) {
+  if (!resumo.some((r) => r.seguidas.n || r.naoSeguidas.n)) return <Vazio texto={vazio} />;
+  return (
+    <div className="space-y-4">
+      {resumo.map((r) => {
+        const s = taxa(r.seguidas);
+        const n = taxa(r.naoSeguidas);
+        return (
+          <div key={r.grupo} className="space-y-1.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+              <span className="font-medium">
+                {GRUPO_TXT[r.grupo]}{" "}
+                <span className="text-xs font-normal text-muted-foreground">
+                  % que {OK_TXT[r.grupo]}
+                </span>
+              </span>
+              {s == null || n == null ? null : Math.min(r.seguidas.n, r.naoSeguidas.n) <
+                AMOSTRA_MIN ? (
+                <span className="text-xs text-muted-foreground">cedo para concluir</span>
+              ) : (
+                <span
+                  className={`text-xs font-medium ${s > n ? "text-success" : s < n ? "text-warning" : "text-muted-foreground"}`}
+                >
+                  {s > n
+                    ? `Seguir rendeu ${s - n} pontos a mais`
+                    : s < n
+                      ? `Não seguir foi ${n - s} pontos melhor: rever a regra`
+                      : "Mesmo resultado"}
+                </span>
+              )}
+            </div>
+            <BarraAcerto rotulo="Seguindo" p={r.seguidas} cor={COR_GRUPO[r.grupo]} />
+            <BarraAcerto rotulo="Não seguindo" p={r.naoSeguidas} cor="var(--muted-foreground)" />
+          </div>
+        );
+      })}
+      <p className="text-xs text-muted-foreground">
+        Barra apagada: menos de {AMOSTRA_MIN} decisões, ainda pode mudar bastante.
+      </p>
+    </div>
+  );
+}
+
+function TamanhoDoPasso({ linhas, vazio }: { linhas: LinhaCalibracao[]; vazio: string }) {
+  if (!linhas.some((l) => l.n)) return <Vazio texto={vazio} />;
+  return (
+    <div className="space-y-4">
+      {(["baixar", "subir"] as const).map((g) => (
+        <div key={g} className="space-y-1.5">
+          <p className="text-sm font-medium">
+            {GRUPO_TXT[g]}{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              % que deu certo, pelo tamanho da mudança
+            </span>
+          </p>
+          {linhas
+            .filter((l) => l.grupo === g)
+            .map((l) => (
+              <div
+                key={l.faixa}
+                title={
+                  l.variacaoMedia == null
+                    ? undefined
+                    : `Ocupação contra a esperada depois: ${l.variacaoMedia > 0 ? "+" : ""}${l.variacaoMedia.toFixed(1)} p.p.`
+                }
+              >
+                <BarraAcerto rotulo={l.faixa} p={l} cor={COR_GRUPO[g]} />
+              </div>
+            ))}
+        </div>
+      ))}
+    </div>
   );
 }
 
 const PAGINA = 50;
+const TODOS = "__todos__";
 
 function Lista({ avs }: { avs: Avaliacao[] }) {
   const [limite, setLimite] = useState(PAGINA);
+  const [aberta, setAberta] = useState(false);
+  const [grupo, setGrupo] = useState<string>(TODOS);
+  const [cat, setCat] = useState<string>(TODOS);
+  const lista = avs.filter(
+    (a) => (grupo === TODOS || a.s.grupo === grupo) && (cat === TODOS || a.s.category === cat),
+  );
+  if (!aberta)
+    return (
+      <button
+        type="button"
+        aria-expanded={false}
+        onClick={() => setAberta(true)}
+        className="inline-flex items-center gap-1 text-sm font-medium text-link hover:underline"
+      >
+        <ChevronDown className="size-4" aria-hidden /> Ver as {avs.length} sugestões, uma a uma
+      </button>
+    );
   return (
     <Card className="space-y-3 p-4">
-      <h2 className="font-semibold">Sugestões</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-expanded
+          onClick={() => setAberta(false)}
+          className="inline-flex items-center gap-1 text-sm font-medium text-link hover:underline"
+        >
+          <ChevronDown className="size-4 rotate-180" aria-hidden /> Esconder as sugestões
+        </button>
+        <div className="flex flex-wrap gap-2">
+          <Escolha
+            rotulo="Ação"
+            value={grupo}
+            onChange={(v) => (setGrupo(v), setLimite(PAGINA))}
+            todos="Todas as ações"
+            opcoes={Object.entries(GRUPO_TXT)}
+          />
+          <Escolha
+            rotulo="Categoria"
+            value={cat}
+            onChange={(v) => (setCat(v), setLimite(PAGINA))}
+            todos="Todas as categorias"
+            opcoes={[...new Set(avs.map((a) => a.s.category))].sort().map((c) => [c, c])}
+          />
+        </div>
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[820px] text-sm">
           <thead className="text-left text-xs text-muted-foreground">
@@ -285,7 +491,7 @@ function Lista({ avs }: { avs: Avaliacao[] }) {
             </tr>
           </thead>
           <tbody>
-            {avs.slice(0, limite).map((a) => (
+            {lista.slice(0, limite).map((a) => (
               <tr
                 key={`${a.s.snapshotDate}|${a.s.pickupDate}|${a.s.category}|${a.s.grupo}`}
                 className="border-t border-border"
@@ -321,12 +527,42 @@ function Lista({ avs }: { avs: Avaliacao[] }) {
           </tbody>
         </table>
       </div>
-      {avs.length > limite ? (
+      {lista.length > limite ? (
         <Button size="sm" variant="outline" onClick={() => setLimite((n) => n + PAGINA)}>
-          Mostrar mais ({avs.length - limite} restantes)
+          Mostrar mais ({lista.length - limite} restantes)
         </Button>
       ) : null}
     </Card>
+  );
+}
+
+function Escolha({
+  rotulo,
+  value,
+  onChange,
+  todos,
+  opcoes,
+}: {
+  rotulo: string;
+  value: string;
+  onChange: (v: string) => void;
+  todos: string;
+  opcoes: [string, string][];
+}) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger className="w-48" aria-label={rotulo}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={TODOS}>{todos}</SelectItem>
+        {opcoes.map(([v, t]) => (
+          <SelectItem key={v} value={v}>
+            {t}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -341,55 +577,5 @@ function Status({ a }: { a: Avaliacao }) {
     <span className={deuCerto(a) ? "font-medium text-success" : "font-medium text-warning"}>
       {RESULTADO_TXT[a.resultado!]}
     </span>
-  );
-}
-
-/** Quanto cada tamanho de mudança trouxe: base para ajustar os degraus na aba Regras. */
-function Calibracao({ linhas }: { linhas: LinhaCalibracao[] }) {
-  const total = linhas.reduce((a, l) => a + l.n, 0);
-  return (
-    <Card className="space-y-2 p-4 text-sm">
-      <div className="flex items-center gap-1.5">
-        <h2 className="font-semibold">Tamanho do passo × resultado</h2>
-        <Ajuda titulo="Tamanho do passo × resultado">
-          <p>
-            Só sugestões seguidas e já avaliadas, pela mudança que de fato foi aplicada. Se cortes
-            maiores não fecham mais que os menores, o degrau pode descer na aba Regras (e
-            vice-versa).
-          </p>
-        </Ajuda>
-      </div>
-      {total < 20 ? (
-        <p className="text-xs text-muted-foreground">
-          Amostra pequena: espere umas 20 por linha antes de mexer.
-        </p>
-      ) : null}
-      <table className="w-full text-xs tabular-nums">
-        <thead className="text-muted-foreground">
-          <tr className="text-left">
-            <th className="py-1 font-normal">Ação</th>
-            <th className="font-normal">Mudança aplicada</th>
-            <th className="font-normal">Decisões</th>
-            <th className="font-normal">Deram certo</th>
-            <th className="font-normal">Ocupação vs meta depois</th>
-          </tr>
-        </thead>
-        <tbody>
-          {linhas.map((l) => (
-            <tr key={`${l.grupo}|${l.faixa}`} className="border-t border-border">
-              <td className="py-1">{l.grupo === "baixar" ? "Baixar" : "Subir"}</td>
-              <td>{l.faixa}</td>
-              <td>{l.n}</td>
-              <td>{l.n ? `${Math.round((l.ok / l.n) * 100)}%` : "—"}</td>
-              <td>
-                {l.variacaoMedia == null
-                  ? "—"
-                  : `${l.variacaoMedia > 0 ? "+" : ""}${l.variacaoMedia.toFixed(1)} p.p.`}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Card>
   );
 }
