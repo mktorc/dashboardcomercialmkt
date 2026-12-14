@@ -18,9 +18,12 @@ const TABELAS = [
 ] as const;
 /** Base diária da ocupação da Precificação (~1,7 MB): a parte que muda a cada reserva é lida à parte (occupancy-live.ts). */
 export const CHAVE_RITMO_PUBLICADO = "ritmo-publicado";
+/** Todas as reservas da aba Demanda & Preço: a cada aviso só as que mudaram são lidas por cima (useDemandaPreco.ts). */
+export const CHAVE_DEMANDA_BASE = "demanda-preco-base";
 /** Cargas pesadas que nenhum webhook muda (coletas e publicações, poucas vezes por dia): cada uma se renova no seu próprio ritmo. */
 const FORA_DO_AO_VIVO = new Set<unknown>([
   CHAVE_RITMO_PUBLICADO,
+  CHAVE_DEMANDA_BASE,
   "competitor-snapshots",
   "our-rate-snapshots",
   "promocoes-aereas-datas",

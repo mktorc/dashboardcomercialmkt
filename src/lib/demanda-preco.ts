@@ -48,7 +48,26 @@ export type ReservaRow = {
   rack_rate: number | null;
   discount_amount: number;
   pick_up_location_id: number | null;
+  /** Última mudança avisada pelo HQ. */
+  webhook_at?: string | null;
 };
+
+/** Reservas da base com as que mudaram depois dela por cima: a mudada troca de lugar com a antiga, a nova entra no fim. */
+export function juntarMudancas(base: ReservaRow[], mudadas: ReservaRow[]): ReservaRow[] {
+  const novas = new Map(mudadas.map((r) => [r.reservation_id, r]));
+  const out = base.map((r) => {
+    const n = novas.get(r.reservation_id);
+    novas.delete(r.reservation_id);
+    return n ?? r;
+  });
+  return [...out, ...novas.values()];
+}
+
+/** A partir de quando buscar mudanças: 5 min antes da última da base, que é lida em páginas enquanto o HQ continua avisando. */
+export function desdeQuando(base: ReservaRow[]): string {
+  const ultima = Math.max(0, ...base.map((r) => (r.webhook_at ? Date.parse(r.webhook_at) : 0)));
+  return new Date(Math.max(0, ultima - 5 * 60_000)).toISOString();
+}
 
 export type NttoRow = {
   mes: string; // AAAA-MM-01

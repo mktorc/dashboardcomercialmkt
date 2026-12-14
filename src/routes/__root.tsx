@@ -131,7 +131,12 @@ function RootComponent() {
   }, []);
   useEffect(() => persistirConsultas(queryClient), [queryClient]);
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    let usuario: string | null = null;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      const anterior = usuario;
+      usuario = session?.user.id ?? null;
+      // O Supabase repete SIGNED_IN toda vez que a aba volta a ficar visível: mesmo usuário não é login novo.
+      if (event === "SIGNED_IN" && usuario === anterior) return;
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       // Ao sair, apaga os dados guardados no navegador.
       if (event === "SIGNED_OUT") void limparCacheLocal();
