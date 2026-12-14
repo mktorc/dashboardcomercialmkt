@@ -33,6 +33,17 @@ import {
 import { guardPage } from "@/lib/roles";
 import { SyncButton } from "@/components/dashboard/SyncButton";
 import { InfoPopover, KpiCard } from "@/components/dashboard/KpiCard";
+import { SectionHeading } from "@/components/dashboard/SectionHeading";
+import { SortHeader } from "@/components/dashboard/SortHeader";
+import {
+  axis,
+  CHART_PRIMARY,
+  CHART_SECONDARY,
+  colorByName,
+  legendProps,
+  tooltipStyle,
+  usdAxis,
+} from "@/components/dashboard/chart-theme";
 import { Card } from "@/components/ui/card";
 import { PeriodoPicker } from "@/components/PeriodoPicker";
 import { Input } from "@/components/ui/input";
@@ -89,25 +100,7 @@ export const Route = createFileRoute("/_authenticated/comercial")({
   component: () => <ComercialPage />,
 });
 
-const COLORS = [
-  "#44E500",
-  "#2f9c5a",
-  "#9be870",
-  "#0f7a3d",
-  "#c6f5a8",
-  "#5fbf86",
-  "#e8f9d9",
-  "#1d5e38",
-  "#7ad64a",
-  "#3fae6a",
-];
-const axis = { stroke: "oklch(0.74 0.03 150)", fontSize: 12 };
-const tooltipStyle = {
-  background: "oklch(0.22 0.03 155)",
-  border: "1px solid oklch(0.34 0.045 155)",
-  borderRadius: 12,
-  color: "#fff",
-};
+const FALHOU = "Não foi possível carregar.";
 const ymd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const comparison = (value: number, base = "mês anterior") =>
@@ -118,15 +111,6 @@ const duration = (minutes: number) =>
   minutes < 60
     ? `${Math.round(minutes)} min`
     : `${(minutes / 60).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
-
-function SectionHeading({ title, description }: { title: string; description: string }) {
-  return (
-    <div className="flex flex-col gap-0.5 border-l-2 border-accent pl-3 pt-2 first:pt-0">
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">{title}</h2>
-      <p className="text-sm text-muted-foreground">{description}</p>
-    </div>
-  );
-}
 
 function MonthlySwitcher({ options }: { options: { label: string; chart: ReactNode }[] }) {
   const [index, setIndex] = useState(0);
@@ -144,7 +128,7 @@ function MonthlySwitcher({ options }: { options: { label: string; chart: ReactNo
             aria-selected={i === index}
             size="sm"
             variant={i === index ? "default" : "outline"}
-            className="h-8 rounded-full px-3"
+            className="h-8 px-3"
             onClick={() => setIndex(i)}
           >
             {option.label}
@@ -171,7 +155,7 @@ type SortKey = keyof Pick<
 >;
 
 export function ComercialPage({
-  title = "Gerencial",
+  title = "Comercial Gerencial",
   active = "comercial",
   publicView = false,
 }: {
@@ -255,6 +239,10 @@ export function ComercialPage({
     enabled: active === "comercial" || active === "comercial-operacional",
   });
   const k = view?.kpis;
+  const sellerColor = colorByName([
+    ...(view?.dailyOpportunityKeys ?? []),
+    ...(view?.dailyRevenueKeys ?? []),
+  ]);
   const cardGoals = revenueAndTicketGoals(teamData?.goals ?? [], from, to);
   const revenuePace = expectedRevenueByDate(teamData?.goals ?? [], from, to);
   const monthProgressPercent = monthProgress(to) * 100;
@@ -373,9 +361,9 @@ export function ComercialPage({
   ].sort((x, y) => y.oportunidades - x.oportunidades);
   const [noSellerOpen, setNoSellerOpen] = useState(false);
   const operationalCardClass = "min-h-[190px] h-full w-full flex flex-col justify-between";
-  const compactOperationalCardClass = "h-[200px] w-full px-3 py-2 flex flex-col justify-between";
-  const occupancyCardClass = "h-[160px] w-full px-3 py-2 flex flex-col justify-between";
-  const firstRowOperationalCardClass = "h-[160px] w-full p-3 flex flex-col justify-start";
+  const compactOperationalCardClass = "min-h-[224px] w-full p-4 flex flex-col justify-between";
+  const occupancyCardClass = "min-h-[180px] w-full p-4 flex flex-col justify-between";
+  const firstRowOperationalCardClass = "min-h-[180px] w-full p-4 flex flex-col justify-start";
   const operationalSellerChartHeight = chartH;
 
   const opportunityCard = (
@@ -403,11 +391,7 @@ export function ComercialPage({
     />
   );
   const noTaskCard = (
-    <Button
-      variant="ghost"
-      className="block h-[160px] w-full whitespace-normal p-0 text-left hover:bg-transparent [&>div]:h-full"
-      onClick={() => setNoTaskOpen(true)}
-    >
+    <div className="relative">
       <KpiCard
         icon={ClipboardX}
         label="Oportunidades sem tarefas"
@@ -420,13 +404,19 @@ export function ComercialPage({
             : undefined
         }
         value={activeOppsData ? noTaskList.length.toLocaleString("pt-BR") : "—"}
-        highlight
         footer="Leads ativos na base, sem filtro de datas"
         compact
         tight
         className={firstRowOperationalCardClass}
       />
-    </Button>
+      {/* Começa abaixo do título: os botões de ajuda do card ficam livres. */}
+      <button
+        type="button"
+        aria-label="Ver oportunidades sem tarefas"
+        onClick={() => setNoTaskOpen(true)}
+        className="absolute inset-x-0 bottom-0 top-10 cursor-pointer rounded-b-xl transition-colors hover:bg-accent/5"
+      />
+    </div>
   );
   const revenueCard = (
     <KpiCard
@@ -442,20 +432,28 @@ export function ComercialPage({
       }
       value={k ? brl(k.faturamento) : "—"}
       hint={k ? comparison(k.faturamentoVar) : undefined}
-      goal={{
-        actual: k?.faturamento ?? 0,
-        target: cardGoals.revenue,
-        label: brl(cardGoals.revenue),
-      }}
-      pace={{
-        expected: brl(revenuePace),
-        actual: brl(k?.faturamento ?? 0),
-        monthPercent: monthProgressPercent,
-        delta: {
-          label: `${paceDelta >= 0 ? "+" : "−"}${brl(Math.abs(paceDelta))} ${paceDelta >= 0 ? "acima" : "abaixo"}`,
-          positive: paceDelta >= 0,
-        },
-      }}
+      goal={
+        k
+          ? {
+              actual: k.faturamento,
+              target: cardGoals.revenue,
+              label: brl(cardGoals.revenue),
+            }
+          : undefined
+      }
+      pace={
+        k
+          ? {
+              expected: brl(revenuePace),
+              actual: brl(k.faturamento),
+              monthPercent: monthProgressPercent,
+              delta: {
+                label: `${paceDelta >= 0 ? "+" : "−"}${brl(Math.abs(paceDelta))} ${paceDelta >= 0 ? "acima" : "abaixo"}`,
+                positive: paceDelta >= 0,
+              },
+            }
+          : undefined
+      }
       compact
       aligned
       className={compactOperationalCardClass}
@@ -473,17 +471,19 @@ export function ComercialPage({
       }
       value={k ? brl(k.ticket) : "—"}
       hint={k ? comparison(k.ticketVar) : undefined}
-      goal={{
-        actual: k?.ticket ?? 0,
-        target: cardGoals.ticket,
-        label: brl(cardGoals.ticket),
-        badge: k
+      goal={
+        k
           ? {
-              text: `${ticketGoalDelta >= 0 ? "+" : "−"}${brl(Math.abs(ticketGoalDelta))}`,
-              caption: ticketGoalDelta >= 0 ? "acima da meta" : "abaixo da meta",
+              actual: k.ticket,
+              target: cardGoals.ticket,
+              label: brl(cardGoals.ticket),
+              badge: {
+                text: `${ticketGoalDelta >= 0 ? "+" : "−"}${brl(Math.abs(ticketGoalDelta))}`,
+                caption: ticketGoalDelta >= 0 ? "acima da meta" : "abaixo da meta",
+              },
             }
-          : undefined,
-      }}
+          : undefined
+      }
       compact
       aligned
       className={compactOperationalCardClass}
@@ -509,13 +509,17 @@ export function ComercialPage({
             : `${k.descontoYearDiff >= 0 ? "+" : ""}${k.descontoYearDiff.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} p.p. vs. ano anterior`
           : undefined
       }
-      goal={{
-        actual: k?.descontoPct,
-        target: cardGoals.discount,
-        label: pct(cardGoals.discount),
-        kind: "limit",
-        unit: "pp",
-      }}
+      goal={
+        k
+          ? {
+              actual: k.descontoPct,
+              target: cardGoals.discount,
+              label: pct(cardGoals.discount),
+              kind: "limit",
+              unit: "pp",
+            }
+          : undefined
+      }
       compact
       aligned
       className={compactOperationalCardClass}
@@ -535,13 +539,16 @@ export function ComercialPage({
       }
       value={k ? pct(k.conversao) : "—"}
       hint={k ? comparisonPp(k.conversaoDiffPp) : undefined}
-      highlight
-      goal={{
-        actual: k?.conversao,
-        target: cardGoals.conversion,
-        label: pct(cardGoals.conversion),
-        unit: "pp",
-      }}
+      goal={
+        k
+          ? {
+              actual: k.conversao,
+              target: cardGoals.conversion,
+              label: pct(cardGoals.conversion),
+              unit: "pp",
+            }
+          : undefined
+      }
       compact
       tight
       className={firstRowOperationalCardClass}
@@ -584,7 +591,6 @@ export function ComercialPage({
                     ? undefined
                     : comparisonPp(occupancyVariation, "ano anterior")
                 }
-                highlight={index === 0}
                 compact
                 aligned
                 help={
@@ -595,12 +601,16 @@ export function ComercialPage({
                     ? undefined
                     : `Ocupação de ${occupancyMonth.split("-").reverse().join("/")}: ${pct(occupancyRate)}${occupancyTarget ? ` (meta ${pct(occupancyTarget)})` : ""}`
                 }
-                goal={{
-                  actual: occupancyRate,
-                  target: occupancyTarget,
-                  label: pct(occupancyTarget ?? 0),
-                  unit: "pp",
-                }}
+                goal={
+                  occupancyRate === undefined || !data
+                    ? undefined
+                    : {
+                        actual: occupancyRate,
+                        target: occupancyTarget,
+                        label: pct(occupancyTarget ?? 0),
+                        unit: "pp",
+                      }
+                }
                 className={occupancyCardClass}
               />
             );
@@ -646,23 +656,8 @@ export function ComercialPage({
       };
     });
 
-  const Th = ({ k: key, label, left }: { k: SortKey; label: string; left?: boolean }) => (
-    <th className={`px-4 py-3 font-medium ${left ? "text-left" : "text-right"}`}>
-      <button
-        className="inline-flex items-center gap-1 hover:text-foreground"
-        onClick={() =>
-          setSort((s) => ({ key, dir: s.key === key ? ((s.dir * -1) as 1 | -1) : -1 }))
-        }
-      >
-        {label}
-        <ArrowUpDown className={`size-3 ${sort.key === key ? "text-accent" : ""}`} />
-      </button>
-      {COLUMN_HELP[label] ? (
-        <span className="ml-1 inline-flex align-middle">
-          <InfoPopover icon={CircleHelp} ariaLabel={`O que é ${label}`} text={COLUMN_HELP[label]} />
-        </span>
-      ) : null}
-    </th>
+  const Th = (props: { k: SortKey; label: string; left?: boolean; className?: string }) => (
+    <SortHeader {...props} help={COLUMN_HELP[props.label] ?? ""} sort={sort} onSort={setSort} />
   );
 
   return (
@@ -674,7 +669,9 @@ export function ComercialPage({
         >
           <div>
             <h1 className="text-xl font-semibold text-foreground">{title}</h1>
-            <p className="text-sm text-foreground/70">Equipe de vendas — ClickMassa + HQ Rentals</p>
+            <p className="text-sm text-foreground/70">
+              Equipe de vendas, com dados do ClickMassa e do HQ Rentals
+            </p>
           </div>
           <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
             <Button asChild variant="outline" size="sm" className="h-9">
@@ -744,13 +741,15 @@ export function ComercialPage({
                 />
               )
             ) : (
-              <Card className="p-4 text-sm text-muted-foreground">Carregando metas…</Card>
+              <Card className="p-4 text-sm text-muted-foreground">
+                {error ? FALHOU : "Carregando metas…"}
+              </Card>
             )
           ) : (
             <>
               <SectionHeading
                 title="Resultado do período"
-                description="Faturamento, ticket e desconto comparados com a meta do mês."
+                hint="Faturamento, ticket e desconto comparados com a meta do mês."
               />
               <section className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
                 <div className="space-y-4">
@@ -801,7 +800,7 @@ export function ComercialPage({
                 <>
                   <SectionHeading
                     title="Ocupação da frota"
-                    description="Mês atual e os dois seguintes, contra o mesmo mês do ano passado."
+                    hint="Mês atual e os dois seguintes, contra o mesmo mês do ano passado."
                   />
                   <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
                     {occupancyCards}
@@ -810,7 +809,7 @@ export function ComercialPage({
               ) : null}
               <SectionHeading
                 title="Funil e acompanhamento"
-                description="Oportunidades, conversão e tarefas que precisam de atenção da equipe."
+                hint="Oportunidades, conversão e tarefas que precisam de atenção da equipe."
               />
               <section className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
                 <div className="space-y-4">
@@ -819,6 +818,7 @@ export function ComercialPage({
                     data={opportunityRows}
                     height={operationalSellerChartHeight}
                     loading={isLoading && !error}
+                    failed={!!error}
                     compare
                     expandable
                   />
@@ -827,6 +827,8 @@ export function ComercialPage({
                   {noTaskCard}
                   <NoTaskBySellerChart
                     data={noTaskRows}
+                    loading={!activeOppsData && !error}
+                    failed={!!error}
                     height={operationalSellerChartHeight}
                     expandable
                   />
@@ -837,6 +839,7 @@ export function ComercialPage({
                     data={allTimeOpportunityRows}
                     height={operationalSellerChartHeight}
                     loading={isLoading && !error}
+                    failed={!!error}
                     expandable
                     onSelect={(key) => {
                       if (key === "__none") setNoSellerOpen(true);
@@ -848,11 +851,13 @@ export function ComercialPage({
                     totalLabel="Oportunidades com tarefa em atraso"
                     onTotalClick={() => setOverdueOpen(true)}
                     data={overdueRows}
+                    loading={!activeOppsData && !error}
+                    failed={!!error}
                     height={operationalSellerChartHeight}
                     expandable
                     title="Oportunidades com tarefas em atraso por vendedor"
                     metric="Com tarefa atrasada"
-                    color="#B91C1C"
+                    color="var(--destructive)"
                   />
                 </div>
               </section>
@@ -861,12 +866,15 @@ export function ComercialPage({
                 <>
                   <SectionHeading
                     title="Ritmo diário por vendedor"
-                    description="Como cada vendedor evoluiu dia a dia no período escolhido."
+                    hint="Como cada vendedor evoluiu dia a dia no período escolhido."
                   />
                   <SellerLineChart
                     title="Oportunidades por vendedor por dia"
                     data={view?.dailyOpportunitiesBySeller ?? []}
                     series={view?.dailyOpportunityKeys ?? []}
+                    colorOf={sellerColor}
+                    loading={isLoading && !error}
+                    failed={!!error}
                     expandable
                   />
                   <SellerLineChart
@@ -874,6 +882,9 @@ export function ComercialPage({
                     subtitle="Cada linha representa um vendedor por dia no período selecionado, pela data de criação da reserva."
                     data={view?.dailyRevenueBySeller ?? []}
                     series={view?.dailyRevenueKeys ?? []}
+                    colorOf={sellerColor}
+                    loading={isLoading && !error}
+                    failed={!!error}
                     currency
                     expandable
                   />
@@ -883,7 +894,7 @@ export function ComercialPage({
               {active === "comercial" ? (
                 <SectionHeading
                   title="Histórico mensal"
-                  description="Cada mês do período ao lado do mesmo mês do ano anterior."
+                  hint="Cada mês do período ao lado do mesmo mês do ano anterior."
                 />
               ) : null}
               {active === "comercial" ? (
@@ -999,14 +1010,12 @@ export function ComercialPage({
               ) : null}
 
               {view?.revenueBreakdown ? (
-                <Card className="p-5">
-                  <RevenueBreakdownChart data={view.revenueBreakdown} />
-                </Card>
+                <RevenueBreakdownChart data={view.revenueBreakdown} />
               ) : null}
 
               <SectionHeading
                 title="Equipe"
-                description="Números de cada vendedor no período. Clique no título da coluna para ordenar."
+                hint="Números de cada vendedor no período. Clique no título da coluna para ordenar."
               />
               <Card className="overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
@@ -1043,9 +1052,9 @@ export function ComercialPage({
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[1000px] text-sm">
-                    <thead className="bg-secondary/60 text-xs uppercase tracking-wide text-muted-foreground">
+                    <thead className="bg-secondary/60 text-xs text-muted-foreground">
                       <tr>
-                        <Th k="name" label="Vendedor" left />
+                        <Th k="name" label="Vendedor" left className="pl-5" />
                         <Th k="oportunidades" label="Oportunidades" />
                         <Th k="tasksTotal" label="Tarefas totais" />
                         <Th k="overdue" label="Atrasadas" />
@@ -1054,26 +1063,26 @@ export function ComercialPage({
                         <Th k="reservas" label="Reservas" />
                         <Th k="conversao" label="Conversão" />
                         <Th k="ticket" label="Ticket médio" />
-                        <Th k="faturamento" label="Valor fechado" />
+                        <Th k="faturamento" label="Valor fechado" className="pr-5" />
                       </tr>
                     </thead>
                     <tbody>
                       {tableRows.map((r) => (
-                        <tr key={r.key} className="border-t border-border">
-                          <td className="px-4 py-3 font-medium text-foreground">{r.name}</td>
-                          <td className="px-4 py-3 text-right">
+                        <tr key={r.key} className="border-t border-border/60">
+                          <td className="py-3 pl-5 pr-3 font-medium text-foreground">{r.name}</td>
+                          <td className="px-3 py-3 text-right">
                             {r.oportunidades.toLocaleString("pt-BR")}
                           </td>
-                          <td className="px-4 py-3 text-right">{r.tasksTotal}</td>
-                          <td className="px-4 py-3 text-right">{r.overdue}</td>
-                          <td className="px-4 py-3 text-right">{r.done}</td>
-                          <td className="px-4 py-3 text-right">{r.noTask}</td>
-                          <td className="px-4 py-3 text-right">{r.reservas}</td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-3 py-3 text-right">{r.tasksTotal}</td>
+                          <td className="px-3 py-3 text-right">{r.overdue}</td>
+                          <td className="px-3 py-3 text-right">{r.done}</td>
+                          <td className="px-3 py-3 text-right">{r.noTask}</td>
+                          <td className="px-3 py-3 text-right">{r.reservas}</td>
+                          <td className="px-3 py-3 text-right">
                             {r.key === "venda_direta" ? "—" : pct(r.conversao)}
                           </td>
-                          <td className="px-4 py-3 text-right">{brl(r.ticket)}</td>
-                          <td className="px-4 py-3 text-right font-medium text-accent">
+                          <td className="px-3 py-3 text-right">{brl(r.ticket)}</td>
+                          <td className="py-3 pl-3 pr-5 text-right font-medium text-foreground">
                             {brl(r.faturamento)}
                           </td>
                         </tr>
@@ -1081,7 +1090,7 @@ export function ComercialPage({
                       {!tableRows.length ? (
                         <tr>
                           <td colSpan={10} className="px-5 py-10 text-center text-muted-foreground">
-                            {isLoading ? "Carregando…" : "Nenhum dado no período."}
+                            {error ? FALHOU : isLoading ? "Carregando…" : "Nenhum dado no período."}
                           </td>
                         </tr>
                       ) : null}
@@ -1092,7 +1101,7 @@ export function ComercialPage({
               {active === "comercial-operacional" && view ? (
                 <SectionHeading
                   title="Comissão"
-                  description="Simulação da remuneração variável de cada vendedor no período."
+                  hint="Simulação da remuneração variável de cada vendedor no período."
                 />
               ) : null}
               {active === "comercial-operacional" && view ? (
@@ -1114,7 +1123,7 @@ export function ComercialPage({
             </DialogTitle>
           </DialogHeader>
           <table className="w-full text-sm">
-            <thead className="text-xs uppercase text-muted-foreground">
+            <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 text-left">Criado em</th>
                 <th className="py-2 text-left">Contato</th>
@@ -1142,7 +1151,7 @@ export function ComercialPage({
             <DialogTitle>Oportunidades sem tarefa ({noTaskList.length})</DialogTitle>
           </DialogHeader>
           <table className="w-full text-sm">
-            <thead className="text-xs uppercase text-muted-foreground">
+            <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 text-left">Criado em</th>
                 <th className="py-2 text-left">Contato</th>
@@ -1172,7 +1181,7 @@ export function ComercialPage({
             <DialogTitle>Oportunidades com tarefa em atraso ({overdueTotal})</DialogTitle>
           </DialogHeader>
           <table className="w-full text-sm">
-            <thead className="text-xs uppercase text-muted-foreground">
+            <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="py-2 text-left">Criado em</th>
                 <th className="py-2 text-left">Contato</th>
@@ -1257,7 +1266,11 @@ function MonthlyBarChart({
       render={(expanded) => (
         <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : 284, minHeight: 0 }}>
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 22, right: 24, left: 0, bottom: 8 }}>
+            <BarChart
+              data={data}
+              maxBarSize={112}
+              margin={{ top: 22, right: 24, left: 0, bottom: 8 }}
+            >
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis
                 dataKey={dataKey === "rate" ? "label" : "mes"}
@@ -1269,26 +1282,24 @@ function MonthlyBarChart({
                 {...axis}
                 allowDecimals={!integerAxis}
                 tickFormatter={(value: number) =>
-                  currencyAxis && dataKey === "faturamento"
-                    ? `$${Math.round(value / 1000)}k`
-                    : currencyAxis
-                      ? `$${Math.round(value).toLocaleString("pt-BR")}`
-                      : percentageAxis || dataKey === "rate" || dataKey === "conversao"
-                        ? `${Math.round(value * 100)}%`
-                        : value.toLocaleString("pt-BR")
+                  currencyAxis
+                    ? usdAxis(value)
+                    : percentageAxis || dataKey === "rate" || dataKey === "conversao"
+                      ? `${Math.round(value * 100)}%`
+                      : value.toLocaleString("pt-BR")
                 }
               />
               <Tooltip
                 contentStyle={tooltipStyle}
                 formatter={(value: number, name: string) => [formatter(value), name]}
               />
-              {comparisonKey ? <Legend /> : null}
+              {comparisonKey ? <Legend {...legendProps} /> : null}
               {comparisonKey ? (
                 <Bar
                   isAnimationActive={false}
                   dataKey={comparisonKey}
                   name={comparisonName}
-                  fill="#2f9c5a"
+                  fill={CHART_SECONDARY}
                   radius={[4, 4, 0, 0]}
                 />
               ) : null}
@@ -1296,7 +1307,7 @@ function MonthlyBarChart({
                 isAnimationActive={false}
                 dataKey={dataKey}
                 name={valueName}
-                fill="#44E500"
+                fill={CHART_PRIMARY}
                 radius={[4, 4, 0, 0]}
               >
                 {comparisonKey ? (
@@ -1317,7 +1328,7 @@ function MonthlyBarChart({
                           textAnchor="middle"
                           fontSize={11}
                           fontWeight={600}
-                          fill={good ? "#44E500" : "#ef4444"}
+                          fill={good ? CHART_PRIMARY : "var(--destructive)"}
                         >
                           {`${variation > 0 ? "+" : ""}${variation.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${isRatio ? " p.p." : "%"}`}
                         </text>
@@ -1365,6 +1376,7 @@ function OpportunitySellerChart({
   data,
   height,
   loading,
+  failed = false,
   compare = false,
   expandable = true,
   onSelect,
@@ -1374,6 +1386,7 @@ function OpportunitySellerChart({
   onSelect?: ((key: string) => void) | undefined;
   height: number;
   loading: boolean;
+  failed?: boolean;
   compare?: boolean;
   expandable?: boolean;
 }) {
@@ -1408,7 +1421,7 @@ function OpportunitySellerChart({
                 layout="vertical"
                 margin={{ top: 10, right: 56, left: 0, bottom: 8 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.34 0.045 155)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis type="number" {...axis} allowDecimals={false} />
                 <YAxis
                   type="category"
@@ -1441,7 +1454,7 @@ function OpportunitySellerChart({
                   isAnimationActive={false}
                   dataKey="oportunidades"
                   name="Oportunidades"
-                  fill="#44E500"
+                  fill={CHART_PRIMARY}
                   radius={[0, 4, 4, 0]}
                   {...(onSelect
                     ? {
@@ -1461,7 +1474,7 @@ function OpportunitySellerChart({
                     isAnimationActive={false}
                     dataKey="reservas"
                     name="Reservas concluídas"
-                    fill="#2f9c5a"
+                    fill={CHART_SECONDARY}
                     radius={[0, 4, 4, 0]}
                     {...(onSelect
                       ? {
@@ -1484,9 +1497,9 @@ function OpportunitySellerChart({
         ) : (
           <div
             className="mt-4 flex items-center justify-center text-sm text-muted-foreground"
-            style={{ height: expanded ? "70vh" : 248 }}
+            style={{ height: expanded ? "70vh" : height }}
           >
-            {loading ? "Carregando..." : "Nenhuma oportunidade no período."}
+            {failed ? FALHOU : loading ? "Carregando..." : "Nenhuma oportunidade no período."}
           </div>
         )
       }
@@ -1500,7 +1513,9 @@ function NoTaskBySellerChart({
   expandable = true,
   title = "Oportunidades sem tarefas por vendedor",
   metric = "Sem tarefas",
-  color = "#44E500",
+  color = CHART_PRIMARY,
+  loading = false,
+  failed = false,
   totalLabel,
   onTotalClick,
 }: {
@@ -1512,6 +1527,8 @@ function NoTaskBySellerChart({
   title?: string;
   metric?: string;
   color?: string;
+  loading?: boolean;
+  failed?: boolean;
 }) {
   const total = data.reduce((sum, row) => sum + row.noTask, 0);
   const chartData = data.map((row) => ({
@@ -1537,10 +1554,10 @@ function NoTaskBySellerChart({
                 onClick={onTotalClick}
                 className="mt-3 flex items-baseline gap-3 rounded-lg border border-border/60 px-4 py-2 text-left hover:bg-muted/30"
               >
-                <span className="text-3xl font-semibold" style={{ color: "#44E500" }}>
+                <span className="text-3xl font-semibold text-foreground">
                   {total.toLocaleString("pt-BR")}
                 </span>
-                <span className="text-xs uppercase tracking-wide text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {totalLabel} · soma dos vendedores
                 </span>
               </button>
@@ -1555,7 +1572,7 @@ function NoTaskBySellerChart({
                   layout="vertical"
                   margin={{ top: 10, right: 56, left: 0, bottom: 8 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.34 0.045 155)" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis type="number" {...axis} allowDecimals={false} />
                   <YAxis
                     type="category"
@@ -1601,9 +1618,9 @@ function NoTaskBySellerChart({
         ) : (
           <div
             className="mt-4 flex items-center justify-center text-sm text-muted-foreground"
-            style={{ height: expanded ? "70vh" : 248 }}
+            style={{ height: expanded ? "70vh" : height }}
           >
-            Nenhuma oportunidade encontrada.
+            {failed ? FALHOU : loading ? "Carregando..." : "Nenhuma oportunidade encontrada."}
           </div>
         )
       }
@@ -1617,6 +1634,9 @@ function SellerLineChart({
   data,
   dataKey = "dia",
   series,
+  colorOf,
+  loading = false,
+  failed = false,
   currency = false,
   expandable = true,
 }: {
@@ -1625,6 +1645,9 @@ function SellerLineChart({
   data: Record<string, string | number>[];
   dataKey?: string;
   series: string[];
+  colorOf: (name: string) => string;
+  loading?: boolean;
+  failed?: boolean;
   currency?: boolean;
   expandable?: boolean;
 }) {
@@ -1657,13 +1680,13 @@ function SellerLineChart({
           <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : 348, minHeight: 0 }}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={data} margin={{ top: 8, right: 24, left: 0, bottom: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.34 0.045 155)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis dataKey={dataKey} {...axis} minTickGap={8} />
                 <YAxis
                   {...axis}
                   allowDecimals={!currency}
                   tickFormatter={(value: number) =>
-                    currency ? `$${Math.round(value / 1000)}k` : value.toLocaleString("pt-BR")
+                    currency ? usdAxis(value) : value.toLocaleString("pt-BR")
                   }
                 />
                 <Tooltip
@@ -1679,12 +1702,17 @@ function SellerLineChart({
                       <div style={tooltipStyle} className="px-3 py-2 text-sm">
                         <p className="mb-1 font-semibold text-foreground">{label}</p>
                         {items.map((item) => (
-                          <p key={String(item.dataKey)} style={{ color: item.color }}>
-                            {item.name} : {fmt(Number(item.value ?? 0))}
+                          <p key={String(item.name)} className="flex items-center gap-1.5">
+                            <span
+                              className="size-2 rounded-full"
+                              style={{ background: item.color }}
+                              aria-hidden
+                            />
+                            {item.name}: {fmt(Number(item.value ?? 0))}
                           </p>
                         ))}
                         <p className="mt-1 border-t border-border pt-1 font-semibold text-foreground">
-                          Total : {fmt(total)}
+                          Total: {fmt(total)}
                         </p>
                       </div>
                     );
@@ -1702,14 +1730,10 @@ function SellerLineChart({
                             type="button"
                             aria-label={`${hidden ? "Exibir" : "Ocultar"} ${name}`}
                             aria-pressed={!hidden}
-                            className="inline-flex items-center gap-1.5 text-xs"
-                            style={{
-                              color: String(entry.color ?? "currentColor"),
-                              opacity: hidden ? 0.5 : 1,
-                            }}
+                            className={`inline-flex min-h-6 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground ${hidden ? "opacity-50" : ""}`}
                             onClick={() => toggleSeries(name)}
                           >
-                            <span className="h-0.5 w-4 bg-current" />
+                            <span className="h-0.5 w-4" style={{ background: colorOf(name) }} />
                             <span className={hidden ? "line-through" : ""}>{name}</span>
                           </button>
                         );
@@ -1717,14 +1741,15 @@ function SellerLineChart({
                     </div>
                   )}
                 />
-                {series.map((name, index) => (
+                {series.map((name) => (
                   <Line
                     isAnimationActive={false}
                     key={name}
-                    type="monotone"
-                    dataKey={name}
+                    type="linear"
+                    // Dia sem registro é zero: sem isso a linha some e o dia isolado não aparece.
+                    dataKey={(row: Record<string, string | number>) => Number(row[name] ?? 0)}
                     name={name}
-                    stroke={COLORS[index % COLORS.length]}
+                    stroke={colorOf(name)}
                     strokeWidth={2}
                     dot={false}
                     activeDot={{ r: 4 }}
@@ -1736,7 +1761,7 @@ function SellerLineChart({
           </div>
         ) : (
           <div className="mt-4 flex h-64 items-center justify-center text-sm text-muted-foreground">
-            Nenhum dado no período.
+            {failed ? FALHOU : loading ? "Carregando..." : "Nenhum dado no período."}
           </div>
         )
       }
@@ -1934,17 +1959,12 @@ function GoalChart({
                 bottom: 8,
               }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="oklch(0.34 0.045 155)" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis
                 type="number"
                 {...axis}
                 tickFormatter={(value: number) => {
-                  if (a === "descontoPct") return pct(value);
-                  if (a === "ticket")
-                    return value >= 1000
-                      ? `$${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}k`
-                      : `$${Math.round(value)}`;
-                  return `$${Math.round(value / 1000)}k`;
+                  return a === "descontoPct" ? pct(value) : usdAxis(value);
                 }}
               />
               <YAxis
@@ -1955,12 +1975,12 @@ function GoalChart({
                 {...axis}
               />
               <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmt(v)} />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
+              <Legend {...legendProps} />
               <Bar
                 isAnimationActive={false}
                 dataKey={a}
                 name="Alcançado"
-                fill="#44E500"
+                fill={CHART_PRIMARY}
                 radius={[0, 4, 4, 0]}
               >
                 {showLabel && b ? (
@@ -1977,8 +1997,13 @@ function GoalChart({
                         const delta = Number(row[a]) - goal;
                         text = fmtDelta(Number(row[a]), goal);
                         if (deltaMode === "higher")
-                          color = value >= 100 ? "#44E500" : value < 50 ? "#ef4444" : "#facc15";
-                        else color = delta <= 0 ? "#44E500" : "#ef4444";
+                          color =
+                            value >= 100
+                              ? CHART_PRIMARY
+                              : value < 50
+                                ? "var(--destructive)"
+                                : "var(--warning)";
+                        else color = delta <= 0 ? CHART_PRIMARY : "var(--destructive)";
                       }
                       return (
                         <text
@@ -2002,7 +2027,7 @@ function GoalChart({
                   isAnimationActive={false}
                   dataKey={b}
                   name={bLabel}
-                  fill="#2f9c5a"
+                  fill={CHART_SECONDARY}
                   radius={[0, 4, 4, 0]}
                 />
               ) : null}
@@ -2035,7 +2060,7 @@ function RevenueBreakdownChart({
           : undefined
       }
       title="Faturamento mensal por componente (Time Comercial)"
-      subtitle="Últimos 13 meses — Rack Rate, Taxas Diversas e Cobranças Adicionais"
+      subtitle="Últimos 13 meses: Rack Rate, Taxas Diversas e Cobranças Adicionais"
       expandable
       render={(expanded) => (
         <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : 348, minHeight: 0 }}>
@@ -2051,14 +2076,14 @@ function RevenueBreakdownChart({
                 textAnchor="end"
                 height={80}
               />
-              <YAxis {...axis} tickFormatter={(value: number) => `$${Math.round(value / 1000)}k`} />
+              <YAxis {...axis} tickFormatter={usdAxis} />
               <Tooltip contentStyle={tooltipStyle} formatter={(value: number) => brl(value)} />
-              <Legend wrapperStyle={{ paddingTop: "16px" }} />
+              <Legend {...legendProps} />
               <Bar
                 isAnimationActive={false}
                 dataKey="rackRate"
                 name="Rack Rate"
-                fill="#44E500"
+                fill={CHART_PRIMARY}
                 stackId="a"
                 radius={[4, 4, 0, 0]}
               />
@@ -2066,14 +2091,14 @@ function RevenueBreakdownChart({
                 isAnimationActive={false}
                 dataKey="miscellaneousPrice"
                 name="Taxas Diversas"
-                fill="#2f9c5a"
+                fill={CHART_SECONDARY}
                 stackId="a"
               />
               <Bar
                 isAnimationActive={false}
                 dataKey="additionalChargesPrice"
                 name="Cobranças Adicionais"
-                fill="#9be870"
+                fill="var(--chart-3)"
                 stackId="a"
                 radius={[0, 0, 4, 4]}
               />
@@ -2134,18 +2159,16 @@ function CommissionModule({
           }
         />
       </div>
-      <div
-        className={`mt-4 rounded-md border p-4 ${hit ? "border-accent bg-accent/10" : "border-border bg-secondary/40"}`}
-      >
-        <p className="text-xs text-muted-foreground">Status da Meta Geral</p>
+      <div className={`mt-4 rounded-md p-4 ${hit ? "bg-accent/10" : "bg-secondary/40"}`}>
+        <p className="text-xs text-muted-foreground">Meta geral da equipe</p>
         <p className="text-base font-semibold text-foreground">
           {teamGoal > 0
-            ? `${brl(teamSold)} de ${brl(teamGoal)} (${(teamAtt * 100).toFixed(1)}%)`
+            ? `${brl(teamSold)} de ${brl(teamGoal)} (${pct(teamAtt)})`
             : "Sem metas individuais no período"}
         </p>
         <p className="text-xs text-muted-foreground">
           {hit
-            ? "Meta geral atingida — gatilho de 1,75% liberado para quem bateu 100% da meta individual."
+            ? "Meta geral atingida: gatilho de 1,75% liberado para quem bateu 100% da meta individual."
             : `Faltam ${brl(Math.max(0, teamGoal - teamSold))} para liberar o gatilho de 1,75%.`}
         </p>
       </div>
@@ -2154,10 +2177,10 @@ function CommissionModule({
           const c = commissionFor(s.faturamento, s.revenueGoal, teamAtt);
           const tone =
             c.attainment < 0.75
-              ? "text-red-500"
+              ? "text-destructive"
               : c.attainment < 0.9
-                ? "text-yellow-500"
-                : "text-green-500";
+                ? "text-warning"
+                : "text-success";
           return (
             <div key={s.name} className="rounded-md border border-border p-3 text-sm">
               <div className="flex items-start justify-between gap-3">
@@ -2178,7 +2201,7 @@ function CommissionModule({
                       style={{ width: `${Math.min(100, c.attainment * 100)}%` }}
                     />
                   </div>
-                  <span className="text-xs tabular-nums">{(c.attainment * 100).toFixed(1)}%</span>
+                  <span className="text-xs tabular-nums">{pct(c.attainment)}</span>
                 </div>
               ) : (
                 <p className="mt-2 text-xs text-muted-foreground">Sem meta</p>
@@ -2202,7 +2225,7 @@ function CommissionModule({
       </div>
       <div className="mt-4 hidden overflow-x-auto md:block">
         <table className="w-full min-w-[960px] text-sm [&_td]:px-3 [&_th]:px-3 [&_td]:align-middle">
-          <thead className="text-xs uppercase text-muted-foreground">
+          <thead className="text-xs text-muted-foreground">
             <tr>
               <th className="py-2 text-left whitespace-nowrap">Atendente</th>
               <th className="py-2 text-right whitespace-nowrap">Valor vendido</th>
@@ -2232,7 +2255,7 @@ function CommissionModule({
                           />
                         </div>
                         <span className="w-12 shrink-0 text-right text-xs tabular-nums">
-                          {(c.attainment * 100).toFixed(1)}%
+                          {pct(c.attainment)}
                         </span>
                       </div>
                     ) : (
@@ -2240,7 +2263,7 @@ function CommissionModule({
                     )}
                   </td>
                   <td
-                    className={`py-3 text-xs min-w-[180px] font-medium ${c.attainment < 0.75 ? "text-red-500" : c.attainment < 0.9 ? "text-yellow-500" : "text-green-500"}`}
+                    className={`py-3 text-xs min-w-[180px] font-medium ${c.attainment < 0.75 ? "text-destructive" : c.attainment < 0.9 ? "text-warning" : "text-success"}`}
                   >
                     {c.label}
                   </td>

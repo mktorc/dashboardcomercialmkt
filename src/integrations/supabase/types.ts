@@ -655,7 +655,10 @@ export type Database = {
       };
     };
     Views: {
-      [_ in never]: never;
+      crm_lead_origins: {
+        Row: { lead_id: string | null; lead_origin: string | null };
+        Relationships: [];
+      };
     };
     Functions: {
       cohort_reservations: {

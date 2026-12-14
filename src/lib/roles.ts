@@ -29,9 +29,9 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   frota: "Gestão de Frota",
   "kb-comercial": "Base de Conhecimento - Comercial",
   "kb-cs": "Base de Conhecimento - CS",
-  precificacao: "Gestor de Precificação Dinâmico",
+  precificacao: "Gestão de Precificação Dinâmica",
   "orc-clube": "ORC Clube (indicações)",
-  "sucesso-cliente": "Sucesso do Cliente (automação do funil)",
+  "sucesso-cliente": "Automação CS e Comercial",
 };
 export const MODULE_KEYS = Object.keys(MODULE_LABELS) as ModuleKey[];
 

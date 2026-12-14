@@ -144,7 +144,7 @@ export function AttributionTable({ rows, loading }: { rows: Row[]; loading: bool
                   aria-label="Selecionar todas as linhas listadas"
                   checked={todasMarcadas}
                   onChange={toggleTodas}
-                  className="size-4 cursor-pointer accent-[var(--chart-2)]"
+                  className="size-4 cursor-pointer accent-chart-2 [color-scheme:dark]"
                 />
               </th>
               <H k="utm" label="Canal / campanha" left className="pl-2" />
@@ -176,7 +176,7 @@ export function AttributionTable({ rows, loading }: { rows: Row[]; loading: bool
                       aria-label={`Selecionar ${campanha ?? canal}`}
                       checked={marcada}
                       onChange={() => toggle(r.utm)}
-                      className="size-4 cursor-pointer accent-[var(--chart-2)]"
+                      className="size-4 cursor-pointer accent-chart-2 [color-scheme:dark]"
                     />
                   </td>
                   <td className="max-w-[340px] py-2.5 pl-2 pr-3">

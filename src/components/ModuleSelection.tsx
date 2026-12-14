@@ -4,183 +4,179 @@ import { Input } from "@/components/ui/input";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRight,
+  BookOpen,
   Briefcase,
+  Car,
   ClipboardList,
-  Megaphone,
-  Users,
+  Gift,
+  Globe,
   HandCoins,
+  HeartHandshake,
   LineChart,
+  ListOrdered,
   LogIn,
   LogOut,
-  Globe,
+  Megaphone,
   Search,
   Settings,
-  ListOrdered,
-  Car,
-  BookOpen,
-  LayoutDashboard,
-  Gift,
-  HeartHandshake,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { norm } from "@/components/base-conhecimento/kb-search";
 import { canAccess, canSeePricing, getMyEmail, getMyAccess, type PageKey } from "@/lib/roles";
+import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 
-// Holofote dos cards: posição do cursor vira --mx/--my (ver .spotlight em styles.css).
-const spot = (e: React.PointerEvent<HTMLElement>) => {
-  const r = e.currentTarget.getBoundingClientRect();
-  e.currentTarget.style.setProperty("--mx", `${e.clientX - r.left}px`);
-  e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`);
+type Modulo = {
+  /** Sem página: todo usuário logado vê. */
+  page?: PageKey;
+  to: string;
+  icon: LucideIcon;
+  title: string;
+  /** Aparece também no acesso sem login. */
+  publico?: boolean;
 };
 
-// Com login (superadmin): todos os módulos.
-const MODULES = [
+// Uma placa por área de trabalho; dentro dela, os módulos na ordem de uso.
+const AREAS: { nome: string; modulos: Modulo[] }[] = [
   {
-    page: "dashboard" as PageKey,
-    to: "/app/dashboard",
-    icon: Megaphone,
-    title: "Marketing",
-    description:
-      "Mídia paga, oportunidades ClickMassa e reservas HQ: investimento, CPL, CAC e ROAS.",
-    cta: "Acessar Marketing",
+    nome: "Dashboards",
+    modulos: [
+      {
+        page: "dashboard",
+        to: "/app/dashboard",
+        icon: Megaphone,
+        title: "Marketing",
+      },
+      {
+        page: "comercial",
+        to: "/comercial",
+        icon: Briefcase,
+        title: "Comercial Gerencial",
+      },
+      {
+        page: "comercial-operacional",
+        to: "/comercial-operacional",
+        icon: Users,
+        title: "Comercial Operacional",
+        publico: true,
+      },
+    ],
   },
   {
-    page: "comercial" as PageKey,
-    to: "/comercial",
-    icon: Briefcase,
-    title: "Comercial Gerencial",
-    description: "Visão gerencial da equipe de vendas: desempenho, metas e remuneração variável.",
-    cta: "Acessar Gerencial",
+    nome: "Vendas",
+    modulos: [
+      {
+        page: "fila-leads",
+        to: "/fila-leads",
+        icon: ListOrdered,
+        title: "Fila de Leads",
+      },
+      {
+        page: "comissoes",
+        to: "/app/comissoes/a-pagar",
+        icon: HandCoins,
+        title: "Gerenciamento de Comissões",
+        publico: true,
+      },
+      {
+        page: "orc-clube",
+        to: "/orc-clube",
+        icon: Gift,
+        title: "ORC Clube",
+      },
+    ],
   },
   {
-    page: "comercial-operacional" as PageKey,
-    to: "/comercial-operacional",
-    icon: Users,
-    title: "Comercial Operacional",
-    description: "Visão operacional: desempenho individual e da equipe de vendas.",
-    cta: "Acessar Operacional",
+    nome: "Reservas e frota",
+    modulos: [
+      {
+        to: "/controle-reservas",
+        icon: ClipboardList,
+        title: "Controle de Reservas",
+        publico: true,
+      },
+      {
+        page: "frota",
+        to: "/frota",
+        icon: Car,
+        title: "Gestão de Frota",
+      },
+      {
+        page: "precificacao",
+        to: "/precificacao",
+        icon: LineChart,
+        title: "Gestão de Precificação Dinâmica",
+      },
+    ],
   },
   {
-    page: "comissoes" as PageKey,
-    to: "/app/comissoes/a-pagar",
-    icon: HandCoins,
-    title: "Gerenciamento de Comissões",
-    description: "Controle de repasses e comissões de parceiros: o que está a pagar e o histórico.",
-    cta: "Acessar Comissões",
+    nome: "Atendimento",
+    modulos: [
+      {
+        page: "sucesso-cliente",
+        to: "/sucesso-cliente",
+        icon: HeartHandshake,
+        title: "Automação CS e Comercial",
+      },
+      {
+        page: "base-conhecimento",
+        to: "/base-conhecimento",
+        icon: BookOpen,
+        title: "Base de Conhecimento",
+      },
+    ],
   },
-  {
-    page: "fila-leads" as PageKey,
-    to: "/fila-leads",
-    icon: ListOrdered,
-    title: "Fila de Leads",
-    description: "Ordem de distribuição dos leads entre vendedores e registro de leads externos.",
-    cta: "Acessar Fila de Leads",
-  },
-  {
-    page: "frota" as PageKey,
-    to: "/frota",
-    icon: Car,
-    title: "Gestão de Frota",
-    description: "Carros que precisam mudar de região (Orlando e Miami) antes da próxima reserva.",
-    cta: "Acessar Gestão de Frota",
-  },
-  {
-    page: "base-conhecimento" as PageKey,
-    to: "/base-conhecimento",
-    icon: BookOpen,
-    title: "Base de Conhecimento",
-    description: "Tire dúvidas com a IA usando os arquivos das pastas do Drive do time.",
-    cta: "Acessar Base de Conhecimento",
-  },
-  {
-    page: "orc-clube" as PageKey,
-    to: "/orc-clube",
-    icon: Gift,
-    title: "ORC Clube",
-    description:
-      "Inscrições e indicações do programa de indicação: status, prêmios e Top Indicador.",
-    cta: "Acessar ORC Clube",
-  },
-  {
-    page: "sucesso-cliente" as PageKey,
-    to: "/sucesso-cliente",
-    icon: HeartHandshake,
-    title: "Sucesso do Cliente",
-    description:
-      "Automação do funil: move os cards pelas datas de entrega e retorno e lista as reservas sem data.",
-    cta: "Acessar Sucesso do Cliente",
-  },
-] as const;
-
-// Marketing, Gerencial e Operacional ficam agrupados no card "Dashboards" (página /dashboards).
-const DASH_PAGES: readonly string[] = ["/app/dashboard", "/comercial", "/comercial-operacional"];
-const DASHBOARDS_MODULE = {
-  to: "/dashboards",
-  icon: LayoutDashboard,
-  title: "Dashboards",
-  description: "Acesse os dashboards disponíveis para o seu perfil.",
-  cta: "Acessar Dashboards",
-} as const;
-const agruparDashboards = <T extends { to: string }>(lista: readonly T[]) =>
-  lista.some((m) => DASH_PAGES.includes(m.to))
-    ? [...lista.filter((m) => !DASH_PAGES.includes(m.to)), DASHBOARDS_MODULE]
-    : [...lista];
-
-// Controle de Reservas: visível a quem entra no hub, com ou sem login.
-const RESERVAS_MODULE = {
-  to: "/controle-reservas",
-  icon: ClipboardList,
-  title: "Controle de Reservas",
-  description: "Reservas que passaram de pending para open (sinal pago), por dia.",
-  cta: "Acessar Controle de Reservas",
-} as const;
-
-// Módulo oculto: só aparece para o e-mail autorizado (a proteção real é a RLS da migração 0042).
-const PRICING_MODULE = {
-  to: "/precificacao",
-  icon: LineChart,
-  title: "Gestor de Precificação Dinâmico",
-  description: "Ocupação atual e esperada por categoria, data a data. Acesso restrito.",
-  cta: "Acessar Precificação",
-} as const;
-
-// Acesso público (sem login): Operacional e Comissões sem as ações de pagar e validar.
-const PUBLIC_MODULES = [
-  {
-    to: "/comercial-operacional",
-    icon: Users,
-    title: "Comercial Operacional",
-    description: "Visão operacional: desempenho individual e da equipe de vendas.",
-    cta: "Acessar Operacional",
-  },
-  {
-    to: "/app/comissoes/a-pagar",
-    icon: HandCoins,
-    title: "Gerenciamento de Comissões",
-    description:
-      "Visualização e ajuste das comissões de parceiros. Pagar e validar descontos exige login de superadmin.",
-    cta: "Acessar Comissões",
-  },
-  {
-    to: "/controle-reservas",
-    icon: ClipboardList,
-    title: "Controle de Reservas",
-    description: "Reservas que passaram de pending para open (sinal pago), por dia.",
-    cta: "Acessar Controle de Reservas",
-  },
-] as const;
+];
 
 const CHAVE = "hub-acesso-publico";
+
+/** Placa de rodovia: painel verde da marca com o filete branco por dentro. */
+function Placa({ nome, children }: { nome?: string | undefined; children: React.ReactNode }) {
+  return (
+    <section aria-label={nome} className="placa">
+      {nome ? <h2 className="px-3 pb-2 pt-1 text-2xl font-bold">{nome}</h2> : null}
+      <ul>{children}</ul>
+    </section>
+  );
+}
+
+const LINHA = "placa-linha flex w-full items-center gap-4 rounded-sm px-3 py-3 text-left";
+
+function Destino({
+  icon: Icon,
+  title,
+  description,
+}: Pick<Modulo, "icon" | "title"> & { description?: string }) {
+  return (
+    <>
+      <Icon aria-hidden className="size-5 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-base font-semibold">{title}</span>
+        {description ? (
+          <span className="block text-pretty text-sm opacity-80">{description}</span>
+        ) : null}
+      </span>
+      <ArrowRight aria-hidden className="placa-seta size-5 shrink-0" />
+    </>
+  );
+}
 
 export function ModuleSelection() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { data: access = null, isLoading } = useQuery({
+  const { data: access = null, isLoading: carregandoAcesso } = useQuery({
     queryKey: ["my-access"],
     queryFn: getMyAccess,
   });
-  const { data: email = null } = useQuery({ queryKey: ["my-email"], queryFn: getMyEmail });
+  const { data: email = null, isLoading: carregandoEmail } = useQuery({
+    queryKey: ["my-email"],
+    queryFn: getMyEmail,
+  });
+  const isLoading = carregandoAcesso || carregandoEmail;
   const [publico, setPublicoState] = useState(() => {
     try {
       return sessionStorage.getItem(CHAVE) === "1";
@@ -208,153 +204,155 @@ export function ModuleSelection() {
     navigate({ to: "/app", replace: true });
   }
 
-  if (isLoading) return <div className="min-h-screen bg-background" />;
-
   const logado = access != null;
-  const base = agruparDashboards<{
-    to: string;
-    icon: typeof Users;
-    title: string;
-    description: string;
-    cta: string;
-  }>(logado ? MODULES.filter((m) => canAccess(access, m.page)) : publico ? PUBLIC_MODULES : []);
-  const comReservas = logado ? [...base, RESERVAS_MODULE] : base;
-  const todos =
-    logado && canSeePricing(email, access) ? [...comReservas, PRICING_MODULE] : comReservas;
-  const termo = busca.trim().toLowerCase();
-  const modulos = [...todos]
-    .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"))
-    .filter((m) => !termo || `${m.title} ${m.description}`.toLowerCase().includes(termo));
+  const verPreco = canSeePricing(email, access);
+  const liberado = (m: Modulo) =>
+    logado
+      ? m.page === "precificacao"
+        ? verPreco
+        : !m.page || canAccess(access, m.page)
+      : publico && !!m.publico;
+  const areas = AREAS.map((a) => ({ ...a, modulos: a.modulos.filter(liberado) }));
+  const total = areas.reduce((n, a) => n + a.modulos.length, 0);
+
+  const termo = norm(busca.trim());
+  const visiveis = areas
+    .map((a) => ({
+      ...a,
+      modulos: a.modulos.filter((m) => norm(`${a.nome} ${m.title}`).includes(termo)),
+    }))
+    .filter((a) => a.modulos.length > 0);
+  // Poucos módulos: uma placa só, sem dividir por área (senão cada placa teria uma linha).
+  const placas: { nome?: string; modulos: Modulo[] }[] =
+    total <= 4 && visiveis.length > 0
+      ? [{ modulos: visiveis.flatMap((a) => a.modulos) }]
+      : visiveis;
+  const escolhendo = !isLoading && !logado && !publico;
+  const umaColuna = !isLoading && (escolhendo || total <= 4);
 
   return (
-    <div className="min-h-screen bg-background">
-      <header
-        className="flex items-center justify-between gap-4 border-b border-border px-4 py-4 sm:px-6"
-        style={{ background: "var(--gradient-brand)" }}
-      >
-        <div className="flex items-center gap-3">
-          <img
-            src="/logo-orc.png"
-            alt="Orlando Rent Car"
-            className="size-9 rounded-lg object-cover"
-          />
-          <div>
-            <h1 className="text-lg font-semibold text-foreground">Bem-vindo(a)</h1>
-            <p className="text-sm text-foreground/70">
-              {logado
-                ? "Escolha um módulo para começar."
-                : publico
-                  ? "Acesso público: escolha um módulo."
-                  : "Como deseja acessar?"}
-            </p>
-          </div>
-        </div>
-        {logado ? (
-          <div className="flex items-center gap-2">
-            {canAccess(access, "configuracoes") ? (
-              <Button
-                asChild
-                variant="outline"
-                size="icon"
-                title="Configurações"
-                aria-label="Configurações"
-              >
-                <Link to="/configuracoes">
-                  <Settings className="size-4" />
-                </Link>
-              </Button>
-            ) : null}
-            <Button variant="outline" size="sm" onClick={signOut}>
-              <LogOut className="mr-1 size-4" /> Sair
-            </Button>
-          </div>
-        ) : publico ? (
-          <Button variant="outline" size="sm" onClick={irParaLogin}>
-            <LogIn className="mr-1 size-4" /> Fazer login
-          </Button>
-        ) : null}
-      </header>
-
-      <main className="stagger mx-auto grid max-w-6xl grid-cols-1 gap-4 p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
-        {(logado || publico) && todos.length > 0 ? (
-          <div className="relative sm:col-span-2 lg:col-span-3">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Pesquisar módulo…"
-              aria-label="Pesquisar módulo"
-              className="pl-9"
+    <div className="min-h-screen">
+      <div className={cn("mx-auto px-4 pb-10 sm:px-6", umaColuna ? "max-w-2xl" : "max-w-6xl")}>
+        <header className="flex items-center justify-between gap-4 py-5 sm:py-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <img
+              src="/logo-orc.png"
+              alt="Orlando Rent Car"
+              className="size-11 rounded-lg object-cover"
             />
+            <h1 className="text-lg text-foreground sm:text-2xl">
+              {escolhendo ? "Como deseja acessar?" : "Escolha um módulo"}
+            </h1>
           </div>
-        ) : null}
-        {!logado && !publico ? (
-          <>
-            <Card
-              className="spotlight flex flex-col justify-between gap-6 p-6"
-              onPointerMove={spot}
-            >
-              <div className="space-y-3">
-                <LogIn className="size-8 text-accent" />
-                <h2 className="text-lg font-semibold text-foreground">Fazer login</h2>
-                <p className="text-sm text-muted-foreground">
-                  Entre com o seu usuário para acessar todos os módulos do seu perfil.
-                </p>
-              </div>
-              <Button onClick={irParaLogin}>Fazer login</Button>
-            </Card>
-            <Card
-              className="spotlight flex flex-col justify-between gap-6 p-6"
-              onPointerMove={spot}
-            >
-              <div className="space-y-3">
-                <Globe className="size-8 text-accent" />
-                <h2 className="text-lg font-semibold text-foreground">Acesso público</h2>
-                <p className="text-sm text-muted-foreground">
-                  Sem login: Comercial Operacional, Comissões (visualização e edição da comissão) e
-                  Controle de Reservas.
-                </p>
-              </div>
-              <Button variant="outline" onClick={() => setPublico(true)}>
-                Acessar publicamente
+          {logado ? (
+            <div className="flex items-center gap-2">
+              {canAccess(access, "configuracoes") ? (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="icon"
+                  className="size-11"
+                  title="Configurações"
+                  aria-label="Configurações"
+                >
+                  <Link to="/configuracoes">
+                    <Settings />
+                  </Link>
+                </Button>
+              ) : null}
+              <Button variant="outline" className="h-11" onClick={signOut}>
+                <LogOut /> Sair
               </Button>
-            </Card>
-          </>
-        ) : (
-          modulos.map((m) => (
-            <Card
-              key={m.to}
-              className="spotlight flex flex-col justify-between gap-6 p-6"
-              onPointerMove={spot}
+            </div>
+          ) : publico && !isLoading ? (
+            <Button variant="outline" className="h-11" onClick={irParaLogin}>
+              <LogIn /> Fazer login
+            </Button>
+          ) : null}
+        </header>
+
+        <main>
+          {isLoading ? (
+            <div
+              role="status"
+              aria-label="Carregando módulos"
+              className="grid gap-4 lg:grid-cols-2"
             >
-              <div className="space-y-3">
-                <span className="spot-icon inline-flex size-12 items-center justify-center rounded-xl bg-accent/10 ring-1 ring-accent/20">
-                  <m.icon className="size-6 text-accent" />
-                </span>
-                <h2 className="text-xl font-semibold text-foreground">{m.title}</h2>
-                <p className="text-sm text-muted-foreground">{m.description}</p>
+              {AREAS.map((a) => (
+                <Skeleton key={a.nome} className="h-56 rounded-3xl" />
+              ))}
+            </div>
+          ) : escolhendo ? (
+            <Placa>
+              <li>
+                <button type="button" className={LINHA} onClick={irParaLogin}>
+                  <Destino
+                    icon={LogIn}
+                    title="Fazer login"
+                    description="Entre com o seu usuário para acessar todos os módulos do seu perfil."
+                  />
+                </button>
+              </li>
+              <li>
+                <button type="button" className={LINHA} onClick={() => setPublico(true)}>
+                  <Destino
+                    icon={Globe}
+                    title="Acesso público"
+                    description="Sem login: Comercial Operacional, Comissões (visualização e edição da comissão) e Controle de Reservas."
+                  />
+                </button>
+              </li>
+            </Placa>
+          ) : (
+            <>
+              {total > 4 ? (
+                <div className="relative mb-4">
+                  <Search
+                    aria-hidden
+                    className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                    placeholder="Pesquisar módulo…"
+                    aria-label="Pesquisar módulo"
+                    className="h-11 pl-11"
+                  />
+                </div>
+              ) : null}
+              <div className={cn("grid gap-4", !umaColuna && "lg:grid-cols-2")}>
+                {placas.map((a) => (
+                  <Placa key={a.nome ?? "todos"} nome={a.nome}>
+                    {a.modulos.map((m) => (
+                      <li key={m.to}>
+                        <Link to={m.to} className={LINHA}>
+                          <Destino icon={m.icon} title={m.title} />
+                        </Link>
+                      </li>
+                    ))}
+                  </Placa>
+                ))}
               </div>
-              <Button asChild>
-                <Link to={m.to}>{m.cta}</Link>
-              </Button>
-            </Card>
-          ))
-        )}
-        {(logado || publico) && modulos.length === 0 ? (
-          <Card className="p-6 text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">
-            {todos.length === 0
-              ? "Nenhum módulo disponível para o seu perfil."
-              : "Nenhum módulo encontrado para a pesquisa."}
-          </Card>
-        ) : null}
-        {!logado && publico ? (
-          <p className="text-center text-sm text-muted-foreground sm:col-span-2 lg:col-span-3">
-            <button className="underline" onClick={() => setPublico(false)}>
-              Voltar à escolha de acesso
-            </button>
-          </p>
-        ) : null}
-      </main>
+              {placas.length === 0 ? (
+                <p role="status" className="py-10 text-center text-muted-foreground">
+                  {total === 0
+                    ? "Nenhum módulo disponível para o seu perfil."
+                    : `Nenhum módulo encontrado para “${busca.trim()}”.`}
+                </p>
+              ) : null}
+              {!logado ? (
+                <Button
+                  variant="ghost"
+                  className="mx-auto mt-4 flex h-11"
+                  onClick={() => setPublico(false)}
+                >
+                  Voltar à escolha de acesso
+                </Button>
+              ) : null}
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

@@ -66,9 +66,9 @@ export async function fetchLeadOrigins(leadIds: string[]): Promise<Map<string, s
     Array.from({ length: Math.ceil(ids.length / 300) }, (_, i) =>
       fetchAll((a, b) =>
         supabase
-          .from("crm_leads")
+          // View só com código e origem: funciona também sem login (crm_leads tem dados pessoais).
+          .from("crm_lead_origins")
           .select("lead_id, lead_origin")
-          .not("lead_origin", "is", null)
           .in("lead_id", ids.slice(i * 300, (i + 1) * 300))
           .order("lead_id")
           .range(a, b),

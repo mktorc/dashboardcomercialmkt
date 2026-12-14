@@ -36,15 +36,10 @@ export function SortHeader<K extends string>({
           }`}
           onClick={() => onSort({ key: k, dir: active ? ((sort.dir * -1) as 1 | -1) : -1 })}
         >
-          {left ? null : (
-            <Icon className={`size-3 ${active ? "opacity-100" : "opacity-0"}`} aria-hidden />
-          )}
           {label}
-          {left ? (
-            <Icon className={`size-3 ${active ? "opacity-100" : "opacity-0"}`} aria-hidden />
-          ) : null}
         </button>
         {help ? <InfoPopover icon={CircleHelp} ariaLabel={`O que é ${label}`} text={help} /> : null}
+        <Icon className={`size-3 ${active ? "opacity-100" : "opacity-0"}`} aria-hidden />
       </span>
     </th>
   );

@@ -255,85 +255,38 @@
       0 8px 24px -12px oklch(0 0 0 / 0.45);
   }
 
-  /* Holofote que segue o cursor (cards de módulo). Usa --mx/--my definidos via JS. */
-  .spotlight {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
+  /* Placa de rodovia (hub de módulos): verde da marca com o filete branco por dentro, como nas estradas da Flórida. */
+  .placa {
+    background: var(--brand-dark);
+    color: var(--primary-foreground);
+    border-radius: 1.5rem;
+    padding: 1rem;
+    outline: 2px solid oklch(1 0 0 / 0.85);
+    outline-offset: -7px;
+  }
+  .placa-linha {
+    cursor: pointer;
     transition:
-      border-color 0.25s ease,
-      transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+      background-color 0.15s ease,
+      transform 0.15s cubic-bezier(0.23, 1, 0.32, 1);
   }
-  .spotlight::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-    background: radial-gradient(
-      420px circle at var(--mx, 50%) var(--my, 0%),
-      oklch(0.85 0.27 135 / 0.14),
-      transparent 45%
-    );
+  .placa-linha:focus-visible {
+    outline-color: currentColor;
+    outline-offset: -2px;
   }
-  .spotlight:hover,
-  .spotlight:focus-within {
-    border-color: oklch(0.85 0.27 135 / 0.45);
-    transform: translateY(-2px);
+  .placa-linha:active {
+    transform: scale(0.96);
   }
-  .spotlight:hover::before,
-  .spotlight:focus-within::before {
-    opacity: 1;
+  .placa-seta {
+    transition: transform 0.15s cubic-bezier(0.23, 1, 0.32, 1);
   }
-  .spotlight .spot-icon {
-    transition:
-      transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
-      background-color 0.3s;
-  }
-  .spotlight:hover .spot-icon {
-    transform: rotate(-6deg) scale(1.08);
-    background-color: oklch(0.85 0.27 135 / 0.2);
-  }
-
-  /* Entrada única e orquestrada no hub: cards surgem em sequência. */
-  .stagger > * {
-    animation: rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
-  .stagger > *:nth-child(1) {
-    animation-delay: 0.02s;
-  }
-  .stagger > *:nth-child(2) {
-    animation-delay: 0.07s;
-  }
-  .stagger > *:nth-child(3) {
-    animation-delay: 0.12s;
-  }
-  .stagger > *:nth-child(4) {
-    animation-delay: 0.17s;
-  }
-  .stagger > *:nth-child(5) {
-    animation-delay: 0.22s;
-  }
-  .stagger > *:nth-child(6) {
-    animation-delay: 0.27s;
-  }
-  .stagger > *:nth-child(7) {
-    animation-delay: 0.32s;
-  }
-  .stagger > *:nth-child(n + 8) {
-    animation-delay: 0.37s;
-  }
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+  @media (hover: hover) {
+    .placa-linha:hover {
+      background: oklch(0 0 0 / 0.22);
+    }
+    .placa-linha:hover .placa-seta {
+      transform: translateX(4px);
+    }
   }
 }
 

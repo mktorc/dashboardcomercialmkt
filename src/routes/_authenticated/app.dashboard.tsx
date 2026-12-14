@@ -16,11 +16,14 @@ import {
   YAxis,
 } from "recharts";
 import {
+  ArrowDown,
   ArrowLeft,
+  ArrowUp,
   DollarSign,
   Gauge,
   CircleHelp,
   Maximize2,
+  Minus,
   RefreshCw,
   Target,
   TrendingUp,
@@ -30,6 +33,15 @@ import {
 
 import { guardPage } from "@/lib/roles";
 import { InfoPopover, KpiCard } from "@/components/dashboard/KpiCard";
+import { SectionHeading } from "@/components/dashboard/SectionHeading";
+import {
+  axis,
+  CHART_PRIMARY,
+  CHART_SECONDARY,
+  legendProps,
+  tooltipStyle,
+  usdAxis,
+} from "@/components/dashboard/chart-theme";
 import { CampaignTable } from "@/components/dashboard/CampaignTable";
 import { AttributionTable } from "@/components/dashboard/AttributionTable";
 import { Segmented, CHANNEL_OPTIONS } from "@/components/dashboard/Segmented";
@@ -89,30 +101,12 @@ export const Route = createFileRoute("/_authenticated/app/dashboard")({
   component: Dashboard,
 });
 
-const axis = { stroke: "oklch(0.74 0.03 150)", fontSize: 12 };
-const tooltipStyle = {
-  background: "oklch(0.22 0.03 155)",
-  border: "1px solid oklch(0.34 0.045 155)",
-  borderRadius: 12,
-  color: "#fff",
-};
-// Paleta padrão dos gráficos de duas séries: principal (atual/receita) e secundária (anterior/investimento).
-const CHART_PRIMARY = "#44E500";
-const CHART_SECONDARY = "#2f9c5a";
-const ORIGIN_COLORS = [
-  "#2f9c5a",
-  "#44E500",
-  "#3b82f6",
-  "#f2b84b",
-  "#e66b5b",
-  "#8b9a46",
-  "#7a68a6",
-  "#26a69a",
-];
 const YOY_OPTIONS = [
   { value: "created", label: "Criadas" },
   { value: "won", label: "Ganhas" },
 ] as const;
+
+const roasX = (v: number) => `${v.toFixed(2).replace(".", ",")}x`;
 
 const localDateInput = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -175,14 +169,14 @@ function DeltaBadge({
   const tone = flat
     ? "bg-muted text-muted-foreground"
     : diff > 0 !== invert
-      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-      : "bg-red-500/15 text-red-600 dark:text-red-400";
-  const arrow = flat ? "→" : diff > 0 ? "▲" : "▼";
+      ? "bg-success/15 text-success"
+      : "bg-destructive/15 text-destructive";
+  const Arrow = flat ? Minus : diff > 0 ? ArrowUp : ArrowDown;
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${tone} ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${tone} ${className}`}
     >
-      <span aria-hidden>{arrow}</span>
+      <Arrow aria-hidden className="size-3" />
       {flat ? "estável" : text}
     </span>
   );
@@ -618,11 +612,11 @@ function Dashboard() {
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
       <main className="min-w-0 flex-1 overflow-x-clip">
         <header
-          className="z-30 flex lg:sticky lg:top-0 flex-wrap items-center justify-between gap-4 border-b border-border px-4 py-3 shadow-sm backdrop-blur sm:px-6 sm:py-4"
+          className="z-30 flex lg:sticky lg:top-0 flex-wrap items-center justify-between gap-4 border-b border-border px-4 py-3 sm:px-6 sm:py-4"
           style={{ background: "var(--gradient-brand)" }}
         >
           <div>
-            <h1 className="text-xl font-semibold text-foreground">Painel de Performance</h1>
+            <h1 className="text-xl font-semibold text-foreground">Marketing</h1>
             <p className="text-sm text-foreground/70">
               Mídia paga, oportunidades ClickMassa e reservas HQ
             </p>
@@ -694,7 +688,7 @@ function Dashboard() {
               Origem
               <select
                 aria-label="Filtrar página por origem"
-                className="mt-1 block h-9 min-w-40 rounded-md border border-input bg-card px-3 text-sm text-foreground"
+                className="mt-1 block h-9 w-40 rounded-md border border-input bg-card px-3 text-sm text-foreground"
                 value={originFilter}
                 onChange={(event) => setOriginFilter(event.target.value)}
               >
@@ -718,7 +712,7 @@ function Dashboard() {
             >
               <input
                 type="checkbox"
-                className="accent-primary"
+                className="accent-chart-2 [color-scheme:dark]"
                 checked={includeTeam && !selectedOrigin}
                 disabled={Boolean(selectedOrigin)}
                 onChange={(event) => setIncludeTeam(event.target.checked)}
@@ -810,7 +804,6 @@ function Dashboard() {
                   : undefined
               }
               breakdown={breakdownOf("Conversão", (k) => pct(k.conversion))}
-              highlight
               wrapHint
               compact
               className="h-full"
@@ -883,22 +876,17 @@ function Dashboard() {
               icon={TrendingUp}
               label="ROAS real"
               trend={<DeltaBadge current={kpis?.roas} previous={prevKpis?.roas} />}
-              footer={
-                prevKpis
-                  ? `Antes (${prevRangeLabel}): ${`${prevKpis.roas.toFixed(2)}x`}`
-                  : undefined
-              }
+              footer={prevKpis ? `Antes (${prevRangeLabel}): ${roasX(prevKpis.roas)}` : undefined}
               help={
                 "Retorno sobre o investimento.\nFaturamento das reservas de Meta + Google (ou da origem filtrada) ÷ investimento. 2x = cada US$ 1 investido voltou US$ 2."
               }
-              value={kpis ? `${kpis.roas.toFixed(2)}x` : "—"}
+              value={kpis ? roasX(kpis.roas) : "—"}
               calc={
                 kpis
-                  ? `${brl(kpis.roasRevenue)} de faturamento ${selectedOrigin ? "" : "de Meta + Google "}÷ ${brl(kpis.spend)} investidos = ${kpis.roas.toFixed(2)}x`
+                  ? `${brl(kpis.roasRevenue)} de faturamento ${selectedOrigin ? "" : "de Meta + Google "}÷ ${brl(kpis.spend)} investidos = ${roasX(kpis.roas)}`
                   : undefined
               }
-              breakdown={breakdownOf("ROAS", (k) => `${k.roas.toFixed(2)}x`)}
-              highlight
+              breakdown={breakdownOf("ROAS", (k) => roasX(k.roas))}
               wrapHint
               compact
               className="h-full"
@@ -932,15 +920,11 @@ function Dashboard() {
                         </defs>
                         <CartesianGrid vertical={false} stroke="var(--border)" />
                         <XAxis dataKey="label" {...axis} hide />
-                        <YAxis
-                          {...axis}
-                          width={56}
-                          tickFormatter={(value: number) => `$${Math.round(value / 1000)}k`}
-                        />
+                        <YAxis {...axis} width={56} tickFormatter={usdAxis} />
                         <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => brl(v)} />
                         <Area
                           isAnimationActive={false}
-                          type="monotone"
+                          type="linear"
                           dataKey="faturamento"
                           name="Faturamento"
                           stroke={CHART_PRIMARY}
@@ -963,11 +947,7 @@ function Dashboard() {
                       >
                         <CartesianGrid vertical={false} stroke="var(--border)" />
                         <XAxis dataKey="label" {...axis} />
-                        <YAxis
-                          {...axis}
-                          width={56}
-                          tickFormatter={(value: number) => `$${Math.round(value)}`}
-                        />
+                        <YAxis {...axis} width={56} tickFormatter={usdAxis} />
                         <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => brl(v)} />
                         <Bar
                           isAnimationActive={false}
@@ -991,10 +971,10 @@ function Dashboard() {
           <section className="grid min-w-0 gap-4 xl:grid-cols-2">
             <div className="min-w-0 xl:col-span-2">
               <OriginMonthlyChart
-                title={`Oportunidades ${yoyMetric === "created" ? "criadas" : "ganhas"} (Ano Atual vs. Ano Anterior)`}
+                title={`Oportunidades ${yoyMetric === "created" ? "criadas" : "ganhas"} (ano atual e ano anterior)`}
                 subtitle="Comparação YoY do ano todo (janeiro até hoje), independente do período selecionado. Use o seletor para alternar entre oportunidades criadas e ganhas."
                 data={yoyMetric === "created" ? yoyCreatedMonthly : yoyClosedMonthly}
-                loading={!data12 || !data12Prior}
+                loading={(!data12 || !data12Prior) && !error}
                 currentYear={today.getFullYear()}
                 previousYear={today.getFullYear() - 1}
                 note={googleNote}
@@ -1020,7 +1000,7 @@ function Dashboard() {
                     <div className="mb-4 mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                       <CompareStat
                         label="Conversas no período"
-                        value={metaConversationsTotal.toLocaleString("pt-BR")}
+                        value={data ? metaConversationsTotal.toLocaleString("pt-BR") : "—"}
                         previous={
                           metaConversationsPrevTotal != null
                             ? metaConversationsPrevTotal.toLocaleString("pt-BR")
@@ -1030,17 +1010,20 @@ function Dashboard() {
                         }
                         badge={
                           <DeltaBadge
-                            current={metaConversationsTotal}
+                            current={data ? metaConversationsTotal : null}
                             previous={metaConversationsPrevTotal}
                           />
                         }
-                        highlight
                       />
                       <CompareStat
                         label="Média por dia"
-                        value={metaConversationsAvg.toLocaleString("pt-BR", {
-                          maximumFractionDigits: 1,
-                        })}
+                        value={
+                          data
+                            ? metaConversationsAvg.toLocaleString("pt-BR", {
+                                maximumFractionDigits: 1,
+                              })
+                            : "—"
+                        }
                         previous={
                           metaConversationsPrevAvg != null
                             ? metaConversationsPrevAvg.toLocaleString("pt-BR", {
@@ -1050,7 +1033,7 @@ function Dashboard() {
                         }
                         badge={
                           <DeltaBadge
-                            current={metaConversationsAvg}
+                            current={data ? metaConversationsAvg : null}
                             previous={metaConversationsPrevAvg}
                           />
                         }
@@ -1114,7 +1097,7 @@ function Dashboard() {
                                 );
                               }}
                             />
-                            <Legend wrapperStyle={{ fontSize: 12 }} />
+                            <Legend {...legendProps} />
                             <Bar
                               isAnimationActive={false}
                               dataKey="previous"
@@ -1144,7 +1127,7 @@ function Dashboard() {
             </div>
             <ExpandableChartPanel
               className="xl:col-span-2"
-              title="Comparativo de Conversão e CAC % (Marketing)"
+              title="Conversão e CAC % por mês"
               subtitle="Desde janeiro · Conversão = ganhas ÷ criadas · CAC % = investimento ÷ faturamento em rack rate."
               actions={
                 <Segmented
@@ -1164,8 +1147,8 @@ function Dashboard() {
                         margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
                       >
                         <CartesianGrid vertical={false} stroke="var(--border)" />
-                        <XAxis dataKey="month" interval={0} tick={{ fontSize: 11 }} />
-                        <YAxis tickFormatter={(v: number) => `${v}%`} tick={{ fontSize: 12 }} />
+                        <XAxis dataKey="month" interval={0} {...axis} />
+                        <YAxis tickFormatter={(v: number) => `${v}%`} {...axis} />
                         <Tooltip
                           content={({ active, payload, label }) => {
                             const point = active
@@ -1193,25 +1176,25 @@ function Dashboard() {
                             );
                           }}
                         />
-                        <Legend />
+                        <Legend {...legendProps} />
                         <Bar
                           isAnimationActive={false}
                           dataKey="conversao"
-                          name="Taxa de Conversão (%)"
+                          name="Taxa de conversão"
                           fill={CHART_PRIMARY}
                           radius={[4, 4, 0, 0]}
                         />
                         <Bar
                           isAnimationActive={false}
                           dataKey="cac"
-                          name="CAC Percentual (%)"
+                          name="CAC %"
                           fill={CHART_SECONDARY}
                           radius={[4, 4, 0, 0]}
                         />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
-                  <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
+                  <p className="mt-2 text-xs leading-4 text-muted-foreground">
                     Meses sem barra não têm dados suficientes: o canal precisa de pelo menos{" "}
                     {MIN_CHANNEL_OPPORTUNITIES} oportunidades (conversão) e{" "}
                     {MIN_CHANNEL_RESERVATIONS} reservas atribuídas (CAC %). Quando o Kommo não
@@ -1253,7 +1236,7 @@ function Dashboard() {
                           return (
                             <div
                               key={index}
-                              className="flex min-h-16 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-border bg-gradient-to-r from-secondary/80 to-secondary/40 px-4 py-2.5 shadow-sm"
+                              className="flex min-h-16 max-w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-secondary px-4 py-2.5"
                               style={{ width: `${Math.min(100, w)}%` }}
                             >
                               <div className="min-w-0 text-left">
@@ -1273,13 +1256,13 @@ function Dashboard() {
                                 {prev ? (
                                   <>
                                     <DeltaBadge current={stage.count} previous={prev.count} />
-                                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                                    <span className="text-xs text-muted-foreground tabular-nums">
                                       antes: {prev.count.toLocaleString("pt-BR")}
                                       {prev.hint ? ` · ${prev.hint}` : ""}
                                     </span>
                                   </>
                                 ) : prevLoading ? (
-                                  <span className="text-[11px] text-muted-foreground">
+                                  <span className="text-xs text-muted-foreground">
                                     carregando anterior…
                                   </span>
                                 ) : null}
@@ -1288,15 +1271,15 @@ function Dashboard() {
                           );
                         })}
                       </div>
-                      <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-3">
+                      <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-x-6 gap-y-4">
                         {dynamicFunnel.metrics.map((m) => {
                           const prev = prevFunnel?.metrics.find((p) => p.label === m.label);
                           return (
                             <div
                               key={m.label}
-                              className="flex min-w-0 flex-col justify-between gap-1.5 rounded-lg border border-border bg-card p-3 shadow-sm"
+                              className="flex min-w-0 flex-col justify-between gap-1.5"
                             >
-                              <p className="break-words text-[11px] leading-4 text-muted-foreground">
+                              <p className="break-words text-xs leading-4 text-muted-foreground">
                                 {m.label}
                               </p>
                               <div className="flex flex-wrap items-center gap-2">
@@ -1305,7 +1288,7 @@ function Dashboard() {
                                 </p>
                                 <DeltaBadge current={m.value} previous={prev?.value} mode="pp" />
                               </div>
-                              <p className="text-[11px] text-muted-foreground tabular-nums">
+                              <p className="text-xs text-muted-foreground tabular-nums">
                                 antes: {prev?.value == null ? "—" : pct(prev.value)}
                               </p>
                             </div>
@@ -1348,7 +1331,7 @@ function Dashboard() {
 /** Faixa que diz qual período está sendo comparado com qual. */
 function PeriodCompareChip({ current, previous }: { current: string; previous: string }) {
   return (
-    <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-1 text-[11px] text-muted-foreground">
+    <div className="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span className="inline-flex items-center gap-1.5">
         <span className="size-2 rounded-full" style={{ background: CHART_PRIMARY }} />
         Atual <b className="text-foreground">{current}</b>
@@ -1369,44 +1352,23 @@ function CompareStat({
   previous,
   badge,
   footnote,
-  highlight = false,
 }: {
   label: string;
   value: string;
   previous: string | null;
   badge?: React.ReactNode;
   footnote?: string | undefined;
-  highlight?: boolean;
 }) {
   return (
-    <div
-      className={`flex flex-col gap-1 rounded-lg border p-3 shadow-sm ${
-        highlight ? "border-primary/40 bg-primary/5" : "border-border bg-card"
-      }`}
-    >
-      <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-        {label}
-      </p>
+    <div className="flex flex-col gap-1">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <div className="flex flex-wrap items-center gap-2">
         <p className="text-2xl font-bold leading-7 text-foreground tabular-nums">{value}</p>
         {badge}
       </div>
-      <p className="text-[11px] text-muted-foreground tabular-nums">
+      <p className="text-xs text-muted-foreground tabular-nums">
         {previous != null ? `período anterior: ${previous}` : (footnote ?? "\u00a0")}
       </p>
-    </div>
-  );
-}
-
-/** Título de grupo: separa a página em blocos que se leem de cima para baixo. */
-function SectionHeading({ title, hint }: { title: string; hint?: string }) {
-  return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-b border-border pb-2 pt-4">
-      <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-        <span className="h-5 w-1 rounded-full" style={{ background: CHART_PRIMARY }} aria-hidden />
-        {title}
-      </h2>
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
   );
 }
@@ -1476,7 +1438,7 @@ function ExpandableChartPanel({
 function EmptyOriginChart({ loading }: { loading: boolean }) {
   return (
     <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-      {loading ? "Carregando…" : "Nenhuma oportunidade no período."}
+      {loading ? "Carregando…" : "Sem dados para mostrar."}
     </div>
   );
 }
@@ -1558,7 +1520,6 @@ function OriginMonthlyChart({
                     dataKey="monthLabel"
                     interval="preserveStartEnd"
                     minTickGap={12}
-                    tick={{ fontSize: 10 }}
                     height={36}
                     {...axis}
                   />
@@ -1571,24 +1532,26 @@ function OriginMonthlyChart({
                       />
                     }
                   />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  <Legend {...legendProps} />
                   <Bar
                     isAnimationActive={false}
                     dataKey="previousYear"
-                    name={`Ano Anterior (${previousYear})`}
+                    name={`Ano anterior (${previousYear})`}
                     fill={CHART_SECONDARY}
                   />
                   <Bar
                     isAnimationActive={false}
                     dataKey="currentYear"
-                    name={`Ano Atual (${currentYear})`}
+                    name={`Ano atual (${currentYear})`}
                     fill={CHART_PRIMARY}
                   >
                     <LabelList
                       dataKey="currentYear"
                       content={(props) => {
                         const row = data[props.index ?? -1];
-                        if (!row || !(row.previousYear > 0)) return null;
+                        // Barra estreita (celular): os rótulos se sobrepõem; o valor fica no toque.
+                        if (!row || !(row.previousYear > 0) || Number(props.width) < 20)
+                          return null;
                         const variation =
                           ((row.currentYear - row.previousYear) / row.previousYear) * 100;
                         return (
@@ -1596,9 +1559,9 @@ function OriginMonthlyChart({
                             x={Number(props.x) + Number(props.width) / 2}
                             y={Number(props.y) - 6}
                             textAnchor="middle"
-                            fontSize={8}
+                            fontSize={11}
                             fontWeight={600}
-                            fill={variation >= 0 ? CHART_PRIMARY : "#ef4444"}
+                            fill={variation >= 0 ? CHART_PRIMARY : "var(--destructive)"}
                           >
                             {`${variation > 0 ? "+" : ""}${variation.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
                           </text>
@@ -1612,7 +1575,7 @@ function OriginMonthlyChart({
               <EmptyOriginChart loading={loading} />
             )}
           </div>
-          {note ? <p className="mt-2 text-[11px] leading-4 text-muted-foreground">{note}</p> : null}
+          {note ? <p className="mt-2 text-xs leading-4 text-muted-foreground">{note}</p> : null}
         </>
       )}
     </ExpandableChartPanel>

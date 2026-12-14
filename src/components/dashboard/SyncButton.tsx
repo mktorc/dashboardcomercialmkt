@@ -140,7 +140,7 @@ export function SyncButton({
         variant="outline"
         onClick={onClick}
         disabled={isSyncing}
-        className="bg-card"
+        className="h-9 bg-card"
       >
         <RefreshCw className={`mr-1 size-4 ${isSyncing ? "animate-spin" : ""}`} />
         {isSyncing ? "Sincronizando..." : "Sincronizar"}

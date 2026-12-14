@@ -505,7 +505,7 @@ export const usd2 = (v: number) =>
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
-export const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
+export const pct = (v: number) => `${(v * 100).toFixed(1).replace(".", ",")}%`;
 
 /** Custos mensais da equipe de marketing ("YYYY-MM" → valor). */
 export async function fetchTeamCosts(): Promise<Record<string, number>> {

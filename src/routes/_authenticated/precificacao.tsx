@@ -57,7 +57,7 @@ const supabase = typedClient as unknown as SupabaseClient;
 export const Route = createFileRoute("/_authenticated/precificacao")({
   head: () => ({
     meta: [
-      { title: "Gestor de Precificação Dinâmico | Orlando Rent Car Analytics" },
+      { title: "Gestão de Precificação Dinâmica | Orlando Rent Car Analytics" },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
@@ -297,7 +297,7 @@ export function PricingHubView({
           <div className="min-w-0 flex-1 basis-80">
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-semibold text-foreground">
-                Gestor de Precificação Dinâmico
+                Gestão de Precificação Dinâmica
               </h1>
               <ComoAvaliamos secao={secao} />
             </div>

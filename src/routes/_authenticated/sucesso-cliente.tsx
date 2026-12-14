@@ -42,7 +42,7 @@ const supabase = typedClient as unknown as SupabaseClient;
 export const Route = createFileRoute("/_authenticated/sucesso-cliente")({
   head: () => ({
     meta: [
-      { title: "Sucesso do Cliente | Orlando Rent Car Analytics" },
+      { title: "Automação CS e Comercial | Orlando Rent Car Analytics" },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),
@@ -219,7 +219,7 @@ function SucessoCliente() {
     <div className="space-y-6">
       <header>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">Sucesso do Cliente</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Automação CS e Comercial</h1>
           <Ajuda>
             O painel lê a data e hora de entrega e de retorno do contato no ClickMassa e move o card
             do funil. As pesquisas saem pelos fluxos do próprio ClickMassa, ligados a cada etapa.

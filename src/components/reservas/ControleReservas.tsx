@@ -366,7 +366,6 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
             icon={CalendarCheck}
             label="Pending → Open no período"
             value={isLoading ? "—" : total.toLocaleString("pt-BR")}
-            highlight
             help={"Reservas que passaram de pending para open (sinal pago) no período selecionado."}
             calc={
               isLoading
@@ -534,7 +533,8 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
                   formatter={(v: number) => [v.toLocaleString("pt-BR"), "Reservas"]}
                   labelFormatter={(_, p) => br(String(p?.[0]?.payload?.day ?? ""))}
                 />
-                <Bar isAnimationActive={false}
+                <Bar
+                  isAnimationActive={false}
                   dataKey="reservas"
                   name="Reservas"
                   fill="#44E500"

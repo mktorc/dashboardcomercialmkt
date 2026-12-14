@@ -331,7 +331,7 @@ export function CampaignTable({
                   aria-label="Selecionar todas as campanhas listadas"
                   checked={todasVisiveisMarcadas}
                   onChange={toggleTodas}
-                  className="size-4 cursor-pointer accent-[var(--chart-2)]"
+                  className="size-4 cursor-pointer accent-chart-2 [color-scheme:dark]"
                 />
               </th>
               <Th k="campanha" label="Campanha" left />
@@ -367,7 +367,7 @@ export function CampaignTable({
                       aria-label={`Selecionar ${r.campanha}`}
                       checked={marcada}
                       onChange={() => toggle(k)}
-                      className="size-4 cursor-pointer accent-[var(--chart-2)]"
+                      className="size-4 cursor-pointer accent-chart-2 [color-scheme:dark]"
                     />
                   </td>
                   <td className="py-2.5 pr-3 pl-2">
@@ -378,7 +378,7 @@ export function CampaignTable({
                         {r.campanha}
                       </span>
                       {isBlackFriday(r.campanha) ? (
-                        <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-[10px] font-semibold text-background">
+                        <span className="shrink-0 rounded bg-foreground px-1.5 py-px text-xs font-semibold text-background">
                           Black Friday
                         </span>
                       ) : null}

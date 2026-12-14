@@ -37,7 +37,6 @@ export function KpiCard({
   value,
   hint,
   icon: Icon,
-  highlight,
   goal,
   pace,
   footer,
@@ -55,7 +54,6 @@ export function KpiCard({
   value: string;
   hint?: string | undefined;
   icon: LucideIcon;
-  highlight?: boolean | undefined;
   goal?:
     | {
         /** Sem valor = dado ainda não carregado. */
@@ -114,14 +112,12 @@ export function KpiCard({
     : isLimit || status === "ok"
       ? { text: "text-accent", bar: "[&>div]:bg-accent" }
       : status === "near"
-        ? { text: "text-amber-400", bar: "[&>div]:bg-amber-400" }
+        ? { text: "text-warning", bar: "[&>div]:bg-warning" }
         : { text: "text-orange-500", bar: "[&>div]:bg-orange-500" };
   const goalLabelDetails = goal ? (
     <div className="flex items-end justify-between gap-2">
       <div className="min-w-0">
-        <p className="text-[11px] font-medium text-muted-foreground">
-          {isLimit ? "Limite" : "Meta"}
-        </p>
+        <p className="text-xs font-medium text-muted-foreground">{isLimit ? "Limite" : "Meta"}</p>
         <p
           className={cn(
             "truncate font-semibold leading-5 text-foreground",
@@ -140,7 +136,7 @@ export function KpiCard({
                 ? goal.badge.text
                 : `${progress.percent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
           </p>
-          <p className="mt-0.5 text-[10px] leading-3 text-muted-foreground">
+          <p className="mt-0.5 text-xs leading-4 text-muted-foreground">
             {pp !== null
               ? pp === 0
                 ? isLimit
@@ -159,7 +155,7 @@ export function KpiCard({
   ) : null;
   const goalProgressDetails = goal ? (
     <Progress
-      aria-label={`${label} — progresso ${isLimit ? "do limite" : "da meta"}`}
+      aria-label={`${label}: progresso ${isLimit ? "do limite" : "da meta"}`}
       value={progress?.bar ?? 0}
       className={cn(compact ? "h-2.5" : "h-3", "bg-secondary", tone.bar)}
     />
@@ -183,13 +179,13 @@ export function KpiCard({
   const paceDetails = pace ? (
     <div className="rounded-md bg-secondary/60 px-2 py-1">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-medium text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">
           Ritmo em {pace.monthPercent.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% do mês
         </span>
         {pace.delta ? (
           <span
             className={cn(
-              "text-[11px] font-bold",
+              "text-xs font-bold",
               pace.delta.positive ? "text-accent" : "text-orange-500",
             )}
           >
@@ -197,7 +193,7 @@ export function KpiCard({
           </span>
         ) : null}
       </div>
-      <p className="text-[11px] leading-4 text-foreground/90">
+      <p className="text-xs leading-4 text-foreground/90">
         <span className="font-semibold">{pace.actual}</span> realizado ·{" "}
         <span className="font-semibold">{pace.expected}</span> esperado
       </p>
@@ -208,12 +204,12 @@ export function KpiCard({
       className={cn(
         "text-muted-foreground",
         aligned
-          ? "line-clamp-2 text-[10px] leading-3"
+          ? "line-clamp-2 text-xs leading-4"
           : tight
-            ? "mt-auto pt-0.5 text-[9px] leading-3"
+            ? "mt-auto pt-0.5 text-xs leading-4"
             : compact
-              ? "mt-auto line-clamp-2 pt-1 text-[10px] leading-3"
-              : "mt-auto pt-2 text-[11px] leading-4",
+              ? "mt-auto line-clamp-2 pt-1 text-xs leading-4"
+              : "mt-auto pt-2 text-xs leading-4",
       )}
     >
       {footer}
@@ -222,17 +218,13 @@ export function KpiCard({
   return (
     <Card className={cn("relative overflow-hidden border-border bg-card p-4", className)}>
       <div
-        className="absolute inset-x-0 top-0 h-0.5"
-        style={{ background: highlight ? "var(--brand-vivid)" : "var(--brand-dark)" }}
-      />
-      <div
         className={cn(
           "flex shrink-0 items-start justify-between gap-3",
           tight ? "h-7" : compact ? "h-8" : "h-9",
         )}
       >
         <div className="min-w-0">
-          <p className="flex items-center gap-1 text-[13px] font-medium text-muted-foreground">
+          <p className="flex items-center gap-1 text-sm font-medium text-muted-foreground">
             {label}
             {help ? (
               <InfoPopover icon={CircleHelp} ariaLabel={`O que é ${label}`} text={help} />
@@ -246,14 +238,7 @@ export function KpiCard({
             ) : null}
           </p>
         </div>
-        <span
-          className={cn(
-            "rounded-lg bg-secondary text-accent",
-            tight ? "p-1" : compact ? "p-1.5" : "p-2",
-          )}
-        >
-          <Icon className="size-5" />
-        </span>
+        <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       </div>
       <div
         className={cn(
@@ -265,8 +250,8 @@ export function KpiCard({
           <p
             className={cn(
               "truncate font-semibold",
-              tight ? "text-[22px] leading-7" : "text-2xl",
-              highlight ? "text-accent" : "text-foreground",
+              tight ? "text-2xl" : "text-2xl",
+              "text-foreground",
             )}
           >
             {value}
@@ -280,7 +265,7 @@ export function KpiCard({
               wrapHint
                 ? "mt-1 whitespace-pre-line text-xs leading-4"
                 : compact
-                  ? "mt-0.5 truncate text-[10px] leading-3"
+                  ? "mt-0.5 truncate text-xs leading-4"
                   : "mt-1 text-xs",
             )}
           >
@@ -289,7 +274,7 @@ export function KpiCard({
         ) : null}
       </div>
       {breakdown ? (
-        <table className="mt-2 w-full text-[11px] leading-4">
+        <table className="mt-2 w-full text-xs leading-4">
           <thead>
             <tr className="text-muted-foreground">
               <th className="text-left font-medium" />
