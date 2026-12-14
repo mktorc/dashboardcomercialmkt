@@ -10,7 +10,7 @@ export function ChipsAcao({ acoes }: { acoes: ContagemAcoes }) {
       {acoes.map((a) => (
         <span
           key={a.g}
-          className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-xs tabular-nums ${COR_ACAO[a.g]}`}
+          className={`whitespace-nowrap rounded border px-1.5 py-0.5 text-xs tabular-nums text-foreground ${COR_ACAO[a.g]}`}
         >
           {a.n} {a.g === "acao-comercial" ? "Revisar canais" : GRUPO_TXT[a.g]}
         </span>
