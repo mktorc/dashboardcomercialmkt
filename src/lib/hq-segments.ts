@@ -28,6 +28,10 @@ export type FleetVehicleRow = {
   odometer_at_purchase: number | null;
   purchase_date: string | null;
   depreciation_months: number | null;
+  /** Número do chassi (VIN) no HQ. */
+  vin: string | null;
+  /** Milhagem atual (odômetro) no HQ. */
+  odometer: number | null;
 };
 
 /** Id positivo do HQ ou null. */
@@ -119,5 +123,7 @@ export function extractFleetVehicle(v: HqRecord): FleetVehicleRow | null {
     odometer_at_purchase: numOf(v["f227"]),
     purchase_date: isDate(v["f228"]) ? String(v["f228"]).slice(0, 10) : null,
     depreciation_months: numOf(v["f229"]),
+    vin: textOf(v["vin"]) ?? textOf(v["vin_number"]),
+    odometer: numOf(v["odometer"]) ?? numOf(v["current_odometer"]) ?? numOf(v["mileage"]),
   };
 }

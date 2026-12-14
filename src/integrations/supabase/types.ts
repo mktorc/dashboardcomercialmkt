@@ -208,6 +208,8 @@ export type Database = {
           purchase_price: number | null;
           expected_rest_value: number | null;
           odometer_at_purchase: number | null;
+          vin: string | null;
+          odometer: number | null;
           purchase_date: string | null;
           depreciation_months: number | null;
           plate: string | null;
@@ -225,6 +227,8 @@ export type Database = {
           purchase_price?: number | null;
           expected_rest_value?: number | null;
           odometer_at_purchase?: number | null;
+          vin?: string | null;
+          odometer?: number | null;
           purchase_date?: string | null;
           depreciation_months?: number | null;
           plate?: string | null;
@@ -242,6 +246,8 @@ export type Database = {
           purchase_price?: number | null;
           expected_rest_value?: number | null;
           odometer_at_purchase?: number | null;
+          vin?: string | null;
+          odometer?: number | null;
           purchase_date?: string | null;
           depreciation_months?: number | null;
           plate?: string | null;
