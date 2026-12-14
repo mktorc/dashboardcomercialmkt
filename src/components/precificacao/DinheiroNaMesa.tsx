@@ -149,7 +149,9 @@ function Painel({
           ? "sem datas à venda"
           : parouDeVender(x.sit)
             ? "parou de vender há 14 dias"
-            : `vendendo ${contraNormal(x.sit.pp)}`,
+            : x.acao.tipo === "desacelerou"
+              ? "vendeu cedo, mas desacelerou"
+              : `vendendo ${contraNormal(x.sit.pp)}`,
         de: x.sit?.datas[0] ?? null,
         ate: x.sit?.datas.at(-1) ?? null,
       })),

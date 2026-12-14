@@ -100,19 +100,28 @@ const SECOES = [
 ] as const;
 type Section = (typeof SECOES)[number];
 const NAV: PricingNavItem<Section>[] = [
-  { key: "prioridades", label: "Prioridades", icon: ListChecks },
-  { key: "resultados", label: "Resultados", icon: ClipboardCheck },
+  { key: "prioridades", label: "Prioridades", icon: ListChecks, grupo: "Decidir" },
+  { key: "resultados", label: "Resultados", icon: ClipboardCheck, grupo: "Decidir" },
   ...(SHOW_OCUPACAO_ESPERADA
-    ? [{ key: "ocupacao" as const, label: "Ocupação esperada", icon: CalendarRange }]
+    ? [
+        {
+          key: "ocupacao" as const,
+          label: "Ocupação esperada",
+          icon: CalendarRange,
+          grupo: "Entender",
+        },
+      ]
     : []),
-  { key: "gestao", label: "Gestão de Ocupação", icon: CalendarDays },
-  { key: "faixa-preco", label: "Faixa de preço", icon: DollarSign },
-  { key: "mesa", label: "Mesa e pátio", icon: Coins },
-  { key: "competitividade", label: "Competitividade", icon: Swords },
-  { key: "demanda", label: "Demanda & Preço", icon: TrendingUp },
-  { key: "regras", label: "Regras", icon: SlidersHorizontal },
-  { key: "documentacao", label: "Documentação", icon: BookOpen },
-  ...(SHOW_ESTUDO ? [{ key: "estudo" as const, label: "Estudo", icon: FileText }] : []),
+  { key: "gestao", label: "Gestão de Ocupação", icon: CalendarDays, grupo: "Entender" },
+  { key: "faixa-preco", label: "Faixa de preço", icon: DollarSign, grupo: "Entender" },
+  { key: "mesa", label: "Mesa e pátio", icon: Coins, grupo: "Entender" },
+  { key: "competitividade", label: "Competitividade", icon: Swords, grupo: "Entender" },
+  { key: "demanda", label: "Demanda & Preço", icon: TrendingUp, grupo: "Entender" },
+  { key: "regras", label: "Regras", icon: SlidersHorizontal, grupo: "Ajustar" },
+  { key: "documentacao", label: "Documentação", icon: BookOpen, grupo: "Ajustar" },
+  ...(SHOW_ESTUDO
+    ? [{ key: "estudo" as const, label: "Estudo", icon: FileText, grupo: "Entender" }]
+    : []),
 ];
 
 const dataBR = (iso: string) => iso.split("-").reverse().join("/");

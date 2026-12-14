@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from "react";
+import { Fragment, useState, type ComponentType, type ReactNode } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, LogOut, Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
@@ -9,7 +9,13 @@ export type PricingNavItem<K extends string = string> = {
   key: K;
   label: string;
   icon: ComponentType<{ className?: string }>;
+  /** Título acima do primeiro item do grupo (os itens do mesmo grupo vêm juntos na lista). */
+  grupo: string;
 };
+
+function TituloGrupo({ children }: { children: ReactNode }) {
+  return <p className="px-3 pb-0.5 pt-4 text-xs text-sidebar-foreground/70">{children}</p>;
+}
 
 /** Barra lateral do hub de precificação, no mesmo visual das demais (recolhível no desktop, gaveta no celular). */
 export function PrecificacaoSidebar<K extends string>({
@@ -79,18 +85,20 @@ export function PrecificacaoSidebar<K extends string>({
             >
               <ArrowLeft className="size-4" /> Voltar aos Módulos
             </Link>
-            {items.map((i) => (
-              <button
-                key={i.key}
-                type="button"
-                onClick={() => {
-                  onSelect(i.key);
-                  setMobileOpen(false);
-                }}
-                className={itemClass(active === i.key, "px-3 py-3")}
-              >
-                <i.icon className="size-4" /> {i.label}
-              </button>
+            {items.map((i, n) => (
+              <Fragment key={i.key}>
+                {i.grupo !== items[n - 1]?.grupo ? <TituloGrupo>{i.grupo}</TituloGrupo> : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelect(i.key);
+                    setMobileOpen(false);
+                  }}
+                  className={itemClass(active === i.key, "px-3 py-3")}
+                >
+                  <i.icon className="size-4" /> {i.label}
+                </button>
+              </Fragment>
             ))}
           </nav>
           <button
@@ -141,20 +149,28 @@ export function PrecificacaoSidebar<K extends string>({
             <ArrowLeft className="size-4" />
             {!collapsed ? "Voltar aos Módulos" : null}
           </Link>
-          {items.map((i) => (
-            <button
-              key={i.key}
-              type="button"
-              title={collapsed ? i.label : undefined}
-              onClick={() => onSelect(i.key)}
-              className={itemClass(
-                active === i.key,
-                collapsed ? "justify-center px-0 py-2" : "px-3 py-2",
-              )}
-            >
-              <i.icon className="size-4" />
-              {!collapsed ? i.label : null}
-            </button>
+          {items.map((i, n) => (
+            <Fragment key={i.key}>
+              {i.grupo !== items[n - 1]?.grupo ? (
+                collapsed ? (
+                  <span className="mx-2 my-1.5 border-t border-sidebar-foreground/20" aria-hidden />
+                ) : (
+                  <TituloGrupo>{i.grupo}</TituloGrupo>
+                )
+              ) : null}
+              <button
+                type="button"
+                title={collapsed ? i.label : undefined}
+                onClick={() => onSelect(i.key)}
+                className={itemClass(
+                  active === i.key,
+                  collapsed ? "justify-center px-0 py-2" : "px-3 py-2",
+                )}
+              >
+                <i.icon className="size-4" />
+                {!collapsed ? i.label : null}
+              </button>
+            </Fragment>
           ))}
         </nav>
         <button

@@ -171,6 +171,10 @@ export function AjudaPatio() {
         entra quando baixar para o normal teria rendido mais.
       </p>
       <p>
+        A tarifa de hoje é do site, e o cliente paga em média menos (descontos, canais). Por isso
+        ela é convertida em diária paga antes de comparar com a normal, como na fila.
+      </p>
+      <p>
         Não prova que o preço causou o pátio vazio (pode ter sido demanda fraca): é um sinal para
         revisar a tarifa desses meses.
       </p>
