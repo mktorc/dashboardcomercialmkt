@@ -503,6 +503,10 @@ function Conteudo({
             dias, a cotação não é confiável. O sinal ainda pede baixar ou subir, mas o preço do
             mercado pesa menos no tamanho da mudança. Veja {L("aberto", "o que ainda não fecha")}.
           </p>
+          <p>
+            A Rentcars é pesquisada só nas retiradas de domingo. Nos outros dias da semana vale a
+            cotação do domingo mais próximo, até 3 dias antes ou depois.
+          </p>
         </>
       );
     case "historico":

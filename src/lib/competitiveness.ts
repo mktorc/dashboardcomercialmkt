@@ -22,6 +22,8 @@ export type Snapshot = {
   notes?: string | null;
   /** Extras preenchidos pelo último valor lido do mesmo concorrente (a coleta em si não os leu). */
   extrasEstimados?: boolean;
+  /** Preço emprestado da retirada cotada mais próxima (ver emprestarRentcars): a data que foi pesquisada de verdade. */
+  cotadaPara?: string;
 };
 
 /** Extra cobrado por diária ("dia") ou uma vez só ("uma_vez"); grátis = valor 0. */
@@ -177,6 +179,40 @@ export const isDiscoverCars = (r: Pick<Snapshot, "notes" | "competitor">) =>
 
 /** Cotação capturada na Rentcars (botão no navegador): comparador, com proteções e taxas da locadora no total. */
 export const isRentcars = (r: Pick<Snapshot, "competitor">) => /\(rentcars\)/i.test(r.competitor);
+
+/** A Rentcars é pesquisada só nas retiradas de domingo: ±3 dias cobre a semana inteira, sem empate. */
+export const RENTCARS_DIAS_EMPRESTA = 3;
+
+/**
+ * Cada cotação da Rentcars também vale para as retiradas até 3 dias antes e depois (decisão do usuário, 2026-12-14). Por locadora,
+ * categoria e duração, a cotação da própria data ganha; sem ela, a da data cotada mais próxima.
+ */
+export function emprestarRentcars<T extends Snapshot & { id: string }>(rows: T[]): T[] {
+  const mover = (iso: string, k: number) => new Date(Date.parse(iso) + k * 86400000).toISOString();
+  const copias: { chave: string; dist: number; row: T }[] = [];
+  const menor = new Map<string, number>();
+  const out: T[] = [];
+  for (const r of rows) {
+    if (!isRentcars(r)) {
+      out.push(r);
+      continue;
+    }
+    for (let k = -RENTCARS_DIAS_EMPRESTA; k <= RENTCARS_DIAS_EMPRESTA; k++) {
+      const pickupAt = mover(r.pickupAt, k);
+      const returnAt = mover(r.returnAt, k);
+      const chave = `${r.competitor}|${r.category}|${pickupAt.slice(0, 10)}|${returnAt.slice(0, 10)}`;
+      const dist = Math.abs(k);
+      menor.set(chave, Math.min(menor.get(chave) ?? Infinity, dist));
+      const row =
+        k === 0
+          ? r
+          : { ...r, id: `${r.id}|${k}`, pickupAt, returnAt, cotadaPara: r.pickupAt.slice(0, 10) };
+      copias.push({ chave, dist, row });
+    }
+  }
+  for (const c of copias) if (menor.get(c.chave) === c.dist) out.push(c.row);
+  return out;
+}
 
 /** Mesma locadora gravada com dois nomes: sem isto ela contaria duas vezes na mediana (a Rentcars escreve das duas formas). */
 export const nomeConcorrente = (n: string) => n.replace(/\bgreen\s*motion\b/i, "Green Motion");

@@ -621,7 +621,9 @@ function QuoteDetails({
         Base:{" "}
         {r.composta
           ? `composta (${r.base?.map((b) => b.split(" → ").map(br).join(" → ")).join("; ")})`
-          : "cotação exata"}
+          : r.cotadaPara
+            ? `cotação da retirada de ${br(r.cotadaPara)}, a mais próxima pesquisada na Rentcars`
+            : "cotação exata"}
       </div>
       <div>
         {EQ_LABEL[r.equivalence]} · {r.source} · coleta {br(r.collectedAt)} (

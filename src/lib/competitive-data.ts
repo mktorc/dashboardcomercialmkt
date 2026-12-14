@@ -5,6 +5,7 @@ import { supabase as typedClient } from "@/integrations/supabase/client";
 import { fetchAll } from "./fetch-all";
 import {
   MAX_AGE_DAYS,
+  emprestarRentcars,
   nomeConcorrente,
   overrideCategory,
   parseExtras,
@@ -80,7 +81,7 @@ export async function carregarColetas(db: SupabaseClient = supabase): Promise<Sn
     LOTE_PAGINAS,
   );
   if (error) throw error;
-  return ((data ?? []) as unknown as RawSnapshot[])
+  const coletas: SnapshotRow[] = ((data ?? []) as unknown as RawSnapshot[])
     .filter((r) => COLETAS_VALIDAS.test(r.competitors?.name ?? ""))
     .map((r) => ({
       id: r.id,
@@ -111,6 +112,7 @@ export async function carregarColetas(db: SupabaseClient = supabase): Promise<Sn
         r.taxes_included === true ||
         /o site (não mostra sem taxas|só mostra o valor com taxas)/.test(r.equivalence_notes ?? ""),
     }));
+  return emprestarRentcars(coletas);
 }
 
 export function useCompetitorSnapshots() {

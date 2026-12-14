@@ -1569,7 +1569,10 @@ function Detalhe({
                     </p>
                     {concorrentes.map((c) => (
                       <div key={c.id} className="flex justify-between gap-2 text-xs">
-                        <span>{c.competitor}</span>
+                        <span>
+                          {c.competitor}
+                          {c.cotadaPara ? ` · cotação de ${dataBR(c.cotadaPara)}` : ""}
+                        </span>
                         <span className="text-right tabular-nums">
                           {money(dailyOf(c, comExtras), c.currency.toUpperCase())}
                           {comExtras

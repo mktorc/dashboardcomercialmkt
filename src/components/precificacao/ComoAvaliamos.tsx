@@ -32,8 +32,9 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
           {TOL_PADRAO.ocupCarros} carro.
         </AjudaItem>
         <AjudaItem nome="Mercado">
-          nossa tarifa contra a mediana dos concorrentes (coletas de até {MAX_AGE_DAYS} dias).
-          Alinhado = ±{d.mercadoPct}%.
+          nossa tarifa contra a mediana dos concorrentes (coletas de até {MAX_AGE_DAYS} dias). A
+          Rentcars é pesquisada aos domingos; nos outros dias vale o domingo mais próximo. Alinhado
+          = ±{d.mercadoPct}%.
         </AjudaItem>
         <AjudaItem nome="Histórico">
           nossa tarifa contra a faixa de diária que mais rendeu por carro no mesmo mês dos anos
@@ -168,7 +169,8 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
       <Ajuda titulo="Como avaliamos">
         <AjudaItem nome="Mercado">
           mediana das locadoras com modelo pareado à categoria, coletas de até {MAX_AGE_DAYS} dias,
-          na mesma moeda.
+          na mesma moeda. A Rentcars é pesquisada aos domingos; nos outros dias vale o domingo mais
+          próximo (o balão de cada cotação diz qual).
         </AjudaItem>
         <AjudaItem nome="Posição">alinhado = ±{d.mercadoPct}%, a mesma faixa da fila.</AjudaItem>
         <AjudaItem nome="Preço de cada locadora">

@@ -12,6 +12,7 @@ import {
   dailyOf,
   diagnose,
   diffPct,
+  emprestarRentcars,
   latestPerCompetitor,
   marketOf,
   median,
@@ -34,6 +35,37 @@ const snap = (competitor: string, daily: number | null, o: Partial<Snapshot> = {
   available: true,
   equivalence: "equivalente",
   ...o,
+});
+
+describe("Rentcars: domingo mais próximo", () => {
+  const dom = (dia: string, daily: number, o: Partial<Snapshot> = {}) => ({
+    ...snap("Hertz (Rentcars)", daily, {
+      pickupAt: `${dia}T10:00:00+00:00`,
+      returnAt: new Date(Date.parse(`${dia}T10:00:00Z`) + 7 * 86400000).toISOString(),
+      ...o,
+    }),
+    id: `${dia}-${daily}`,
+  });
+  const em = (rows: ReturnType<typeof dom>[], d: string) =>
+    rows.filter((r) => r.pickupAt.slice(0, 10) === d);
+  it("cobre a semana com o domingo mais próximo e guarda a data pesquisada", () => {
+    const r = emprestarRentcars([dom("2026-12-20", 50), dom("2026-12-27", 80)]);
+    expect(r).toHaveLength(14);
+    expect(new Set(r.map((x) => x.id)).size).toBe(14);
+    expect(em(r, "2026-12-23")).toMatchObject([{ dailyPrice: 50, cotadaPara: "2026-12-20" }]);
+    expect(em(r, "2026-12-24")).toMatchObject([{ dailyPrice: 80, cotadaPara: "2026-12-27" }]);
+    expect(em(r, "2026-12-24")[0]!.returnAt.slice(0, 10)).toBe("2026-12-31");
+    expect(em(r, "2026-12-20")[0]!.cotadaPara).toBeUndefined();
+  });
+  it("cotação da própria data ganha, e site direto não é emprestado", () => {
+    const r = emprestarRentcars([
+      dom("2026-12-20", 50),
+      dom("2026-12-22", 65),
+      dom("2026-12-20", 90, { competitor: "Allycar" }),
+    ]);
+    expect(em(r, "2026-12-22")).toMatchObject([{ dailyPrice: 65 }]);
+    expect(r.filter((x) => x.competitor === "Allycar")).toHaveLength(1);
+  });
 });
 
 describe("competitividade", () => {
