@@ -1,6 +1,14 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, X } from "lucide-react";
-import { brl, usd2, pct, type computeAttribution, type ReservationRow } from "@/lib/analytics";
+import {
+  brl,
+  usd2,
+  pct,
+  normalizeOrigin,
+  originDisplay,
+  type computeAttribution,
+  type ReservationRow,
+} from "@/lib/analytics";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Titulo } from "@/components/dashboard/painel";
 import {
