@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { Card } from "@/components/ui/card";
 import { Ajuda } from "@/components/precificacao/Ajuda";
 import { LEVEL, dataBR } from "@/lib/pricing-format";
 import { addDays, dayPace, gapLevel, type GapBands, type PaceModel } from "@/lib/occupancy-pace";
@@ -53,9 +52,11 @@ export function GradeCategorias({
   );
 
   return (
-    <Card className="space-y-3 p-4">
+    <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <h2 className="font-semibold">Por categoria</h2>
+        <h2 className="text-sm text-muted-foreground">
+          Pontos acima ou abaixo do esperado, por dia de retirada
+        </h2>
         <Ajuda titulo="Grade por categoria">
           <p>
             Cada célula é uma data de retirada de uma categoria: o número é o gap (ocupação atual
@@ -124,6 +125,6 @@ export function GradeCategorias({
           Mostrando as primeiras 120 datas do período.
         </p>
       ) : null}
-    </Card>
+    </div>
   );
 }

@@ -2,26 +2,20 @@ import { useMemo, useState } from "react";
 import type { FocoDecisao } from "@/components/precificacao/foco";
 import { Carregando } from "./Carregando";
 import {
+  Area,
   CartesianGrid,
+  ComposedChart,
   Line,
-  LineChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip as ChartTooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Settings2,
-  TrendingDown,
-  TrendingUp,
-  Target,
-  Gauge,
-} from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Segmented } from "@/components/dashboard/Segmented";
 import { Input } from "@/components/ui/input";
 import { PeriodFilter } from "@/components/precificacao/PeriodFilter";
 import { Ajuda } from "@/components/precificacao/Ajuda";
@@ -230,6 +224,10 @@ function Painel({
       base === payload.hoje ? windowOccupancy(payload, cat === ALL ? null : cat, from, to) : null,
     [payload, cat, from, to, base],
   );
+  const [visao, setVisao] = useState<"grade" | "calendario">("grade");
+  const [ritmo, setRitmo] = useState(false);
+  // Opções que quase ninguém muda ficam recolhidas; com outra data-base ficam à vista, porque ela muda a tela toda.
+  const [opcoes, setOpcoes] = useState(false);
   const outOfRange = from < payload.de || to > payload.ate;
 
   const setRange = (a: string, b: string) => {
@@ -247,17 +245,7 @@ function Painel({
   return (
     <div className="space-y-4">
       <Card className="flex flex-wrap items-end gap-x-4 gap-y-3 p-4">
-        <PeriodFilter
-          from={from}
-          to={to}
-          onChange={setRange}
-          actions={
-            <>
-              <BandsConfig bands={bands} onChange={setBands} />
-              <ToleranciasConfig tol={tol} onChange={setTol} />
-            </>
-          }
-        >
+        <PeriodFilter from={from} to={to} onChange={setRange}>
           <Field label="Categoria">
             <Select value={cat} onValueChange={setCat}>
               <SelectTrigger className="w-52">
@@ -273,26 +261,42 @@ function Painel({
               </SelectContent>
             </Select>
           </Field>
-          <Field label="Data-base da análise">
-            <div className="flex gap-1">
-              <Input
-                type="date"
-                value={base}
-                min={payload.de}
-                max={payload.hoje}
-                onChange={(e) => setBase(e.target.value)}
-                className="w-40"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={base === payload.hoje}
-                onClick={() => setBase(payload.hoje)}
-              >
-                Hoje
-              </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="self-end"
+            aria-expanded={opcoes || base !== payload.hoje}
+            onClick={() => setOpcoes((v) => !v)}
+          >
+            {opcoes ? "Menos opções" : "Mais opções"}
+          </Button>
+          {opcoes || base !== payload.hoje ? (
+            <div className="flex basis-full flex-wrap items-end gap-x-4 gap-y-3 border-t border-border pt-3">
+              <Field label="Data-base da análise">
+                <div className="flex gap-1">
+                  <Input
+                    type="date"
+                    value={base}
+                    min={payload.de}
+                    max={payload.hoje}
+                    onChange={(e) => setBase(e.target.value)}
+                    className="w-40"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={base === payload.hoje}
+                    onClick={() => setBase(payload.hoje)}
+                  >
+                    Hoje
+                  </Button>
+                </div>
+              </Field>
+              <BandsConfig bands={bands} onChange={setBands} />
+              <ToleranciasConfig tol={tol} onChange={setTol} />
             </div>
-          </Field>
+          ) : null}
         </PeriodFilter>
       </Card>
 
@@ -303,88 +307,136 @@ function Painel({
         </Card>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Kpi
-          icon={Gauge}
-          label="Ocupação atual"
-          value={pct(hqWindow ? hqWindow.rate : sum.atual)}
-          hint={
-            hqWindow
-              ? `igual ao HQ · ${hqWindow.carDays} de ${hqWindow.capacity} dias`
-              : `base ${dataBR(base).slice(0, 5)} · ${sum.compared} datas`
-          }
-        />
-        <Kpi
-          icon={Target}
-          label="Ocupação esperada (meta)"
-          value={pct(sum.esperada)}
-          hint="melhor dos 2 últimos anos"
-        />
-        <Kpi
-          icon={sum.gap != null && sum.gap < 0 ? TrendingDown : TrendingUp}
-          label="Gap de ocupação"
-          value={gapTxt(sum.gap)}
-          tone={sum.gap != null ? LEVEL[gapLevel(sum.gap, bands)].text : undefined}
-          hint={
-            carrosDia != null && Math.round(carrosDia) !== 0
-              ? `≈ ${Math.abs(Math.round(carrosDia))} carros/dia ${carrosDia < 0 ? "a menos" : "a mais"} que a esperada`
-              : "atual − esperada"
-          }
-        />
-        <Kpi
-          icon={TrendingDown}
-          label="Datas abaixo do esperado"
-          value={String(sum.below)}
-          tone="text-destructive"
-          hint={`gap < −${bands.mild} p.p.`}
-        />
-        <Kpi
-          icon={TrendingUp}
-          label="Datas acima do esperado"
-          value={String(sum.above)}
-          tone="text-success"
-          hint={`gap > +${bands.mild} p.p.`}
-        />
-      </div>
-
-      <GradeCategorias
-        model={model}
-        categorias={payload.categorias}
-        from={from}
-        to={to}
-        base={base}
-        bands={bands}
-        onPick={(c, d) => {
-          setCat(c);
-          setSel(d);
-        }}
-      />
-
-      <Calendario
+      <Comparativo
         days={days}
-        from={from}
-        to={to}
         bands={bands}
-        base={base}
-        onSelect={setSel}
-        onShift={shift}
-        acoes={acoes}
-        filaPronta={!fila.carregando && base === payload.hoje}
-        filtroAcao={filtroAcao}
-        onFiltroAcao={setFiltroAcao}
+        titulo={
+          sum.gap == null
+            ? "Sem ocupação esperada para comparar neste período"
+            : Math.abs(sum.gap) < 0.5
+              ? "Vendendo no ritmo esperado"
+              : `${Math.abs(Math.round(sum.gap))} ${Math.abs(Math.round(sum.gap)) === 1 ? "ponto" : "pontos"} ${sum.gap < 0 ? "abaixo" : "acima"} do esperado${
+                  carrosDia != null && Math.round(carrosDia) !== 0
+                    ? `: ${carrosDia < 0 ? "faltam" : "sobram vendidos"} cerca de ${Math.abs(Math.round(carrosDia))} ${Math.abs(Math.round(carrosDia)) === 1 ? "carro" : "carros"} por dia`
+                    : ""
+                }`
+        }
+        detalhe={
+          <>
+            {pct(sum.atual)} vendido contra {pct(sum.esperada)} esperado, na média dos dias ·{" "}
+            <span className="text-destructive">{sum.below} dias abaixo</span> ·{" "}
+            <span className="text-success">{sum.above} acima</span>
+            {hqWindow
+              ? ` · no relatório do HQ, ${pct(hqWindow.rate)} (soma as diárias do período inteiro)`
+              : ` · data-base ${dataBR(base)}`}
+          </>
+        }
       />
-      <Comparativo days={days} base={base} bands={bands} />
-      <Pickup model={model} byDate={byDate} from={from} to={to} base={base} />
 
-      <CapturaReservas
-        rows={payload.linhas}
-        base={base}
-        historyStart={payload.de}
-        category={cat === ALL ? null : cat}
-        cal={payload.cal}
-        from={from}
-        to={to}
-      />
+      <Card className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Segmented
+            label="Como ver os dias"
+            value={visao}
+            onChange={setVisao}
+            options={[
+              { value: "grade", label: "Por categoria" },
+              { value: "calendario", label: "Calendário" },
+            ]}
+          />
+          <div className="flex items-center gap-1">
+            {visao === "calendario" ? (
+              <Select
+                value={filtroAcao}
+                onValueChange={(v) => setFiltroAcao(v as GrupoAcao | "todos")}
+                disabled={fila.carregando || base !== payload.hoje}
+              >
+                <SelectTrigger className="h-9 w-48 text-xs" aria-label="Filtrar pela ação da fila">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">Todas as ações da fila</SelectItem>
+                  {GRUPOS.map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {GRUPO_TXT[k]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            <Button
+              size="icon"
+              variant="outline"
+              aria-label="Período anterior"
+              onClick={() => shift(-1)}
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <Button
+              size="icon"
+              variant="outline"
+              aria-label="Próximo período"
+              onClick={() => shift(1)}
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+        </div>
+        {visao === "grade" ? (
+          <GradeCategorias
+            model={model}
+            categorias={payload.categorias}
+            from={from}
+            to={to}
+            base={base}
+            bands={bands}
+            onPick={(c, d) => {
+              setCat(c);
+              setSel(d);
+            }}
+          />
+        ) : (
+          <Calendario
+            days={days}
+            from={from}
+            to={to}
+            bands={bands}
+            onSelect={setSel}
+            acoes={acoes}
+            filtroAcao={filtroAcao}
+            umaCategoria={cat !== ALL}
+          />
+        )}
+      </Card>
+
+      <section>
+        <button
+          type="button"
+          aria-expanded={ritmo}
+          onClick={() => setRitmo((v) => !v)}
+          className="inline-flex items-center gap-1 text-sm font-medium text-link hover:underline"
+        >
+          <ChevronDown
+            className={`size-4 transition-transform ${ritmo ? "rotate-180" : ""}`}
+            aria-hidden
+          />
+          {ritmo ? "Esconder o ritmo de reservas" : "Ver o ritmo de reservas"}
+        </button>
+        {ritmo ? (
+          <div className="mt-3 space-y-4">
+            <Pickup model={model} byDate={byDate} from={from} to={to} base={base} />
+            <CapturaReservas
+              rows={payload.linhas}
+              base={base}
+              historyStart={payload.de}
+              category={cat === ALL ? null : cat}
+              cal={payload.cal}
+              from={from}
+              to={to}
+            />
+          </div>
+        ) : null}
+      </section>
 
       <Detalhe
         model={model}
@@ -433,31 +485,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <span className="block text-muted-foreground">{label}</span>
       {children}
     </label>
-  );
-}
-
-export function Kpi({
-  icon: Icon,
-  label,
-  value,
-  hint,
-  tone,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  value: string;
-  hint?: string;
-  tone?: string | undefined;
-}) {
-  return (
-    <Card className="p-4">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Icon className="size-4" />
-        {label}
-      </div>
-      <div className={`mt-1 text-2xl font-semibold tabular-nums ${tone ?? ""}`}>{value}</div>
-      {hint ? <div className="text-xs text-muted-foreground">{hint}</div> : null}
-    </Card>
   );
 }
 
@@ -513,81 +540,43 @@ const BARRA_NIVEL: Record<GapLevel, string> = {
   "muito-acima": "bg-success",
 };
 
+const TOM_ACAO: Partial<Record<GrupoAcao, string>> = {
+  baixar: "text-info",
+  subir: "text-success",
+  "acao-comercial": "text-warning",
+};
+const ACAO_CURTA: Partial<Record<GrupoAcao, string>> = {
+  baixar: "Baixar",
+  subir: "Subir",
+  "acao-comercial": "Canais",
+};
+
 function Calendario({
   days,
   from,
   to,
   bands,
-  base,
   onSelect,
-  onShift,
   acoes,
-  filaPronta,
   filtroAcao,
-  onFiltroAcao,
+  umaCategoria,
 }: {
   days: DayPace[];
   from: string;
   to: string;
   bands: GapBands;
-  base: string;
   onSelect: (d: string) => void;
-  onShift: (dir: 1 | -1) => void;
   /** Ação do dia na fila das Prioridades (a mais urgente entre as categorias do recorte). */
   acoes: ReturnType<typeof calendarioAcoes>;
-  filaPronta: boolean;
   filtroAcao: GrupoAcao | "todos";
-  onFiltroAcao: (f: GrupoAcao | "todos") => void;
+  /** Só uma categoria no recorte: a ação não precisa dizer de qual é. */
+  umaCategoria: boolean;
 }) {
   const byDay = new Map(days.map((d) => [d.date, d]));
   const months: string[] = [];
   for (let m = monthStart(from); m <= to; m = addMonths(m, 1)) months.push(m);
-  const title =
-    months.length === 1
-      ? `${MONTHS[Number(from.slice(5, 7)) - 1]} de ${from.slice(0, 4)}`
-      : `${dataBR(from)} a ${dataBR(to)}`;
   return (
-    <Card className="space-y-3 p-4">
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">
-          {title} · base {dataBR(base)}
-        </h2>
-        <div className="flex items-center gap-1">
-          <Select
-            value={filtroAcao}
-            onValueChange={(v) => onFiltroAcao(v as GrupoAcao | "todos")}
-            disabled={!filaPronta}
-          >
-            <SelectTrigger className="h-9 w-48 text-xs" aria-label="Filtrar pela ação da fila">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todas as ações da fila</SelectItem>
-              {GRUPOS.map((k) => (
-                <SelectItem key={k} value={k}>
-                  {GRUPO_TXT[k]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            size="icon"
-            variant="outline"
-            aria-label="Período anterior"
-            onClick={() => onShift(-1)}
-          >
-            <ChevronLeft className="size-4" />
-          </Button>
-          <Button
-            size="icon"
-            variant="outline"
-            aria-label="Próximo período"
-            onClick={() => onShift(1)}
-          >
-            <ChevronRight className="size-4" />
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-3">
       {months.map((m) => {
         const first = new Date(`${m}T00:00:00Z`).getUTCDay();
         const todas = Array.from({ length: first }, () => null as string | null);
@@ -631,50 +620,33 @@ function Calendario({
                     key={date}
                     onClick={() => onSelect(date)}
                     title={`${dataBR(date)} · ${d.closed ? "encerrada (D-0)" : `D-${d.lead}`}${d.event ? ` · ${EVENT_LABEL[d.event]} (${d.eventRel! > 0 ? "+" : ""}${d.eventRel})` : ""} · ${lv ? lv.label : "sem benchmark (histórico insuficiente)"}${ac ? ` · Na fila: ${ACAO_TXT[ac.decisao.acao]} (${ac.decisao.category}, ${NIVEL_DECISAO_TXT[nivelDe(ac.decisao)]})${ac.count > 1 ? `; ${ac.count} categorias, a mais urgente` : ""}` : ""}`}
-                    className={`min-h-16 rounded-lg border border-border bg-card/60 p-1.5 ${apagada ? "opacity-25" : ""} text-left transition hover:bg-muted/50 focus-visible:outline focus-visible:outline-2`}
+                    className={`flex min-h-16 min-w-0 flex-col rounded-lg border border-border bg-card/60 p-1.5 ${apagada ? "opacity-25" : ""} text-left transition hover:bg-muted/50 focus-visible:outline focus-visible:outline-2`}
                   >
-                    <div className="flex items-center justify-between text-xs font-medium">
-                      <span className="flex items-center gap-1">
-                        <span
-                          className={`size-2 rounded-full ${d.gap != null ? BARRA_NIVEL[gapLevel(d.gap, bands)] : "bg-border"}`}
-                          aria-hidden
-                        />
-                        {Number(date.slice(8))}
-                      </span>
-                      <span className="text-[10px] font-normal text-muted-foreground">
-                        {d.closed ? "D-0" : `D-${d.lead}`}
-                      </span>
-                    </div>
-                    {d.event ? (
-                      <div className="truncate text-[10px] text-muted-foreground">
-                        {EVENT_LABEL[d.event]}
-                      </div>
-                    ) : null}
+                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <span
+                        className={`size-2 rounded-full ${d.gap != null ? BARRA_NIVEL[gapLevel(d.gap, bands)] : "bg-border"}`}
+                        aria-hidden
+                      />
+                      {Number(date.slice(8))}
+                    </span>
                     {d.atual == null && d.esperada == null ? (
-                      <div className="mt-1 text-[10px] text-muted-foreground">sem dados</div>
+                      <span className="text-xs text-muted-foreground">sem dados</span>
                     ) : (
-                      <>
-                        <div className="text-base font-semibold leading-tight tabular-nums">
+                      <span className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+                        <span className="text-base font-semibold leading-tight">
                           {pct(d.atual)}
-                        </div>
-                        <div className="text-[10px] text-muted-foreground tabular-nums">
-                          esp. {pct(d.esperada)}
-                        </div>
-                        {/* Cor do texto, não do nível: vermelho sobre fundo vermelho não se lia. */}
-                        <div
-                          className={`text-[11px] font-semibold tabular-nums ${lv?.text ?? "text-muted-foreground"}`}
-                        >
-                          {gapTxt(d.gap)}
-                        </div>
-                        {ac && ac.grupo !== "manter" ? (
-                          <span
-                            className={`mt-0.5 inline-block rounded border px-1 text-[10px] font-medium leading-4 ${COR_ACAO[ac.grupo]}`}
-                          >
-                            {GRUPO_TXT[ac.grupo]}
-                          </span>
-                        ) : null}
-                      </>
+                        </span>
+                        <span className={`text-xs ${lv?.text ?? "text-muted-foreground"}`}>
+                          {d.gap == null ? "" : `${d.gap > 0 ? "+" : ""}${Math.round(d.gap)}`}
+                        </span>
+                      </span>
                     )}
+                    {ac && ac.grupo !== "manter" && ac.grupo !== "verificar" ? (
+                      <span className={`hidden truncate text-xs sm:block ${TOM_ACAO[ac.grupo]}`}>
+                        {ACAO_CURTA[ac.grupo]}
+                        {umaCategoria ? "" : `: ${ac.decisao.category}`}
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -685,34 +657,56 @@ function Calendario({
       <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
         {(Object.keys(LEVEL) as GapLevel[]).map((l) => (
           <span key={l} className="flex items-center gap-1">
-            <span className={`inline-block h-3 w-1 rounded ${BARRA_NIVEL[l]}`} />
+            <span className={`size-2 rounded-full ${BARRA_NIVEL[l]}`} />
             {LEVEL[l].label}
           </span>
         ))}
       </div>
-    </Card>
+      {umaCategoria ? null : (
+        <p className="text-xs text-muted-foreground">
+          A porcentagem e a cor são da frota toda; a ação é da categoria mais urgente do dia. Por
+          isso um dia acima do esperado pode pedir para baixar uma delas.
+        </p>
+      )}
+    </div>
   );
 }
 
-function Comparativo({ days, base, bands }: { days: DayPace[]; base: string; bands: GapBands }) {
-  const data = days.map((d) => ({
-    date: d.date,
-    label: d.date.slice(8) + "/" + d.date.slice(5, 7),
-    atual: d.atual != null ? Math.round(d.atual * 1000) / 10 : null,
-    esperada: d.esperada != null ? Math.round(d.esperada * 1000) / 10 : null,
-    gap: d.gap,
-    lead: d.lead,
-    closed: d.closed,
-  }));
+/** A resposta da aba: quanto falta ou sobra, e em que dias (a área entre as duas linhas). */
+function Comparativo({
+  days,
+  bands,
+  titulo,
+  detalhe,
+}: {
+  days: DayPace[];
+  bands: GapBands;
+  titulo: string;
+  detalhe: React.ReactNode;
+}) {
+  const data = days
+    .map((d) => ({
+      date: d.date,
+      label: d.date.slice(8) + "/" + d.date.slice(5, 7),
+      atual: d.atual != null ? Math.round(d.atual * 1000) / 10 : null,
+      esperada: d.esperada != null ? Math.round(d.esperada * 1000) / 10 : null,
+      gap: d.gap,
+      lead: d.lead,
+      closed: d.closed,
+    }))
+    .map((d) => {
+      const ok = d.atual != null && d.esperada != null;
+      return {
+        ...d,
+        falta: ok ? [Math.min(d.atual!, d.esperada!), d.esperada!] : null,
+        sobra: ok ? [d.esperada!, Math.max(d.atual!, d.esperada!)] : null,
+      };
+    });
   const has = data.some((d) => d.atual != null || d.esperada != null);
-  // Última antecedência com ocupação observada: depois dela não há leitura e nada é previsto.
-  const ultimoObservado = [...data]
-    .reverse()
-    .find((d) => d.atual != null)
-    ?.label.replace(" (base)", "");
   return (
     <Card className="space-y-2 p-4">
-      <h2 className="font-semibold">Ocupação atual vs. esperada · base {dataBR(base)}</h2>
+      <h2 className="text-2xl font-semibold">{titulo}</h2>
+      <p className="text-sm text-muted-foreground">{detalhe}</p>
       {!has ? (
         <p className="text-sm text-muted-foreground">
           Sem dados para o período e a data-base escolhidos.
@@ -720,12 +714,30 @@ function Comparativo({ days, base, bands }: { days: DayPace[]; base: string; ban
       ) : (
         <div className="h-72 w-full">
           <ResponsiveContainer>
-            <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
+            <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -8 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={16} />
               <YAxis unit="%" tick={{ fontSize: 11 }} domain={[0, 100]} />
               <ChartTooltip content={<LineTip bands={bands} />} />
               <ReferenceLine y={100} stroke="var(--border)" />
+              <Area
+                isAnimationActive={false}
+                type="monotone"
+                dataKey="falta"
+                stroke="none"
+                fill="var(--destructive)"
+                fillOpacity={0.3}
+                activeDot={false}
+              />
+              <Area
+                isAnimationActive={false}
+                type="monotone"
+                dataKey="sobra"
+                stroke="none"
+                fill="var(--success)"
+                fillOpacity={0.3}
+                activeDot={false}
+              />
               <Line
                 isAnimationActive={false}
                 type="monotone"
@@ -742,24 +754,32 @@ function Comparativo({ days, base, bands }: { days: DayPace[]; base: string; ban
                 type="monotone"
                 dataKey="atual"
                 name="Atual"
-                stroke="var(--primary)"
+                stroke="var(--foreground)"
                 strokeWidth={2.5}
-                dot={{ r: 2 }}
+                dot={false}
                 activeDot={{ r: 5 }}
                 connectNulls={false}
               />
-            </LineChart>
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
       )}
       <div className="flex gap-4 text-xs text-muted-foreground">
         <span>
-          <span className="mr-1 inline-block h-0.5 w-4 bg-primary align-middle" />
-          Atual
+          <span className="mr-1 inline-block h-0.5 w-4 bg-foreground align-middle" />
+          Vendido
         </span>
         <span>
           <span className="mr-1 inline-block h-0 w-4 border-t-2 border-dashed border-muted-foreground align-middle" />
-          Esperada
+          Esperado
+        </span>
+        <span>
+          <span className="mr-1 inline-block size-2.5 rounded-sm bg-destructive/40 align-middle" />
+          Falta vender
+        </span>
+        <span>
+          <span className="mr-1 inline-block size-2.5 rounded-sm bg-success/40 align-middle" />
+          Acima do esperado
         </span>
       </div>
     </Card>
