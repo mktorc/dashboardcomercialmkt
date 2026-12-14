@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { FocoDecisao } from "@/components/precificacao/foco";
 import { Carregando } from "./Carregando";
 import { useServerFn } from "@tanstack/react-start";
-import { AlertTriangle, Info, SlidersHorizontal, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Info, SlidersHorizontal, X } from "lucide-react";
 import { coletarPeriodo } from "@/lib/coleta-periodo.functions";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -53,11 +53,17 @@ import {
   type QuoteView,
   type ViewBands,
 } from "@/lib/competitiveness-view";
-import { usePace } from "@/lib/occupancy-pace";
-import { ACAO_TXT, DECISAO_PADRAO, GRUPO_TXT, type Decisao } from "@/lib/decisao";
-import { matrizDaFila, mercadoNaFila } from "@/lib/decisao-apoio";
+import { DEFAULT_BANDS, gapLevel, usePace } from "@/lib/occupancy-pace";
+import { LEVEL } from "@/lib/pricing-format";
+import { ChipsAcao } from "@/components/precificacao/ChipsAcao";
+import { ACAO_TXT, DECISAO_PADRAO, type Decisao } from "@/lib/decisao";
+import { contarAcoes, decisoesDaCelula, matrizDaFila } from "@/lib/decisao-apoio";
 import { DEFAULT_CRIT, priorityRows } from "@/lib/prioridades";
-import { MatrizOcupacaoPreco } from "@/components/precificacao/MatrizOcupacaoPreco";
+import {
+  MatrizOcupacaoPreco,
+  celulaTxt,
+  type CelulaSel,
+} from "@/components/precificacao/MatrizOcupacaoPreco";
 import { useDecisorPadrao } from "@/components/precificacao/decisor-padrao";
 import { NaFila } from "@/components/precificacao/FilaDecisoes";
 import { HistoricoPrecos } from "@/components/precificacao/HistoricoPrecos";
@@ -81,7 +87,6 @@ const EQ_LABEL: Record<Equivalence, string> = {
 };
 const ALERT_TEXT =
   "Verificar equivalência: diferença grande ou poucos concorrentes; confira se o modelo é equivalente e se o preço inclui as mesmas taxas.";
-type SortKey = "menor" | "maior" | "diferenca" | "concorrente" | "categoria";
 type Comp = Comparison<SnapshotRow>;
 type Quote = QuoteView<SnapshotRow>;
 type Sel = { date: string; category: string } | null;
@@ -168,9 +173,10 @@ export function Competitividade({
   const snaps = useCompetitorSnapshots();
   const pace = usePace();
   const rates = useOurRates();
-  const [cat, setCat] = useState(foco?.category ?? ALL);
+  // A categoria aberta na tabela: concorrentes, dias, histórico e cotações dela.
+  const [aberta, setAberta] = useState<string | null>(foco?.category ?? null);
+  const [celula, setCelula] = useState<CelulaSel | null>(null);
   const [comp, setComp] = useState(ALL);
-  const [sort, setSort] = useState<SortKey>("diferenca");
   const [bandsTela, setBands] = useState<ViewBands>(VIEW_BANDS);
   // "Alinhado" é a mesma faixa da fila (±5%): a cor do calendário nunca contradiz o sinal de mercado da decisão.
   const bands = useMemo<ViewBands>(
@@ -184,16 +190,6 @@ export function Competitividade({
   );
   const coletar = useServerFn(coletarPeriodo);
   const [pedido, setPedido] = useState<string | null>(null);
-  // Concorrentes ocultos na régua (clique na legenda); a mediana da régua é refeita sem eles.
-  const [ocultos, setOcultos] = useState<Set<string>>(() => new Set());
-  const toggleOculto = (c: string) =>
-    setOcultos((prev) => {
-      const next = new Set(prev);
-      if (next.has(c)) next.delete(c);
-      else next.add(c);
-      return next;
-    });
-
   // Só a coleta mais recente de cada oferta: coletas repetidas ou antigas não aparecem como atuais.
   const rows = useMemo(() => preferDirect(latestOffers(snaps.data ?? [])), [snaps.data]);
   // Moeda da nossa tarifa (HQ): concorrentes só entram na referência se estiverem nela, sem conversão cambial.
@@ -214,10 +210,6 @@ export function Competitividade({
       ].sort(),
     [pace.data, rates.data],
   );
-  const shownCats = useMemo(
-    () => (cat === ALL ? categorias : categorias.filter((c) => c === cat)),
-    [categorias, cat],
-  );
   const now = useMemo(() => new Date().toISOString(), [snaps.data]);
   // O filtro é UMA locação: retirada em range.from, devolução em range.to.
   const duration = Math.max(
@@ -231,14 +223,14 @@ export function Competitividade({
     () =>
       comparacoesPorRetirada({
         rows: rows.filter((r) => r.category && (comp === ALL || r.competitor === comp)),
-        categories: shownCats,
+        categories: categorias,
         from: range.from,
         to: lastNight,
         rateOf: (d, c) => ours.get(rateKey(d, c)),
         now,
         currency: moeda,
       }),
-    [rows, comp, shownCats, range.from, lastNight, ours, now, moeda],
+    [rows, comp, categorias, range.from, lastNight, ours, now, moeda],
   );
   const cells = useMemo(() => buildCalendar(comps, now, bands), [comps, now, bands]);
   // A decisão da fila (mesmo decisor padrão da Mesa, da Gestão e do registro diário) para cada noite × categoria do período:
@@ -254,7 +246,7 @@ export function Competitividade({
       {
         from: range.from,
         to: lastNight,
-        category: cat === ALL ? null : cat,
+        category: null,
         minLead: 0,
         maxLead: 9999,
       },
@@ -262,7 +254,7 @@ export function Competitividade({
     )
       .map((r) => decideFila(r))
       .filter((d): d is Decisao => d != null);
-  }, [decideFila, modelFila, hojeFila, range.from, lastNight, cat]);
+  }, [decideFila, modelFila, hojeFila, range.from, lastNight]);
   const filaPorCelula = useMemo(
     () => new Map(decisoes.map((d) => [cellKey(d.date, d.category), d])),
     [decisoes],
@@ -271,28 +263,6 @@ export function Competitividade({
     () => (fila.carregando || !decisoes.length ? null : matrizDaFila(decisoes)),
     [decisoes, fila.carregando],
   );
-  const mercadoFila = useMemo(() => mercadoNaFila(decisoes), [decisoes]);
-  // Banner, régua e tabela: todas as datas de retirada do período (as mesmas do calendário).
-  const fullComps = comps;
-  const reguaComps: Comp[] = useMemo(
-    () =>
-      ocultos.size
-        ? comparacoesPorRetirada({
-            rows: rows.filter(
-              (r) =>
-                r.category && (comp === ALL || r.competitor === comp) && !ocultos.has(r.competitor),
-            ),
-            categories: shownCats,
-            from: range.from,
-            to: lastNight,
-            rateOf: (d, c) => ours.get(rateKey(d, c)),
-            now,
-            currency: moeda,
-          })
-        : fullComps,
-    [ocultos, fullComps, rows, comp, shownCats, range.from, lastNight, ours, now, moeda],
-  );
-
   if (snaps.isLoading || rates.isLoading) return <Carregando texto="Carregando…" />;
   if (snaps.error || rates.error)
     return (
@@ -314,41 +284,6 @@ export function Competitividade({
     );
 
   const concorrentes = [...new Set(rows.map((r) => r.competitor))].sort();
-  // Legenda da régua: de quando são as coletas de cada locadora no período e de onde vieram.
-  const origemDe = (c: string) => {
-    // Só as cotações que entram no ponto (as antigas, substituídas por coleta mais nova, ficam fora).
-    const qs = fullComps.flatMap((x) =>
-      x.quotes.filter((q) => q.row.competitor === c && q.reason == null),
-    );
-    if (!qs.length) return null;
-    const datas = qs.map((q) => q.row.collectedAt).sort();
-    const fontes = new Map<string, number>();
-    for (const q of qs) {
-      let host = "";
-      try {
-        host = q.row.sourceUrl ? new URL(q.row.sourceUrl).hostname.replace(/^www\./, "") : "";
-      } catch {
-        host = "";
-      }
-      const f = [q.row.source, host].filter(Boolean).join(" · ") || "fonte não informada";
-      fontes.set(f, (fontes.get(f) ?? 0) + 1);
-    }
-    const quando = (iso: string) =>
-      new Date(iso).toLocaleString("pt-BR", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-    return {
-      de: quando(datas[0]!),
-      ate: quando(datas.at(-1)!),
-      mesma: datas[0]!.slice(0, 16) === datas.at(-1)!.slice(0, 16),
-      n: qs.length,
-      fontes: [...fontes].sort((a, b) => b[1] - a[1]),
-    };
-  };
   const colorOf = (c: string) => {
     const k = Object.keys(FIXED_COLORS).find((n) => c.toLowerCase().startsWith(n));
     if (k) return FIXED_COLORS[k]!;
@@ -359,25 +294,25 @@ export function Competitividade({
     return livres[outros.indexOf(c) % livres.length]!;
   };
   const dates = pickupDates(range.from, lastNight);
-  // Seleção (clique no calendário) só vale se ainda está no intervalo e nas categorias exibidas.
-  const sel: Sel = selRaw && cells.has(cellKey(selRaw.date, selRaw.category)) ? selRaw : null;
-  // Escopo de banner, régua e tabela: a célula selecionada ou o intervalo inteiro.
-  const scope = sel
-    ? comps.filter((c) => c.date === sel.date && c.category === sel.category)
-    : fullComps;
-  const summaries = summarizeCategories(scope);
-  const intervalSummary = new Map(summarizeCategories(fullComps).map((s) => [s.category, s]));
-  const single = sel != null || cat !== ALL;
+  const summaries = summarizeCategories(comps);
+  const porCat = new Map(summaries.map((x) => [x.category, x]));
   const dist = distributionOf(summaries, bands);
-  const used = scope.flatMap((c) => c.quotes.filter((q) => q.reason == null));
+  const used = comps.flatMap((c) => c.quotes.filter((q) => q.reason == null));
   const ages = collectionAges(
     used.map((q) => q.row.collectedAt),
     now,
   );
   const nComp = new Set(used.map((q) => q.row.competitor)).size;
-  const usedPrices = used.map((q) => dailyOf(q.row)!);
-  const noQuote = datesWithoutQuotes(dates, cells);
-  const calDates = dates.filter((d) => !noQuote.includes(d));
+  // A matriz filtra a tabela: só as categorias com datas naquela situação, e só as ações dessas datas.
+  const dsVis = celula ? decisoesDaCelula(decisoes, celula) : decisoes;
+  const dsPorCat = new Map<string, Decisao[]>();
+  for (const d of dsVis) dsPorCat.set(d.category, [...(dsPorCat.get(d.category) ?? []), d]);
+  // Mais caras que o mercado primeiro; sem cotação, no fim.
+  const linhas = categorias
+    .filter((c) => (celula ? dsPorCat.has(c) : porCat.has(c) || dsPorCat.has(c)))
+    .sort((a, b) => (porCat.get(b)?.pct ?? -Infinity) - (porCat.get(a)?.pct ?? -Infinity));
+  const pontos = pontosRegua(comps);
+  const extent = Math.min(EIXO_MAX, symmetricAxis([...pontos.values()].flat().map((p) => p.vsUs)));
 
   const retirada = range.from;
   const devolucao = range.to;
@@ -395,29 +330,6 @@ export function Competitividade({
     }
   };
 
-  const showCatCol = cat === ALL && !sel;
-  const table = scope
-    .flatMap((c) =>
-      c.quotes.map((q) => ({
-        c,
-        q,
-        theirs: dailyOf(q.row),
-        theirTotal: totalOf(q.row),
-        abs: c.oursTotal != null && totalOf(q.row) != null ? c.oursTotal - totalOf(q.row)! : null,
-        pct: diffPct(c.ours ?? 0, dailyOf(q.row)),
-      })),
-    )
-    .sort((a, b) => {
-      if (sort === "concorrente") return a.q.row.competitor.localeCompare(b.q.row.competitor);
-      if (sort === "categoria") return a.c.category.localeCompare(b.c.category);
-      if (sort === "menor") return (a.theirs ?? Infinity) - (b.theirs ?? Infinity);
-      if (sort === "maior") return (b.theirs ?? -Infinity) - (a.theirs ?? -Infinity);
-      return Math.abs(b.pct ?? -1) - Math.abs(a.pct ?? -1);
-    });
-  const tableShown = table.slice(0, 200);
-
-  const s1: CategorySummary | undefined = summaries[0];
-
   return (
     <TooltipProvider delayDuration={100}>
       <div className="space-y-4">
@@ -428,13 +340,6 @@ export function Competitividade({
             to={range.to}
             onChange={(from, to) => from && to && from <= to && onRangeChange({ from, to })}
           >
-            <Filtro
-              label="Categoria"
-              value={cat}
-              onChange={setCat}
-              options={categorias}
-              all="Todas"
-            />
             <Filtro
               label="Concorrente"
               value={comp}
@@ -451,56 +356,6 @@ export function Competitividade({
           />
         </Card>
 
-        <Card className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
-          <span className="flex flex-wrap items-center gap-2">
-            <span>
-              Retiradas de <b>{br(range.from)}</b> a <b>{br(lastNight)}</b> · cada data contra a
-              cotação de 7 diárias que começa nela
-            </span>
-            {sel ? (
-              <span className="flex items-center gap-1 rounded-full bg-primary/15 px-2 py-0.5 text-xs">
-                retirada em {br(sel.date)} · {sel.category}
-                <button type="button" aria-label="Limpar seleção" onClick={() => setSel(null)}>
-                  <X className="size-3" />
-                </button>
-              </span>
-            ) : null}
-            {ages ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span>
-                    <Selo tone={ages.oldest > staleAfter ? "amber" : "muted"}>
-                      {idadePrecos(ages.newest, ages.oldest)}
-                    </Selo>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-xs">
-                  Idade das cotações usadas: a mais nova é de {ageLabel(ages.newest)} e a mais
-                  antiga de {ageLabel(ages.oldest)}. A coleta diária cota cada data de retirada uma
-                  vez por semana, então até 7 dias é normal (entram no mercado coletas de até 9).
-                </TooltipContent>
-              </Tooltip>
-            ) : null}
-            <Selo tone={nComp < 3 ? "amber" : "muted"}>
-              {plural(nComp, "concorrente", "concorrentes")}
-              {nComp < 3 ? " · confiança baixa" : ""}
-            </Selo>
-          </span>
-          <span className="flex items-center gap-2">
-            {pedido ? <span className="text-muted-foreground">{pedido}</span> : null}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button size="sm" variant="outline" onClick={pedirColeta}>
-                  Buscar preço novo: {brShort(retirada)} → {brShort(devolucao)}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs">
-                Pede agora aos concorrentes a cotação desta locação exata (retirada {br(retirada)},
-                devolução {br(devolucao)}). Leva alguns minutos.
-              </TooltipContent>
-            </Tooltip>
-          </span>
-        </Card>
         {(rates.data ?? []).length === 0 ? (
           <Card className="p-3 text-sm text-muted-foreground">
             Nossa tarifa de tabela do HQ ainda não foi publicada: sem ela não há comparação, só os
@@ -508,462 +363,221 @@ export function Competitividade({
           </Card>
         ) : null}
 
-        {/* Banner */}
-        <Card className="p-4">
-          <div className="flex items-start justify-between gap-3">
-            {!summaries.length ? (
-              <div>
-                <div className="text-2xl font-semibold text-muted-foreground">
-                  Sem comparação no período
-                </div>
-                <div className="mt-1 text-sm text-muted-foreground">
-                  Falta cotação válida dos concorrentes ou nossa tarifa para esta locação (ausência
-                  de coleta não é preço zero).
-                </div>
-              </div>
-            ) : single && s1 ? (
-              <div>
-                <div className={`text-2xl font-semibold ${POS_TEXT[positionOf(s1.pct, bands)!]}`}>
-                  {positionOf(s1.pct, bands) === "alinhado"
-                    ? "Alinhados ao mercado"
-                    : `Estamos ${pctAbs(s1.pct)} ${s1.pct > 0 ? "acima" : "abaixo"} da mediana`}
-                </div>
-                <div className="mt-1 text-sm text-muted-foreground">
-                  {s1.category}: nossa diária {money(s1.ours, moeda)} contra mediana de{" "}
-                  {money(s1.median, moeda)} (mediana do menor preço de cada concorrente
-                  {sel
-                    ? `; retirada em ${br(sel.date)}`
-                    : `; média de ${plural(s1.dates, "data de retirada", "datas de retirada")}`}
-                  )
-                </div>
-              </div>
-            ) : (
-              <div>
-                <div className="text-2xl font-semibold">
-                  <span className="text-destructive">
-                    {plural(dist.acima, "categoria acima", "categorias acima")}
-                  </span>
-                  ,{" "}
-                  <span className="text-muted-foreground">
-                    {dist.alinhado} {dist.alinhado === 1 ? "alinhada" : "alinhadas"}
-                  </span>
-                  , <span className="text-success">{dist.abaixo} abaixo</span> do mercado
-                </div>
-                <div className="mt-1 text-sm text-muted-foreground">
-                  {dist.topAcima.length ? (
-                    <>
-                      Mais acima:{" "}
-                      {dist.topAcima.map((c) => `${c.category} ${pctSigned(c.pct)}`).join(", ")}
-                    </>
-                  ) : null}
-                  {dist.topAcima.length && dist.topAbaixo.length ? " · " : null}
-                  {dist.topAbaixo.length ? (
-                    <>
-                      Mais abaixo:{" "}
-                      {dist.topAbaixo.map((c) => `${c.category} ${pctSigned(c.pct)}`).join(", ")}
-                    </>
-                  ) : null}
-                  {!dist.topAcima.length && !dist.topAbaixo.length
-                    ? `Todas dentro de ±${bands.close}% da mediana.`
-                    : null}
-                </div>
-              </div>
-            )}
+        <Card className="grid gap-x-8 gap-y-4 p-4 lg:grid-cols-[1fr_24rem]">
+          <div className="space-y-2">
             {summaries.length ? (
-              <InfoTip>
-                <div className="space-y-1">
-                  {dist.mean != null ? (
-                    <div>
-                      Média geral: nós {pctSigned(dist.mean)} contra a mediana de cada categoria (
-                      {plural(summaries.length, "categoria", "categorias")})
-                    </div>
-                  ) : null}
-                  <div>
-                    Menor / maior diária na mediana:{" "}
-                    {money(usedPrices.length ? Math.min(...usedPrices) : null, moeda)} /{" "}
-                    {money(usedPrices.length ? Math.max(...usedPrices) : null, moeda)}
-                  </div>
-                  <div>
-                    Alinhado = dentro de ±{bands.close}%, a mesma faixa da fila. Sem seleção, cada
-                    categoria usa a média das datas de retirada com cotação: o mesmo % que a fila
-                    usa na decisão.
-                  </div>
-                </div>
-              </InfoTip>
-            ) : null}
-          </div>
-        </Card>
-
-        {/* Cruzamento mais acionável da aba (ocupação × preço): logo depois do resumo, antes dos detalhes. */}
-        {/* A mesma régua da fila: o % de mercado que a decisão usou (diária de cada data, todas as coletas com retirada nela). */}
-        {!fila.carregando && decisoes.length ? (
-          <Card className="space-y-2 p-4 text-sm">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold">Na fila das Prioridades</h2>
-              <InfoTip>
-                A decisão compara a nossa tarifa de cada data de retirada com a mediana das cotações
-                que começam nesse dia (coletas de até 9 dias, uma por concorrente, site direto antes
-                do comparador). O resumo acima, o calendário e a régua usam esse mesmo cálculo
-                {comp === ALL ? "" : " (aqui filtrado por um concorrente; a fila usa todos)"}.
-              </InfoTip>
-              {onAbrirPrioridades ? (
-                <button
-                  type="button"
-                  className="ml-auto text-xs font-medium text-link hover:underline"
-                  onClick={() =>
-                    onAbrirPrioridades(sel ? sel.category : cat === ALL ? null : cat, {
-                      from: sel ? sel.date : range.from,
-                      to: sel ? sel.date : lastNight,
-                    })
-                  }
-                >
-                  Ver nas Prioridades →
-                </button>
-              ) : null}
-            </div>
-            {sel ? (
-              (() => {
-                const d = filaPorCelula.get(cellKey(sel.date, sel.category));
-                if (!d)
-                  return (
-                    <p className="text-xs text-muted-foreground">
-                      Sem decisão para {sel.category} em {br(sel.date)} (sem esperada de ocupação).
-                    </p>
-                  );
-                return (
-                  <>
-                    <p>
-                      {d.mercado.pct != null ? (
-                        <>
-                          Na decisão: nossa tarifa {money(d.tarifa, moeda)} contra mediana{" "}
-                          {money(d.mercado.mediana, moeda)} ({d.mercado.n}{" "}
-                          {d.mercado.n === 1 ? "concorrente" : "concorrentes"}) ={" "}
-                          <b>{pctSigned(d.mercado.pct)}</b>
-                        </>
-                      ) : (
-                        "Na decisão: sem mercado para esta data."
-                      )}
-                    </p>
-                    <NaFila ds={[d]} moeda={moeda} />
-                  </>
-                );
-              })()
-            ) : (
-              <table className="w-full text-sm tabular-nums">
-                <thead>
-                  <tr className="text-left text-xs text-muted-foreground">
-                    <th className="py-1 pr-2 font-normal">Categoria</th>
-                    <th className="px-2 font-normal">% do mercado na decisão</th>
-                    <th className="px-2 font-normal">Ações na fila</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {mercadoFila.map((x) => {
-                    // O mesmo resumo do topo (mesmas datas, mesmo cálculo): os dois números nunca divergem.
-                    const sm = intervalSummary.get(x.category);
-                    return (
-                      <tr key={x.category} className="border-t">
-                        <td className="py-1 pr-2">{x.category}</td>
-                        <td className="px-2">
-                          {!sm ? (
-                            <span className="text-muted-foreground">sem mercado</span>
-                          ) : (
-                            <>
-                              {pctSigned(sm.pct)}{" "}
-                              <span className="text-xs text-muted-foreground">
-                                média de {sm.dates} de {dates.length}{" "}
-                                {dates.length === 1 ? "data" : "datas"}
-                              </span>
-                            </>
-                          )}
-                        </td>
-                        <td className="px-2 text-xs">
-                          {x.acoes.map((a) => `${a.n} ${GRUPO_TXT[a.g]}`).join(" · ")}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </Card>
-        ) : fila.carregando && pace.data ? (
-          <p className="text-xs text-muted-foreground">Carregando a fila das Prioridades…</p>
-        ) : null}
-
-        {shownCats.length && matriz ? (
-          <MatrizOcupacaoPreco
-            mx={matriz}
-            ds={decisoes}
-            onAbrirPrioridades={
-              onAbrirPrioridades
-                ? () =>
-                    onAbrirPrioridades(cat === ALL ? null : cat, {
-                      from: range.from,
-                      to: lastNight,
-                    })
-                : undefined
-            }
-          />
-        ) : null}
-
-        {/* Régua em eixo único de % */}
-        {fullComps.length ? (
-          <Card className="space-y-3 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold">Régua de preços</h2>
-              <span className="text-xs text-muted-foreground">
-                {sel
-                  ? `retirada em ${brShort(sel.date)}`
-                  : `retiradas de ${brShort(range.from)} a ${brShort(lastNight)}`}
-              </span>
-              <InfoTip>
-                Cada ponto é a diária de um concorrente (mediana das cotações de 7 diárias que
-                começam em cada data do período) contra a nossa diária da data (0%, no centro). À
-                direita, mais caro; à esquerda, mais barato. O traço cinza é a mediana do mercado e
-                o % ao lado da categoria é o mesmo da fila. Pontos apagados não entram na mediana.
-                Clique numa locadora da legenda para ocultá-la: a mediana da régua é refeita só com
-                as visíveis. Passe o mouse para os detalhes.
-              </InfoTip>
-              <div className="ml-auto flex flex-wrap gap-3 text-xs text-muted-foreground">
-                {concorrentes
-                  .filter(
-                    (c) =>
-                      used.some((q) => q.row.competitor === c) ||
-                      scope.some((s) => s.quotes.some((q) => q.row.competitor === c)),
-                  )
-                  .map((c) => {
-                    const off = ocultos.has(c);
-                    const og = origemDe(c);
-                    return (
-                      <Tooltip key={c}>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            onClick={() => toggleOculto(c)}
-                            aria-pressed={!off}
-                            className={`flex items-center gap-1 rounded hover:text-foreground ${off ? "line-through opacity-40" : ""}`}
-                          >
-                            <span
-                              className="size-2 rounded-full"
-                              style={{ background: colorOf(c) }}
-                            />
-                            {c}
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent className="max-w-sm space-y-1 text-xs">
-                          <p className="font-medium">{c}</p>
-                          {og ? (
-                            <>
-                              <p>
-                                Consulta: {og.mesma ? og.ate : `de ${og.de} a ${og.ate}`} ({og.n}{" "}
-                                cotaç{og.n === 1 ? "ão usada" : "ões usadas"} na régua)
-                              </p>
-                              {og.fontes.map(([f, n]) => (
-                                <p key={f} className="text-muted-foreground">
-                                  Fonte: {f}
-                                  {og.fontes.length > 1 ? ` (${n})` : ""}
-                                </p>
-                              ))}
-                            </>
-                          ) : (
-                            <p className="text-muted-foreground">Sem cotação neste período.</p>
-                          )}
-                          <p className="text-muted-foreground">
-                            Clique para {off ? "mostrar na" : "ocultar da"} régua.
-                          </p>
-                        </TooltipContent>
-                      </Tooltip>
-                    );
-                  })}
-                {ocultos.size ? (
-                  <button
-                    type="button"
-                    onClick={() => setOcultos(new Set())}
-                    className="underline hover:text-foreground"
-                  >
-                    mostrar todos
-                  </button>
-                ) : null}
-              </div>
-              {concorrentes.some((c) => /\(rentcars\)/i.test(c)) ? (
-                <p className="w-full text-xs text-muted-foreground">
-                  (Rentcars): capturado no navegador; total com proteções e taxas da locadora
-                  inclusas. Cadeirinha e motorista entram quando a oferta da locadora é aberta e
-                  capturada.
+              <>
+                <p className="text-2xl font-semibold">
+                  <span className="text-destructive">
+                    {plural(dist.acima, "categoria cara", "categorias caras")}
+                  </span>
+                  , {dist.alinhado} na média e{" "}
+                  <span className="text-success">{plural(dist.abaixo, "barata", "baratas")}</span>
                 </p>
-              ) : null}
-            </div>
-            <Regua
-              summaries={summarizeCategories(reguaComps)}
-              scope={reguaComps}
-              moeda={moeda}
-              colorOf={colorOf}
-              now={now}
-            />
-          </Card>
-        ) : null}
-
-        {/* Calendário */}
-        {shownCats.length ? (
-          <Card className="space-y-3 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-semibold">Calendário de posição</h2>
-              <InfoTip>
-                Cada coluna é uma data de retirada: a nossa diária da data contra a mediana das
-                cotações de 7 diárias que começam nela, o mesmo % que a fila usa. Verde abaixo,
-                cinza alinhado (±{bands.close}%, a faixa da fila), vermelho acima; cor forte a
-                partir de ±{bands.significant}%. Pontos: número de concorrentes (1, 2, 3 ou mais).
-                Tracejado: nenhuma cotação começa nesta data ou falta a nossa tarifa (a fila também
-                fica sem mercado). Clique para selecionar; clique de novo para voltar ao período.
-              </InfoTip>
-              {noQuote.length ? (
+                <p className="text-sm text-muted-foreground">
+                  {[
+                    dist.topAcima.length
+                      ? `Mais caras que o mercado: ${dist.topAcima.map((c) => `${c.category} ${pctSigned(c.pct)}`).join(", ")}`
+                      : "",
+                    dist.topAbaixo.length
+                      ? `Mais baratas: ${dist.topAbaixo.map((c) => `${c.category} ${pctSigned(c.pct)}`).join(", ")}`
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ") || `Todas dentro de ±${bands.close}% do mercado.`}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-2xl font-semibold text-muted-foreground">
+                  Sem comparação no período
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  Falta cotação válida dos concorrentes ou a nossa tarifa nestas datas.
+                </p>
+              </>
+            )}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {ages ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <span className="text-xs text-muted-foreground underline decoration-dotted">
-                      {plural(noQuote.length, "data sem cotação", "datas sem cotação")}
+                    <span>
+                      <Selo tone={ages.oldest > staleAfter ? "amber" : "muted"}>
+                        {idadePrecos(ages.newest, ages.oldest)}
+                      </Selo>
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent className="max-w-sm">
-                    {noQuote.map(brShort).join(", ")}
+                  <TooltipContent className="max-w-xs">
+                    A coleta diária cota cada data de retirada uma vez por semana, então até 7 dias
+                    é normal (entram no mercado coletas de até 9).
                   </TooltipContent>
                 </Tooltip>
               ) : null}
-            </div>
-            {calDates.length ? (
-              <Calendario
-                dates={calDates}
-                categorias={shownCats}
-                cells={cells}
-                alertOf={(c) => intervalSummary.get(c)?.alert ?? false}
-                selected={sel}
-                filaDe={(d, c) => filaPorCelula.get(cellKey(d, c))}
-                onSelect={(c) =>
-                  setSel(
-                    sel && sel.date === c.date && sel.category === c.category
-                      ? null
-                      : { date: c.date, category: c.category },
-                  )
-                }
-                moeda={moeda}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Nenhuma noite da locação tem cotação válida.
-              </p>
-            )}
-          </Card>
-        ) : null}
-
-        <HistoricoPrecos
-          categorias={categorias}
-          categoriaInicial={cat === ALL ? null : cat}
-          mesInicial={range.from}
-          moeda={moeda}
-          colorOf={colorOf}
-        />
-
-        {/* Tabela */}
-        <Card className="space-y-3 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <h2 className="font-semibold">Cotações</h2>
-              <InfoTip>
-                A cotação exata da locação (retirada → devolução do filtro) quando existe; sem ela,
-                composta noite a noite com a diária média das cotações já coletadas que cobrem cada
-                noite (preferindo a que começa mais perto da noite). Nossa reserva é a soma da nossa
-                diária de cada noite (sem tarifa em alguma noite, fica em branco). Só coletas
-                equivalentes ou parciais, na mesma moeda da nossa tarifa (sem conversão cambial),
-                com até 9 dias entram na mediana, uma por concorrente (a mais barata dele); com
-                menos de 3 concorrentes, a confiança é baixa. Mostrando até 200 linhas
-                {table.length > 200 ? ` de ${table.length}` : ""}.
-              </InfoTip>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {(
-                [
-                  ["diferenca", "Maior diferença"],
-                  ["menor", "Menor preço"],
-                  ["maior", "Maior preço"],
-                  ["concorrente", "Concorrente"],
-                  ["categoria", "Categoria"],
-                ] as [SortKey, string][]
-              ).map(([k, l]) => (
-                <Button
-                  key={k}
-                  size="sm"
-                  variant={sort === k ? "default" : "outline"}
-                  onClick={() => setSort(k)}
-                >
-                  {l}
-                </Button>
-              ))}
+              <Selo tone={nComp < 3 ? "amber" : "muted"}>
+                {plural(nComp, "concorrente", "concorrentes")}
+                {nComp < 3 ? " · confiança baixa" : ""}
+              </Selo>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button size="sm" variant="outline" onClick={pedirColeta}>
+                    Buscar preço novo: {brShort(retirada)} → {brShort(devolucao)}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs">
+                  Pede agora aos concorrentes a cotação desta locação exata (retirada {br(retirada)}
+                  , devolução {br(devolucao)}). Leva alguns minutos.
+                </TooltipContent>
+              </Tooltip>
+              {pedido ? <span className="text-xs text-muted-foreground">{pedido}</span> : null}
             </div>
           </div>
-          <table className="w-full table-fixed text-sm">
-            <thead className="text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="px-2 py-1 font-medium">Concorrente</th>
-                {showCatCol ? <th className="px-2 py-1 font-medium">Categoria</th> : null}
-                <th className="px-2 py-1 font-medium">Modelo</th>
-                <th className="w-[14%] px-2 py-1 font-medium">Diária deles</th>
-                <th className="w-[20%] px-2 py-1 font-medium">Nós vs eles</th>
-                <th className="w-[12%] px-2 py-1 font-medium">Coleta</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tableShown.map(({ c, q, theirs, theirTotal, abs, pct }) => {
-                const r = q.row;
-                const vs = usVsThem(pct, bands);
-                const cur = r.currency.toUpperCase();
-                return (
-                  <Tooltip key={`${c.date}|${r.id}|${r.sourceCategory ?? ""}`}>
-                    <TooltipTrigger asChild>
-                      <tr className={`border-t border-border ${q.reason ? "opacity-45" : ""}`}>
-                        <td className="truncate px-2 py-1">
-                          <span
-                            className="mr-1.5 inline-block size-2 rounded-full"
-                            style={{ background: colorOf(r.competitor) }}
-                          />
-                          {r.competitor}
-                          {r.taxesIncluded ? (
-                            <span className="ml-1.5 rounded bg-warning/15 px-1 text-xs text-warning">
-                              com taxas
-                            </span>
-                          ) : null}
-                        </td>
-                        {showCatCol ? <td className="truncate px-2 py-1">{c.category}</td> : null}
-                        <td className="truncate px-2 py-1">{r.sourceCategory ?? "—"}</td>
-                        <td className="px-2 py-1 tabular-nums">
-                          {r.available === false ? "Indisponível" : money(theirs, cur)}
-                        </td>
-                        <td className={`px-2 py-1 ${vs.position ? POS_TEXT[vs.position] : ""}`}>
-                          {vs.text}
-                        </td>
-                        <td className="px-2 py-1 text-muted-foreground">
-                          {ageLabel(ageDays(r.collectedAt, now))}
-                        </td>
-                      </tr>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-sm">
-                      <QuoteDetails
-                        q={q}
-                        c={c}
-                        moeda={moeda}
-                        now={now}
-                        extra={
-                          <>
-                            <div>Reserva final deles: {money(theirTotal, cur)}</div>
-                            <div>Diferença na reserva: {abs == null ? "—" : money(abs, moeda)}</div>
-                          </>
-                        }
-                      />
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              })}
-            </tbody>
-          </table>
+          {matriz ? (
+            <MatrizOcupacaoPreco
+              cells={matriz.cells}
+              sel={celula}
+              onSel={(c) => {
+                setCelula(c);
+                setAberta(null);
+              }}
+            />
+          ) : fila.carregando && pace.data ? (
+            <p className="text-xs text-muted-foreground">Carregando a fila das Prioridades…</p>
+          ) : null}
+        </Card>
+
+        <Card className="p-4">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <h2 className="font-semibold">Categoria por categoria</h2>
+            <InfoTip>
+              Cada data de retirada compara a nossa diária com a mediana das cotações de 7 diárias
+              que começam nela; a diferença é a média dos dias, o mesmo % que a fila usa, e por isso
+              pode não ser a conta exata entre as colunas Nós e Mercado. Alinhado = ±{bands.close}%.
+              Na régua, cada ponto é uma locadora e o centro somos nós: à direita, mais caras; à
+              esquerda, mais baratas. Clique numa categoria para abrir.
+            </InfoTip>
+            {celula ? (
+              <button
+                type="button"
+                onClick={() => setCelula(null)}
+                className="inline-flex items-center gap-1 rounded-full bg-primary/30 px-2 py-0.5 text-xs"
+              >
+                {celulaTxt(celula)} <X className="size-3" aria-label="Limpar filtro" />
+              </button>
+            ) : null}
+            <span className="ml-auto text-xs text-muted-foreground">
+              Retiradas de {brShort(range.from)} a {brShort(lastNight)}
+            </span>
+          </div>
+          <div
+            className={`hidden border-b border-border pb-1 text-xs text-muted-foreground md:grid ${COLUNAS}`}
+          >
+            <span>Categoria</span>
+            <span className="text-right">Nós</span>
+            <span className="text-right">Mercado</span>
+            <span className="text-right" title="Média da diferença de cada dia">
+              Diferença
+            </span>
+            <span className="text-center">mais baratas ← nós → mais caras</span>
+            <span>Ocupação</span>
+            <span>Na fila</span>
+            <span />
+          </div>
+          {linhas.map((c) => {
+            const x = porCat.get(c);
+            const ds = dsPorCat.get(c) ?? [];
+            const gaps = ds.map((d) => d.gapPp).filter((g): g is number => g != null);
+            const gap = gaps.length ? gaps.reduce((a, g) => a + g, 0) / gaps.length : null;
+            const on = aberta === c;
+            return (
+              <div key={c} className="border-b border-border last:border-0">
+                <div
+                  onClick={() => {
+                    setAberta(on ? null : c);
+                    setSel(null);
+                  }}
+                  className={`cursor-pointer py-2.5 text-sm hover:bg-muted/40 ${COLUNAS}`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={on}
+                    className="col-span-3 flex items-center gap-1 text-left font-medium md:col-span-1"
+                  >
+                    {c}
+                    {x?.alert ? <AlertTip /> : null}
+                  </button>
+                  <span className="tabular-nums md:text-right">
+                    <Rotulo>Nós</Rotulo>
+                    {money0(x?.ours ?? null, moeda)}
+                  </span>
+                  <span className="tabular-nums md:text-right">
+                    <Rotulo>Mercado</Rotulo>
+                    {money0(x?.median ?? null, moeda)}
+                  </span>
+                  <span
+                    className={`font-medium tabular-nums md:text-right ${x ? POS_TEXT[positionOf(x.pct, bands)!] : "text-muted-foreground"}`}
+                  >
+                    <Rotulo>Diferença</Rotulo>
+                    {x ? pctSigned(x.pct) : "—"}
+                  </span>
+                  <div className="col-span-3 md:col-span-1">
+                    <LinhaRegua
+                      pontos={pontos.get(c) ?? []}
+                      mediana={x?.medianVsUs ?? null}
+                      extent={extent}
+                      moeda={moeda}
+                      colorOf={colorOf}
+                      now={now}
+                    />
+                  </div>
+                  <span
+                    className={`text-xs tabular-nums ${gap == null ? "text-muted-foreground" : LEVEL[gapLevel(gap, DEFAULT_BANDS)].text}`}
+                  >
+                    {gap == null
+                      ? "sem base"
+                      : Math.round(gap) === 0
+                        ? "no esperado"
+                        : `${Math.abs(Math.round(gap))} p.p. ${gap < 0 ? "abaixo" : "acima"}`}
+                  </span>
+                  <div className="col-span-2 md:col-span-1">
+                    <ChipsAcao acoes={contarAcoes(ds)} />
+                  </div>
+                  <ChevronDown
+                    aria-hidden
+                    className={`hidden size-4 text-muted-foreground transition-transform md:block ${on ? "rotate-180" : ""}`}
+                  />
+                </div>
+                {on ? (
+                  <DetalheCategoria
+                    key={c}
+                    categoria={c}
+                    comps={comps.filter((k) => k.category === c)}
+                    cells={cells}
+                    dates={dates}
+                    sel={selRaw?.category === c ? selRaw.date : null}
+                    onSel={(d) => setSel(d ? { date: d, category: c } : null)}
+                    filaDe={(d) => filaPorCelula.get(cellKey(d, c))}
+                    moeda={moeda}
+                    now={now}
+                    bands={bands}
+                    colorOf={colorOf}
+                    mesInicial={range.from}
+                    onAbrirPrioridades={
+                      onAbrirPrioridades
+                        ? (d) =>
+                            onAbrirPrioridades(c, {
+                              from: d ?? range.from,
+                              to: d ?? lastNight,
+                            })
+                        : undefined
+                    }
+                  />
+                ) : null}
+              </div>
+            );
+          })}
+          {!linhas.length ? (
+            <p className="py-3 text-sm text-muted-foreground">Nenhuma categoria neste recorte.</p>
+          ) : null}
         </Card>
       </div>
     </TooltipProvider>
@@ -1058,20 +672,20 @@ function AlertTip() {
   );
 }
 
-function Regua({
-  summaries,
-  scope,
-  moeda,
-  colorOf,
-  now,
-}: {
-  summaries: CategorySummary[];
-  scope: Comp[];
-  moeda: string;
-  colorOf: (c: string) => string;
-  now: string;
-}) {
-  // Um ponto por concorrente em cada categoria: mediana das cotações dele no escopo, com traço do menor ao maior.
+/** Grade da tabela de categorias: empilha no celular, 8 colunas no computador. */
+const COLUNAS =
+  "grid grid-cols-3 items-center gap-x-3 gap-y-1.5 md:grid-cols-[minmax(8rem,1.2fr)_4.5rem_4.5rem_4.5rem_minmax(10rem,2fr)_6rem_minmax(9rem,1.4fr)_1rem]";
+/** A régua para em ±100%: uma locadora muito cara espremia todas as outras no centro (o valor real fica no balão). */
+const EIXO_MAX = 100;
+
+function Rotulo({ children }: { children: ReactNode }) {
+  return (
+    <span className="block text-xs font-normal text-muted-foreground md:hidden">{children}</span>
+  );
+}
+
+/** Um ponto por concorrente em cada categoria: mediana das cotações dele no escopo, com o menor e o maior. */
+function pontosRegua(scope: Comp[]): Map<string, CompPoint[]> {
   const points = new Map<string, CompPoint[]>();
   const byKey = new Map<string, { q: Quote; c: Comp }[]>();
   for (const c of scope)
@@ -1111,114 +725,322 @@ function Regua({
       },
     ]);
   }
-  const extent = symmetricAxis([
-    ...[...points.values()].flat().flatMap((p) => [p.min, p.max]),
-    ...summaries.map((s) => s.medianVsUs),
-  ]);
-  const ticks = [-extent, -extent / 2, 0, extent / 2, extent];
+  return points;
+}
+
+function LinhaRegua({
+  pontos,
+  mediana,
+  extent,
+  moeda,
+  colorOf,
+  now,
+}: {
+  pontos: CompPoint[];
+  mediana: number | null;
+  extent: number;
+  moeda: string;
+  colorOf: (c: string) => string;
+  now: string;
+}) {
   const left = (v: number) => `${axisPos(v, extent) * 100}%`;
   return (
-    <div className="space-y-1">
-      <div className="grid grid-cols-[minmax(9rem,13rem)_1fr] gap-3">
-        <div />
-        <div className="relative h-4 text-xs text-muted-foreground">
-          {ticks.map((t) => (
-            <span
-              key={t}
-              className="absolute -translate-x-1/2 tabular-nums"
-              style={{ left: left(t) }}
-            >
-              {t === 0 ? "nós" : pctSigned(t)}
-            </span>
-          ))}
-        </div>
-      </div>
-      {summaries.map((s) => (
+    <div className="relative mx-1.5 h-6">
+      <div className="absolute left-0 right-0 top-1/2 border-t border-border" />
+      <div className="absolute top-0 h-6 w-px bg-foreground/70" style={{ left: left(0) }} />
+      {mediana != null ? (
         <div
-          key={s.category}
-          className="grid grid-cols-[minmax(9rem,13rem)_1fr] items-center gap-3"
-        >
-          <div className="min-w-0 text-xs leading-tight">
-            <div className="flex items-center gap-1 font-medium">
-              <span className="truncate">{s.category}</span>
-              {s.alert ? <AlertTip /> : null}
-            </div>
-            <div className="text-muted-foreground">
-              nós {money0(s.ours, moeda)}/dia · mediana {money0(s.median, moeda)}/dia{" "}
-              <span className={POS_TEXT[positionOf(s.pct) ?? "alinhado"]}>
-                ({pctSigned(s.pct)})
-              </span>
-            </div>
-          </div>
-          <div className="relative h-6">
-            <div className="absolute left-0 right-0 top-1/2 border-t border-border" />
-            <div className="absolute top-0 h-6 w-px bg-foreground/70" style={{ left: left(0) }} />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div
-                  className="absolute top-0.5 h-5 w-[3px] -translate-x-1/2 rounded bg-muted-foreground"
-                  style={{ left: left(s.medianVsUs) }}
+          className="absolute top-0.5 h-5 w-[3px] -translate-x-1/2 rounded bg-muted-foreground"
+          style={{ left: left(mediana) }}
+          title={`Mediana do mercado: ${pctSigned(mediana)} contra a nossa diária`}
+        />
+      ) : null}
+      {pontos.map((p) => (
+        <Tooltip key={p.competitor}>
+          <TooltipTrigger asChild>
+            <span className={p.excluded ? "opacity-25" : ""}>
+              {p.max > p.min ? (
+                <span
+                  className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded"
+                  style={{
+                    left: left(p.min),
+                    width: `calc(${left(p.max)} - ${left(p.min)})`,
+                    background: colorOf(p.competitor),
+                    opacity: 0.45,
+                  }}
                 />
-              </TooltipTrigger>
-              <TooltipContent>
-                Mediana da diária {money(s.median, moeda)} ({pctSigned(s.medianVsUs)} contra a nossa
-                diária de {money(s.ours, moeda)})
-              </TooltipContent>
-            </Tooltip>
-            {(points.get(s.category) ?? []).map((p) => (
-              <Tooltip key={p.competitor}>
-                <TooltipTrigger asChild>
-                  <span className={p.excluded ? "opacity-25" : ""}>
-                    {p.max > p.min ? (
-                      <span
-                        className="absolute top-1/2 h-0.5 -translate-y-1/2 rounded"
-                        style={{
-                          left: left(p.min),
-                          width: `calc(${left(p.max)} - ${left(p.min)})`,
-                          background: colorOf(p.competitor),
-                          opacity: 0.45,
-                        }}
-                      />
-                    ) : null}
-                    <span
-                      className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background"
-                      style={{ left: left(p.vsUs), background: colorOf(p.competitor) }}
-                    />
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-sm">
-                  {p.only ? (
-                    <>
-                      <div className="mb-0.5">
-                        {pctSigned(p.vsUs)} contra a nossa diária da data
-                      </div>
-                      <QuoteDetails q={p.only.q} c={p.only.c} moeda={moeda} now={now} />
-                    </>
-                  ) : (
-                    <div className="space-y-0.5">
-                      <div className="font-medium">{p.competitor}</div>
-                      <div>
-                        {pctSigned(p.vsUs)} contra nossa diária (mediana de{" "}
-                        {plural(p.dates, "data de retirada", "datas de retirada")})
-                      </div>
-                      <div>
-                        Diária de {money(p.dailyMin, moeda)} a {money(p.dailyMax, moeda)} (
-                        {pctSigned(p.min)} a {pctSigned(p.max)})
-                      </div>
-                      <div className="text-muted-foreground">
-                        Cotações de {ageLabel(ageDays(p.newest, now))} a{" "}
-                        {ageLabel(ageDays(p.oldest, now))}
-                        {p.excluded ? " · fora da mediana" : ""}
-                      </div>
-                    </div>
-                  )}
-                </TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
-        </div>
+              ) : null}
+              <span
+                className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background"
+                style={{ left: left(p.vsUs), background: colorOf(p.competitor) }}
+              />
+            </span>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-sm">
+            {p.only ? (
+              <>
+                <div className="mb-0.5">{pctSigned(p.vsUs)} contra a nossa diária da data</div>
+                <QuoteDetails q={p.only.q} c={p.only.c} moeda={moeda} now={now} />
+              </>
+            ) : (
+              <div className="space-y-0.5">
+                <div className="font-medium">{p.competitor}</div>
+                <div>
+                  {pctSigned(p.vsUs)} contra nossa diária (mediana de{" "}
+                  {plural(p.dates, "data de retirada", "datas de retirada")})
+                </div>
+                <div>
+                  Diária de {money(p.dailyMin, moeda)} a {money(p.dailyMax, moeda)} (
+                  {pctSigned(p.min)} a {pctSigned(p.max)})
+                </div>
+                <div className="text-muted-foreground">
+                  Cotações de {ageLabel(ageDays(p.newest, now))} a{" "}
+                  {ageLabel(ageDays(p.oldest, now))}
+                  {p.excluded ? " · fora da mediana" : ""}
+                </div>
+              </div>
+            )}
+          </TooltipContent>
+        </Tooltip>
       ))}
     </div>
+  );
+}
+
+/** Uma categoria aberta: quem está em volta do nosso preço, dia a dia, como mudou e as cotações. */
+function DetalheCategoria({
+  categoria,
+  comps,
+  cells,
+  dates,
+  sel,
+  onSel,
+  filaDe,
+  moeda,
+  now,
+  bands,
+  colorOf,
+  mesInicial,
+  onAbrirPrioridades,
+}: {
+  categoria: string;
+  comps: Comp[];
+  cells: Map<string, CalendarCell>;
+  dates: string[];
+  sel: string | null;
+  onSel: (d: string | null) => void;
+  filaDe: (date: string) => Decisao | undefined;
+  moeda: string;
+  now: string;
+  bands: ViewBands;
+  colorOf: (c: string) => string;
+  mesInicial: string;
+  onAbrirPrioridades?: ((date: string | null) => void) | undefined;
+}) {
+  const [verCotacoes, setVerCotacoes] = useState(false);
+  const escopo = sel ? comps.filter((c) => c.date === sel) : comps;
+  const resumo = summarizeCategories(escopo)[0];
+  const precos = [...(pontosRegua(escopo).get(categoria) ?? [])].sort((a, b) => a.vsUs - b.vsUs);
+  const semCotacao = dates.filter((d) => cells.get(cellKey(d, categoria))?.empty !== false);
+  const cotacoes = cotacoesUnicas(escopo);
+  const decisao = sel ? filaDe(sel) : undefined;
+  return (
+    <div className="space-y-5 border-t border-border bg-muted/20 px-3 py-4">
+      <div className="grid gap-x-8 gap-y-5 lg:grid-cols-2">
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">
+            Quem está em volta do nosso preço{sel ? ` em ${brShort(sel)}` : ""}
+          </h3>
+          {precos.length && resumo ? (
+            <ul className="text-sm">
+              {[
+                ...precos.filter((p) => p.vsUs < 0),
+                null,
+                ...precos.filter((p) => p.vsUs >= 0),
+              ].map((p) =>
+                p ? (
+                  <li
+                    key={p.competitor}
+                    className={`flex items-center gap-2 py-1 ${p.excluded ? "opacity-45" : ""}`}
+                    title={p.excluded ? "Fora da mediana" : undefined}
+                  >
+                    <span
+                      className="size-2 rounded-full"
+                      style={{ background: colorOf(p.competitor) }}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{p.competitor}</span>
+                    <span className="tabular-nums">
+                      {money0(p.dailyMin, moeda)}
+                      {Math.round(p.dailyMax) !== Math.round(p.dailyMin)
+                        ? ` a ${money0(p.dailyMax, moeda)}`
+                        : ""}
+                    </span>
+                    <span className="w-14 text-right tabular-nums text-muted-foreground">
+                      {pctSigned(p.vsUs)}
+                    </span>
+                  </li>
+                ) : (
+                  <li
+                    key="nos"
+                    className="flex items-center gap-2 rounded bg-primary/30 px-2 py-1 font-semibold"
+                  >
+                    <span className="flex-1">Nós</span>
+                    <span className="tabular-nums">{money0(resumo.ours, moeda)}</span>
+                    <span className="w-12" />
+                  </li>
+                ),
+              )}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">Sem cotação ou sem a nossa tarifa.</p>
+          )}
+        </section>
+        <section className="space-y-2">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+            Dia a dia
+            <InfoTip>
+              Nossa diária contra a mediana do mercado em cada data de retirada. Vermelho: mais
+              caros; verde: mais baratos; cinza: alinhados (±{bands.close}%). Pontos: número de
+              locadoras (1, 2, 3 ou mais). Clique num dia para ver só ele.
+            </InfoTip>
+          </h3>
+          <div className="flex flex-wrap gap-1">
+            {dates
+              .filter((d) => !semCotacao.includes(d))
+              .map((d) => (
+                <CelulaDia
+                  key={d}
+                  date={d}
+                  cell={cells.get(cellKey(d, categoria))!}
+                  sel={sel === d}
+                  onClick={() => onSel(sel === d ? null : d)}
+                  moeda={moeda}
+                  fila={filaDe(d)}
+                />
+              ))}
+          </div>
+          {semCotacao.length ? (
+            <p className="text-xs text-muted-foreground" title={semCotacao.map(brShort).join(", ")}>
+              {plural(semCotacao.length, "data sem cotação", "datas sem cotação")}: nelas a fila
+              também fica sem mercado.
+            </p>
+          ) : null}
+          {sel ? <NaFila ds={decisao ? [decisao] : []} moeda={moeda} /> : null}
+          {onAbrirPrioridades ? (
+            <button
+              type="button"
+              className="text-xs font-medium text-link hover:underline"
+              onClick={() => onAbrirPrioridades(sel)}
+            >
+              Decidir nas Prioridades →
+            </button>
+          ) : null}
+        </section>
+      </div>
+
+      <HistoricoPrecos
+        categorias={[categoria]}
+        categoriaInicial={categoria}
+        mesInicial={mesInicial}
+        moeda={moeda}
+        colorOf={colorOf}
+      />
+
+      {cotacoes.length ? (
+        <section className="space-y-2">
+          <button
+            type="button"
+            aria-expanded={verCotacoes}
+            onClick={() => setVerCotacoes((v) => !v)}
+            className="inline-flex items-center gap-1 text-xs font-medium text-link hover:underline"
+          >
+            <ChevronDown
+              className={`size-3.5 transition-transform ${verCotacoes ? "rotate-180" : ""}`}
+              aria-hidden
+            />
+            {verCotacoes ? "Esconder cotações" : `Ver as ${cotacoes.length} cotações usadas`}
+          </button>
+          {verCotacoes ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-sm">
+                <thead className="text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="py-1 font-normal">Locadora</th>
+                    <th className="font-normal">Modelo</th>
+                    <th className="font-normal">Diária deles</th>
+                    <th className="font-normal">Nós × eles</th>
+                    <th className="font-normal">Retiradas</th>
+                    <th className="font-normal">Coleta</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cotacoes.map(({ q, c, datas }) => {
+                    const r = q.row;
+                    const vs = usVsThem(diffPct(c.ours ?? 0, dailyOf(r)), bands);
+                    return (
+                      <Tooltip key={`${r.competitor}|${r.sourceCategory}|${dailyOf(r)}|${c.ours}`}>
+                        <TooltipTrigger asChild>
+                          <tr className={`border-t border-border ${q.reason ? "opacity-45" : ""}`}>
+                            <td className="py-1 pr-2">
+                              <span
+                                className="mr-1.5 inline-block size-2 rounded-full"
+                                style={{ background: colorOf(r.competitor) }}
+                              />
+                              {r.competitor}
+                              {r.taxesIncluded ? (
+                                <span className="ml-1.5 rounded bg-warning/15 px-1 text-xs text-warning">
+                                  com taxas
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className="pr-2">{r.sourceCategory ?? "—"}</td>
+                            <td className="pr-2 tabular-nums">
+                              {r.available === false
+                                ? "Indisponível"
+                                : money(dailyOf(r), r.currency.toUpperCase())}
+                            </td>
+                            <td className={`pr-2 ${vs.position ? POS_TEXT[vs.position] : ""}`}>
+                              {vs.text}
+                            </td>
+                            <td className="pr-2 tabular-nums" title={datas.map(brShort).join(", ")}>
+                              {datas.length === 1
+                                ? brShort(datas[0]!)
+                                : `${datas.length} datas, ${brShort(datas[0]!)} a ${brShort(datas.at(-1)!)}`}
+                            </td>
+                            <td className="text-muted-foreground">
+                              {ageLabel(ageDays(r.collectedAt, now))}
+                            </td>
+                          </tr>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="max-w-sm">
+                          <QuoteDetails q={q} c={c} moeda={moeda} now={now} />
+                        </TooltipContent>
+                      </Tooltip>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+/** Mesma locadora, modelo e diária (contra a mesma diária nossa) em várias datas viram uma linha só, da coleta mais nova. */
+function cotacoesUnicas(scope: Comp[]): { q: Quote; c: Comp; datas: string[] }[] {
+  const m = new Map<string, { q: Quote; c: Comp; datas: string[] }>();
+  for (const c of scope)
+    for (const q of c.quotes) {
+      const k = `${q.row.competitor}|${q.row.sourceCategory}|${dailyOf(q.row)}|${c.ours}|${q.reason}`;
+      const cur = m.get(k);
+      const datas = [...new Set([...(cur?.datas ?? []), c.date])].sort();
+      const nova = !cur || q.row.collectedAt > cur.q.row.collectedAt;
+      m.set(k, { ...(nova ? { q, c } : { q: cur.q, c: cur.c }), datas });
+    }
+  return [...m.values()].sort(
+    (a, b) => (dailyOf(a.q.row) ?? Infinity) - (dailyOf(b.q.row) ?? Infinity),
   );
 }
 
@@ -1230,122 +1052,53 @@ function cellClass(c: CalendarCell | undefined) {
   return "bg-muted text-muted-foreground";
 }
 
-function Calendario({
-  dates,
-  categorias,
-  cells,
-  alertOf,
-  selected,
-  onSelect,
+function CelulaDia({
+  date,
+  cell,
+  sel,
+  onClick,
   moeda,
-  filaDe,
+  fila,
 }: {
-  /** A decisão da fila para a data × categoria (a ação; o % da célula já é o da fila). */
-  filaDe: (date: string, category: string) => Decisao | undefined;
-  dates: string[];
-  categorias: string[];
-  cells: Map<string, CalendarCell>;
-  alertOf: (category: string) => boolean;
-  selected: Sel;
-  onSelect: (c: CalendarCell) => void;
+  date: string;
+  cell: CalendarCell;
+  sel: boolean;
+  onClick: () => void;
   moeda: string;
+  fila: Decisao | undefined;
 }) {
+  const dots = Math.min(3, cell.n);
   return (
-    <div className="overflow-x-auto">
-      <table className="border-separate border-spacing-0.5 text-xs">
-        <thead>
-          <tr>
-            <th className="sticky left-0 bg-card" />
-            {dates.map((d) => (
-              <th key={d} className="px-0.5 font-normal text-muted-foreground">
-                {brShort(d)}
-              </th>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-pressed={sel}
+          onClick={onClick}
+          className={`flex h-12 w-12 flex-col items-center justify-center gap-0.5 rounded text-xs tabular-nums leading-none ${cellClass(cell)} ${
+            sel ? "outline outline-2 outline-foreground" : ""
+          }`}
+        >
+          <span className="opacity-80">{brShort(date)}</span>
+          <span className="font-semibold">{cell.pct != null ? pctSigned(cell.pct) : "·"}</span>
+          <span className="flex gap-0.5">
+            {Array.from({ length: dots }, (_, i) => (
+              <span key={i} className="size-1 rounded-full bg-current opacity-70" />
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {categorias.map((c) => (
-            <tr key={c}>
-              <th className="sticky left-0 whitespace-nowrap bg-card pr-2 text-left font-normal">
-                <span className="flex items-center gap-1">
-                  {c}
-                  {alertOf(c) ? <AlertTip /> : null}
-                </span>
-              </th>
-              {dates.map((d) => {
-                const cell = cells.get(cellKey(d, c));
-                const sel = selected?.date === d && selected.category === c;
-                const dots = cell && !cell.empty ? Math.min(3, cell.n) : 0;
-                return (
-                  <td key={d} className="p-0">
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={() => cell && !cell.empty && onSelect(cell)}
-                          className={`flex h-8 w-11 flex-col items-center justify-center rounded tabular-nums leading-none ${cellClass(cell)} ${
-                            sel ? "outline outline-2 outline-foreground" : ""
-                          }`}
-                        >
-                          <span>
-                            {cell && !cell.empty && cell.pct != null
-                              ? `${cell.pct > 0 ? "+" : ""}${cell.pct.toFixed(0)}%`
-                              : "·"}
-                          </span>
-                          {dots ? (
-                            <span className="mt-0.5 flex gap-0.5">
-                              {Array.from({ length: dots }, (_, i) => (
-                                <span
-                                  key={i}
-                                  className="size-1 rounded-full bg-current opacity-70"
-                                />
-                              ))}
-                            </span>
-                          ) : null}
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <div className="space-y-0.5">
-                          <div className="font-medium">
-                            {c} · retirada {br(d)}
-                          </div>
-                          {cell && cell.n ? (
-                            <>
-                              <div>
-                                Nossa diária {money(cell.ours, moeda)} · mediana{" "}
-                                {money(cell.median, moeda)}
-                              </div>
-                              <div>
-                                {plural(cell.n, "concorrente", "concorrentes")} · confiança{" "}
-                                {confidenceOf(cell.n)}
-                                {cell.ageDays != null ? ` · coleta ${ageLabel(cell.ageDays)}` : ""}
-                              </div>
-                              {cell.ours == null ? <div>Sem nossa tarifa nesta data.</div> : null}
-                            </>
-                          ) : (
-                            <div>
-                              Nenhuma cotação começa nesta data: a fila também fica sem mercado.
-                            </div>
-                          )}
-                          {(() => {
-                            const f = filaDe(d, c);
-                            return f ? (
-                              <div className="border-t border-border pt-0.5">
-                                Na fila: {ACAO_TXT[f.acao]}
-                              </div>
-                            ) : null;
-                          })()}
-                        </div>
-                      </TooltipContent>
-                    </Tooltip>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent className="space-y-0.5">
+        <div>
+          Nossa diária {money(cell.ours, moeda)} · mediana {money(cell.median, moeda)}
+        </div>
+        <div>
+          {plural(cell.n, "concorrente", "concorrentes")} · confiança {confidenceOf(cell.n)}
+          {cell.ageDays != null ? ` · coleta ${ageLabel(cell.ageDays)}` : ""}
+        </div>
+        {fila ? <div>Na fila: {ACAO_TXT[fila.acao]}</div> : null}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

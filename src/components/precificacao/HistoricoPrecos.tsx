@@ -11,7 +11,6 @@ import {
   YAxis,
 } from "recharts";
 import { supabase as typedClient } from "@/integrations/supabase/client";
-import { Card } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -20,8 +19,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Ajuda } from "@/components/precificacao/Ajuda";
+import { COLETAS_VALIDAS } from "@/lib/competitive-data";
 import { fetchAll } from "@/lib/fetch-all";
-import { nomeConcorrente, overrideCategory, type Equivalence, type Snapshot } from "@/lib/competitiveness";
+import {
+  nomeConcorrente,
+  overrideCategory,
+  type Equivalence,
+  type Snapshot,
+} from "@/lib/competitiveness";
 import { NOS, serieHistorico, type LeituraNossa } from "@/lib/historico-precos";
 import { addMonths, monthEnd, monthStart } from "@/lib/pricing-range";
 
@@ -68,24 +73,26 @@ function useHistorico(categoria: string, mes: string) {
           .range(a, b),
       );
       if (c.error) throw c.error;
-      const rows: Snapshot[] = (c.data as unknown as Bruta[]).map((r) => {
-        const nome = nomeConcorrente(r.competitors?.name ?? "—");
-        return {
-          competitor: nome,
-          category: overrideCategory(nome, r.source_category, r.normalized_category),
-          sourceCategory: r.source_category,
-          location: "",
-          collectedAt: r.collected_at,
-          pickupAt: r.pickup_at,
-          returnAt: r.return_at,
-          totalPrice: r.total_price == null ? null : Number(r.total_price),
-          dailyPrice: r.daily_price == null ? null : Number(r.daily_price),
-          currency: r.currency,
-          available: r.available,
-          equivalence: r.equivalence,
-          notes: r.equivalence_notes,
-        };
-      });
+      const rows: Snapshot[] = (c.data as unknown as Bruta[])
+        .filter((r) => COLETAS_VALIDAS.test(r.competitors?.name ?? ""))
+        .map((r) => {
+          const nome = nomeConcorrente(r.competitors?.name ?? "—");
+          return {
+            competitor: nome,
+            category: overrideCategory(nome, r.source_category, r.normalized_category),
+            sourceCategory: r.source_category,
+            location: "",
+            collectedAt: r.collected_at,
+            pickupAt: r.pickup_at,
+            returnAt: r.return_at,
+            totalPrice: r.total_price == null ? null : Number(r.total_price),
+            dailyPrice: r.daily_price == null ? null : Number(r.daily_price),
+            currency: r.currency,
+            available: r.available,
+            equivalence: r.equivalence,
+            notes: r.equivalence_notes,
+          };
+        });
       const n = await fetchAll((a, b) =>
         supabase
           .from("our_rate_snapshots")
@@ -155,10 +162,10 @@ export function HistoricoPrecos({
     : [];
 
   return (
-    <Card className="space-y-3 p-4">
+    <section className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex items-center gap-2">
-          <h2 className="font-semibold">Histórico de preços</h2>
+          <h3 className="text-sm font-semibold">Histórico de preços</h3>
           <Ajuda titulo="Como ler o histórico">
             <p>
               Cada ponto é um dia de coleta: a diária de cada locadora para retiradas no mês
@@ -173,18 +180,20 @@ export function HistoricoPrecos({
           </Ajuda>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Select value={cat} onValueChange={setCat}>
-            <SelectTrigger className="w-48" aria-label="Categoria do histórico">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {categorias.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {categorias.length > 1 ? (
+            <Select value={cat} onValueChange={setCat}>
+              <SelectTrigger className="w-48" aria-label="Categoria do histórico">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {categorias.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
           <Select value={mes} onValueChange={setMes}>
             <SelectTrigger className="w-48" aria-label="Mês de retirada">
               <SelectValue />
@@ -287,6 +296,6 @@ export function HistoricoPrecos({
           )}
         </>
       )}
-    </Card>
+    </section>
   );
 }

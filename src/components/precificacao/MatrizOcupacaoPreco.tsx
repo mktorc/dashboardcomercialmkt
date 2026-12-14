@@ -1,18 +1,24 @@
-import { useState } from "react";
 import { Ajuda } from "@/components/precificacao/Ajuda";
-import { Card } from "@/components/ui/card";
-import { GRUPO_TXT, type CelulaMatriz, type Decisao } from "@/lib/decisao";
-import { contarAcoes, decisoesDaCelula } from "@/lib/decisao-apoio";
-import { MARKET_BUCKETS, MARKET_LABEL, OCC_BUCKETS } from "@/lib/prioridades";
+import type { CelulaMatriz } from "@/lib/decisao";
+import { MARKET_BUCKETS, OCC_BUCKETS } from "@/lib/prioridades";
 
 type OccBucket = CelulaMatriz["occ"];
 type MarketBucket = CelulaMatriz["market"];
+export type CelulaSel = Pick<CelulaMatriz, "occ" | "market">;
 
 const OCC_LABEL: Record<OccBucket, string> = {
-  abaixo: "Abaixo do esperado",
-  neutro: "Dentro do esperado",
-  acima: "Acima do esperado",
+  abaixo: "Vazio",
+  neutro: "No ritmo",
+  acima: "Cheio",
 };
+const MERC_LABEL: Record<MarketBucket, string> = {
+  acima: "Caro",
+  alinhado: "Na média",
+  abaixo: "Barato",
+  "sem-dados": "Sem cotação",
+};
+export const celulaTxt = (c: CelulaSel) =>
+  `${OCC_LABEL[c.occ]} e ${MERC_LABEL[c.market].toLowerCase()}`;
 
 const CELL_TONE: Record<OccBucket, Record<MarketBucket, string>> = {
   abaixo: {
@@ -35,115 +41,62 @@ const CELL_TONE: Record<OccBucket, Record<MarketBucket, string>> = {
   },
 };
 
-function AjudaMatriz() {
-  return (
-    <Ajuda titulo="Ocupação × preço">
-      <p>
-        Cruza os dois sinais que a fila das Prioridades usou em cada data × categoria do período: a{" "}
-        <b>ocupação</b> contra o esperado (linhas; ±5 p.p. ou ±1 carro) e a <b>nossa tarifa</b>{" "}
-        contra a mediana do mercado (colunas; ±5%). Cada número é a quantidade de datas × categorias
-        naquela combinação.
-      </p>
-      <p>
-        Clique numa célula para ver o que a fila manda fazer nessas datas. A matriz não tira
-        conclusão própria: a ação também pesa o nosso histórico de preço, a vizinhança e a demanda,
-        por isso a mesma célula pode ter ações diferentes.
-      </p>
-      <p>
-        Usa todos os concorrentes, como a fila (o filtro de concorrente desta aba não muda a
-        matriz). Datas sem esperada de ocupação ficam de fora.
-      </p>
-    </Ajuda>
-  );
-}
-
-/** Matriz ocupação × preço com os sinais da fila: clique numa célula para ver o que a fila manda nessas datas. */
+/** Matriz ocupação × preço com os sinais da fila, usada como filtro da tabela de categorias. */
 export function MatrizOcupacaoPreco({
-  mx,
-  ds,
-  onAbrirPrioridades,
+  cells,
+  sel,
+  onSel,
 }: {
-  mx: { cells: CelulaMatriz[]; semBenchmark: number };
-  /** As decisões contadas na matriz. */
-  ds: Decisao[];
-  onAbrirPrioridades?: (() => void) | undefined;
+  cells: CelulaMatriz[];
+  sel: CelulaSel | null;
+  onSel: (c: CelulaSel | null) => void;
 }) {
-  const [pick, setPick] = useState<{ occ: OccBucket; market: MarketBucket } | null>(null);
-  const cell = (o: OccBucket, m: MarketBucket) =>
-    mx.cells.find((c) => c.occ === o && c.market === m)!;
-  const cur = pick ?? mx.cells.filter((c) => c.count).sort((a, b) => b.count - a.count)[0] ?? null;
-  const doCel = cur ? decisoesDaCelula(ds, cur) : [];
-  const acoes = contarAcoes(doCel);
   return (
-    <Card className="space-y-3 p-4">
-      <div className="flex items-center gap-2">
-        <h2 className="text-lg font-semibold">Ocupação × preço</h2>
-        <AjudaMatriz />
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        Datas por situação: clique para filtrar
+        <Ajuda titulo="Ocupação × preço">
+          <p>
+            Cada número é a quantidade de datas × categorias na combinação, com os sinais que a fila
+            usou: <b>ocupação</b> contra a esperada (±5 p.p. ou ±1 carro) e <b>nossa tarifa</b>{" "}
+            contra a mediana do mercado (±5%).
+          </p>
+          <p>
+            A mesma situação pode ter ações diferentes: a fila também pesa o histórico, a vizinhança
+            e a época. Usa todos os concorrentes e deixa de fora as datas sem ocupação esperada.
+          </p>
+        </Ajuda>
       </div>
-      <div className="overflow-x-auto">
-        <div className="grid min-w-[420px] grid-cols-[110px_repeat(4,1fr)] gap-1.5 text-xs">
-          <div />
-          {MARKET_BUCKETS.map((m) => (
-            <div key={m} className="px-1 text-center text-muted-foreground">
-              {MARKET_LABEL[m]}
-            </div>
-          ))}
-          {OCC_BUCKETS.map((o) => (
-            <div key={o} className="contents">
-              <div className="flex items-center text-muted-foreground">{OCC_LABEL[o]}</div>
-              {MARKET_BUCKETS.map((m) => {
-                const c = cell(o, m);
-                const active = cur?.occ === o && cur.market === m;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setPick({ occ: o, market: m })}
-                    className={`rounded border p-2 text-center ${CELL_TONE[o][m]} ${active ? "ring-2 ring-foreground" : ""} ${c.count ? "" : "opacity-50"}`}
-                  >
-                    <div className="text-xl font-semibold tabular-nums">{c.count}</div>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      </div>
-      {cur && doCel.length ? (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-border p-3 text-sm">
-          <div className="min-w-0 flex-1">
-            <p className="font-medium">
-              {OCC_LABEL[cur.occ]} · {MARKET_LABEL[cur.market].toLowerCase()}: a fila manda{" "}
-              {acoes.map((x) => `${GRUPO_TXT[x.g]} em ${x.n}`).join(", ")}{" "}
-              <span className="font-normal text-muted-foreground">
-                ({doCel.length} {doCel.length === 1 ? "data" : "datas"})
-              </span>
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Quando a mesma célula tem ações diferentes, é o histórico de preço, a vizinhança ou a
-              época que separa; o motivo de cada data está no detalhe das Prioridades.
-            </p>
+      <div className="grid grid-cols-[4.5rem_repeat(4,minmax(0,1fr))] gap-1 text-xs">
+        <div />
+        {MARKET_BUCKETS.map((m) => (
+          <div key={m} className="truncate text-center text-muted-foreground" title={MERC_LABEL[m]}>
+            {MERC_LABEL[m]}
           </div>
-          {onAbrirPrioridades ? (
-            <button
-              type="button"
-              className="text-xs font-medium text-link hover:underline"
-              onClick={onAbrirPrioridades}
-            >
-              Ver nas Prioridades →
-            </button>
-          ) : null}
-        </div>
-      ) : cur ? (
-        <p className="text-sm text-muted-foreground">Nenhuma data nesta combinação.</p>
-      ) : (
-        <p className="text-sm text-muted-foreground">Sem datas com benchmark neste recorte.</p>
-      )}
-      {mx.semBenchmark ? (
-        <p className="text-xs text-muted-foreground">
-          {mx.semBenchmark} data×categoria sem sinal de ocupação não entram na matriz.
-        </p>
-      ) : null}
-    </Card>
+        ))}
+        {OCC_BUCKETS.map((o) => (
+          <div key={o} className="contents">
+            <div className="flex items-center text-muted-foreground">{OCC_LABEL[o]}</div>
+            {MARKET_BUCKETS.map((m) => {
+              const n = cells.find((c) => c.occ === o && c.market === m)?.count ?? 0;
+              const ativo = sel?.occ === o && sel.market === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={!n}
+                  aria-pressed={ativo}
+                  aria-label={`${celulaTxt({ occ: o, market: m })}: ${n} datas`}
+                  onClick={() => onSel(ativo ? null : { occ: o, market: m })}
+                  className={`h-8 rounded border text-sm font-semibold tabular-nums enabled:hover:ring-1 enabled:hover:ring-foreground/50 ${CELL_TONE[o][m]} ${ativo ? "ring-2 ring-foreground" : ""} ${n ? "" : "opacity-40"}`}
+                >
+                  {n}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

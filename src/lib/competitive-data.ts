@@ -59,7 +59,7 @@ export const JANELA_COLETAS_DIAS = MAX_AGE_DAYS + 1;
 const CACHE_MS = 5 * 60_000;
 
 // Só as fontes que o usuário mantém (2026-12-14): Rentcars, Florida, Allycar e UP. Coleta direta antiga (Alamo, National, Europcar...) e DiscoverCars ficam fora.
-const COLETAS_VALIDAS = /\(rentcars\)|^(florida rental car|allycar|up rent a car)$/i;
+export const COLETAS_VALIDAS = /\(rentcars\)|^(florida rental car|allycar|up rent a car)$/i;
 
 export async function carregarColetas(db: SupabaseClient = supabase): Promise<SnapshotRow[]> {
   const desde = new Date(Date.now() - JANELA_COLETAS_DIAS * 86400000).toISOString();

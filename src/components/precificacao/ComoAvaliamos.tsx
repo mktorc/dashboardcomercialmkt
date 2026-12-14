@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { JANELA_PADRAO } from "@/lib/captura-categoria";
-import { DEFAULT_PRICE_BANDS, MAX_AGE_DAYS } from "@/lib/competitiveness";
+import { MAX_AGE_DAYS } from "@/lib/competitiveness";
 import { regrasDe, SUBIR_MEDIO_PCT, SUBIR_MEDIO_PP, SUBIR_PASSO_PCT } from "@/lib/decisao";
 import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
 import { CFG, MIN_BASE_SEMANA } from "@/lib/demanda-preco";
@@ -103,7 +103,7 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
           chance = falta entrar menos de {pct(j.ultima)}. Tarde = falta {pct(j.tarde)} ou menos.
         </AjudaItem>
         <AjudaItem nome="Promoção aérea">
-          passagem em promoção com ida na data: espere mais procura; segure antes de baixar.
+          passagem em promoção com ida na data: só um aviso, em “Ver detalhes”; não entra na conta.
         </AjudaItem>
         <Link
           to="/precificacao"
@@ -170,11 +170,7 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
           mediana das locadoras com modelo pareado à categoria, coletas de até {MAX_AGE_DAYS} dias,
           na mesma moeda.
         </AjudaItem>
-        <AjudaItem nome="Posição">
-          alinhado = ±{DEFAULT_PRICE_BANDS.close}%; forte = além de ±
-          {DEFAULT_PRICE_BANDS.significant}
-          %.
-        </AjudaItem>
+        <AjudaItem nome="Posição">alinhado = ±{d.mercadoPct}%, a mesma faixa da fila.</AjudaItem>
         <AjudaItem nome="Preço de cada locadora">
           o modelo mais barato dela na categoria (Allycar Fullsize: média dos modelos).
         </AjudaItem>
