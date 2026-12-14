@@ -335,14 +335,14 @@ function Painel({
           icon={TrendingDown}
           label="Datas abaixo do esperado"
           value={String(sum.below)}
-          tone="text-red-300"
+          tone="text-destructive"
           hint={`gap < −${bands.mild} p.p.`}
         />
         <Kpi
           icon={TrendingUp}
           label="Datas acima do esperado"
           value={String(sum.above)}
-          tone="text-green-300"
+          tone="text-success"
           hint={`gap > +${bands.mild} p.p.`}
         />
       </div>
@@ -506,11 +506,11 @@ function BandsConfig({ bands, onChange }: { bands: GapBands; onChange: (b: GapBa
 }
 
 const BARRA_NIVEL: Record<GapLevel, string> = {
-  "muito-abaixo": "bg-red-500",
-  abaixo: "bg-orange-400",
+  "muito-abaixo": "bg-destructive",
+  abaixo: "bg-warning",
   neutro: "bg-muted-foreground/30",
-  acima: "bg-green-500/70",
-  "muito-acima": "bg-green-500",
+  acima: "bg-success/70",
+  "muito-acima": "bg-success",
 };
 
 function Calendario({

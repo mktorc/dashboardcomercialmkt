@@ -16,9 +16,9 @@ const OCC_LABEL: Record<OccBucket, string> = {
 
 const CELL_TONE: Record<OccBucket, Record<MarketBucket, string>> = {
   abaixo: {
-    acima: "bg-red-500/20 border-red-500/50",
-    alinhado: "bg-orange-400/15 border-orange-400/50",
-    abaixo: "bg-orange-400/15 border-orange-400/50",
+    acima: "bg-destructive/20 border-destructive/50",
+    alinhado: "bg-warning/15 border-warning/50",
+    abaixo: "bg-warning/15 border-warning/50",
     "sem-dados": "bg-muted border-border",
   },
   neutro: {
@@ -28,9 +28,9 @@ const CELL_TONE: Record<OccBucket, Record<MarketBucket, string>> = {
     "sem-dados": "bg-card border-border",
   },
   acima: {
-    acima: "bg-emerald-500/10 border-emerald-500/40",
-    alinhado: "bg-emerald-500/10 border-emerald-500/40",
-    abaixo: "bg-sky-500/20 border-sky-500/50",
+    acima: "bg-success/10 border-success/40",
+    alinhado: "bg-success/10 border-success/40",
+    abaixo: "bg-info/20 border-info/50",
     "sem-dados": "bg-muted border-border",
   },
 };

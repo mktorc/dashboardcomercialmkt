@@ -150,9 +150,9 @@ const FIXED_COLORS: Record<string, string> = {
   dollar: "#d4a373",
 };
 const POS_TEXT: Record<Position, string> = {
-  acima: "text-red-400",
+  acima: "text-destructive",
   alinhado: "text-muted-foreground",
-  abaixo: "text-emerald-400",
+  abaixo: "text-success",
 };
 
 export function Competitividade({
@@ -549,14 +549,14 @@ export function Competitividade({
             ) : (
               <div>
                 <div className="text-2xl font-semibold">
-                  <span className="text-red-400">
+                  <span className="text-destructive">
                     {plural(dist.acima, "categoria acima", "categorias acima")}
                   </span>
                   ,{" "}
                   <span className="text-muted-foreground">
                     {dist.alinhado} {dist.alinhado === 1 ? "alinhada" : "alinhadas"}
                   </span>
-                  , <span className="text-emerald-400">{dist.abaixo} abaixo</span> do mercado
+                  , <span className="text-success">{dist.abaixo} abaixo</span> do mercado
                 </div>
                 <div className="mt-1 text-sm text-muted-foreground">
                   {dist.topAcima.length ? (
@@ -758,7 +758,7 @@ export function Competitividade({
                               style={{ background: colorOf(c) }}
                             />
                             {c}
-                            {dcNames.has(c) ? <span className="text-amber-400">*</span> : null}
+                            {dcNames.has(c) ? <span className="text-warning">*</span> : null}
                           </button>
                         </TooltipTrigger>
                         <TooltipContent className="max-w-sm space-y-1 text-xs">
@@ -797,7 +797,7 @@ export function Competitividade({
                 ) : null}
               </div>
               {concorrentes.some((c) => dcNames.has(c)) ? (
-                <p className="w-full text-xs text-amber-400/90">
+                <p className="w-full text-xs text-warning/90">
                   * Via DiscoverCars (a locadora não tem coleta pelo site próprio): preço com taxas
                   embutidas, sem cadeirinha e sem motorista adicional. Não é a mesma base das
                   outras.
@@ -944,7 +944,7 @@ export function Competitividade({
                           />
                           {r.competitor}
                           {r.taxesIncluded ? (
-                            <span className="ml-1.5 rounded bg-amber-500/15 px-1 text-[10px] text-amber-400">
+                            <span className="ml-1.5 rounded bg-warning/15 px-1 text-xs text-warning">
                               com taxas
                             </span>
                           ) : null}
@@ -1008,7 +1008,7 @@ function QuoteDetails({
         {r.competitor} · {r.sourceCategory ?? "—"}
       </div>
       {r.taxesIncluded ? (
-        <div className="text-amber-400">
+        <div className="text-warning">
           Preço com taxas: o site deste concorrente só mostra o valor com taxas incluídas
         </div>
       ) : null}
@@ -1040,7 +1040,7 @@ function Selo({ tone, children }: { tone: "amber" | "muted"; children: ReactNode
     <span
       className={`rounded-full border px-2 py-0.5 text-xs ${
         tone === "amber"
-          ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
+          ? "border-warning/50 bg-warning/15 text-warning"
           : "border-border bg-muted text-muted-foreground"
       }`}
     >
@@ -1066,7 +1066,7 @@ function AlertTip() {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span aria-label="Verificar equivalência" className="text-amber-400">
+        <span aria-label="Verificar equivalência" className="text-warning">
           <AlertTriangle className="size-3.5" />
         </span>
       </TooltipTrigger>
@@ -1139,7 +1139,7 @@ function Regua({
     <div className="space-y-1">
       <div className="grid grid-cols-[minmax(9rem,13rem)_1fr] gap-3">
         <div />
-        <div className="relative h-4 text-[10px] text-muted-foreground">
+        <div className="relative h-4 text-xs text-muted-foreground">
           {ticks.map((t) => (
             <span
               key={t}
@@ -1216,7 +1216,7 @@ function Regua({
                     <div className="space-y-0.5">
                       <div className="font-medium">{p.competitor}</div>
                       {p.viaDC ? (
-                        <div className="text-amber-400">
+                        <div className="text-warning">
                           Via DiscoverCars: com taxas, sem cadeirinha e sem motorista adicional
                         </div>
                       ) : null}
@@ -1247,9 +1247,9 @@ function Regua({
 
 function cellClass(c: CalendarCell | undefined) {
   if (!c || c.empty) return "border border-dashed border-border text-muted-foreground/50";
-  if (c.position === "acima") return c.strong ? "bg-red-600/80 text-white" : "bg-red-500/30";
+  if (c.position === "acima") return c.strong ? "bg-destructive/80 text-white" : "bg-destructive/30";
   if (c.position === "abaixo")
-    return c.strong ? "bg-emerald-600/80 text-white" : "bg-emerald-500/30";
+    return c.strong ? "bg-success/80 text-white" : "bg-success/30";
   return "bg-muted text-muted-foreground";
 }
 
@@ -1275,7 +1275,7 @@ function Calendario({
 }) {
   return (
     <div className="overflow-x-auto">
-      <table className="border-separate border-spacing-0.5 text-[11px]">
+      <table className="border-separate border-spacing-0.5 text-xs">
         <thead>
           <tr>
             <th className="sticky left-0 bg-card" />

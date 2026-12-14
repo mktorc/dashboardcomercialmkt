@@ -1,6 +1,7 @@
 // Aba Regras: os números da decisão de preço, editáveis (tabela pricing_settings). Valem para todas as abas e para o registro.
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -213,10 +214,11 @@ export function RegrasPrecificacao() {
           ajustes.map((a) => (
             <div
               key={a.chave}
-              className="space-y-1 rounded-md border border-amber-500/50 bg-amber-500/5 p-3"
+              className="space-y-1 rounded-md border border-warning/50 bg-warning/5 p-3"
             >
               <div className="font-medium">
-                💡 {a.titulo}: {a.de}% → {a.para}%
+                <Lightbulb className="mr-1 inline size-3.5 align-text-bottom" aria-hidden />
+                {a.titulo}: {a.de}% → {a.para}%
               </div>
               <p className="text-xs text-muted-foreground">{a.porque}</p>
               <div className="flex gap-2">

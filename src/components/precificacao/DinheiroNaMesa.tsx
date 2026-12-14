@@ -391,17 +391,17 @@ function Exemplo({ p, payload }: { p: Perda; payload: PacePayload }) {
       <div>
         <div className="flex overflow-hidden rounded-md text-xs">
           <div
-            className="bg-sky-500/20 px-2 py-2 text-sky-300"
+            className="bg-info/20 px-2 py-2 text-info"
             style={{ width: `${Math.max(antes * 100, 20)}%` }}
           >
             até D-{p.lotouEm}: vendido a {pagaAntes != null ? dinheiro(pagaAntes) : "—"}
           </div>
-          <div className="flex-1 bg-red-500/15 px-2 py-2 text-red-300">
+          <div className="flex-1 bg-destructive/15 px-2 py-2 text-destructive">
             depois: sem carro para vender
             {p.possivel ? ` (clientes pagariam ~${dinheiro(p.possivel.conservador)})` : ""}
           </div>
         </div>
-        <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
+        <div className="mt-1 flex justify-between text-xs text-muted-foreground">
           <span>D-{EIXO}</span>
           <span>D-0</span>
         </div>
@@ -548,9 +548,9 @@ function OndeRepete({
           const { licao: l, sit, acao } = x;
           const borda =
             acao.tipo === "repetindo" || parouDeVender(sit)
-              ? "border-red-500/70"
+              ? "border-destructive/70"
               : acao.tipo === "risco" || acao.tipo === "acelerado" || acao.tipo === "desacelerou"
-                ? "border-amber-500/70"
+                ? "border-warning/70"
                 : "border-border";
           return (
             <div
@@ -673,7 +673,7 @@ function Numero({
   return (
     <div className="rounded-md bg-muted/40 px-3 py-2">
       <div className="text-xs text-muted-foreground">{rotulo}</div>
-      <div className={`text-lg font-semibold tabular-nums ${tom === "alto" ? "text-red-400" : ""}`}>
+      <div className={`text-lg font-semibold tabular-nums ${tom === "alto" ? "text-destructive" : ""}`}>
         {valor}
       </div>
       {sub ? <div className="text-xs text-muted-foreground">{sub}</div> : null}
@@ -691,17 +691,17 @@ function EtiquetaFila({
   const partes = c
     ? (
         [
-          ["Subir", c.subir, "text-emerald-400"],
-          ["Baixar", c.baixar, "text-red-400"],
+          ["Subir", c.subir, "text-success"],
+          ["Baixar", c.baixar, "text-destructive"],
           ["Manter", c.manter, "text-muted-foreground"],
-          ["Verificar", c.verificar, "text-amber-300"],
+          ["Verificar", c.verificar, "text-warning"],
         ] as const
       ).filter(([, n]) => n > 0)
     : [];
   return (
     <>
       {parou ? (
-        <span className="rounded border border-red-500/70 px-1.5 py-0.5 text-xs font-medium text-red-400">
+        <span className="rounded border border-destructive/70 px-1.5 py-0.5 text-xs font-medium text-destructive">
           Parou de vender
         </span>
       ) : null}
@@ -722,15 +722,15 @@ function EtiquetaFila({
 
 export function EtiquetaAcao({ acao, parou }: { acao: AcaoMesa; parou: boolean }) {
   const [txt, cls] = parou
-    ? ["Parou de vender", "border-red-500/70 text-red-400"]
+    ? ["Parou de vender", "border-destructive/70 text-destructive"]
     : acao.tipo === "repetindo"
-      ? [`Subir ~${acao.subirPct}%`, "border-red-500/70 text-red-400"]
+      ? [`Subir ~${acao.subirPct}%`, "border-destructive/70 text-destructive"]
       : acao.tipo === "desacelerou"
-        ? ["Segurar: desacelerou", "border-amber-500/70 text-amber-300"]
+        ? ["Segurar: desacelerou", "border-warning/70 text-warning"]
         : acao.tipo === "acelerado" || acao.tipo === "risco"
-          ? ["Não baixar", "border-amber-500/70 text-amber-300"]
+          ? ["Não baixar", "border-warning/70 text-warning"]
           : acao.tipo === "atrasado"
-            ? ["Atrás do ritmo: trava solta", "border-red-500/70 text-red-400"]
+            ? ["Atrás do ritmo: trava solta", "border-destructive/70 text-destructive"]
             : ["Janela passou", "border-border text-muted-foreground"];
   return <span className={`rounded border px-1.5 py-0.5 text-xs font-medium ${cls}`}>{txt}</span>;
 }

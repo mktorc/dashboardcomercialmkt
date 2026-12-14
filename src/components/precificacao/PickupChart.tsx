@@ -192,7 +192,7 @@ export function PickupChart({
       {has && diaria ? (
         <>
           <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="size-2 rounded-full bg-amber-500" />
+            <span className="size-2 rounded-full bg-warning" />
             Diária média do que foi vendido em cada trecho (US$, preço pago; o eixo não começa em
             zero)
           </p>
@@ -229,7 +229,7 @@ export function PickupChart({
                   isAnimationActive={false}
                   dataKey="diaria"
                   name="Diária do trecho"
-                  fill="#f59e0b"
+                  fill="var(--warning)"
                   radius={[4, 4, 0, 0]}
                 >
                   <LabelList

@@ -171,7 +171,7 @@ export function ResultadoDecisoes() {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border bg-card/60 px-4 py-2.5 text-sm">
         <span className="flex items-center gap-1.5">
           <span
-            className={`size-2 rounded-full ${ligado.data ? "bg-emerald-500" : "bg-amber-500"}`}
+            className={`size-2 rounded-full ${ligado.data ? "bg-success" : "bg-warning"}`}
           />
           {ligado.data
             ? dados.data?.primeiroRegistro
@@ -244,13 +244,13 @@ function CartaoGrupo({
         </span>
       </div>
       <div className="grid grid-cols-2 gap-4">
-        {lado("Seguidas", r.seguidas, ts, "bg-emerald-500")}
+        {lado("Seguidas", r.seguidas, ts, "bg-success")}
         {lado("Não seguidas", r.naoSeguidas, tn, "bg-muted-foreground/50")}
       </div>
       <p className="text-xs text-muted-foreground">% que {OK_TXT[grupo]}</p>
       {ts != null && tn != null ? (
         <p
-          className={`text-xs font-medium ${ts > tn ? "text-emerald-300" : ts < tn ? "text-amber-300" : "text-muted-foreground"}`}
+          className={`text-xs font-medium ${ts > tn ? "text-success" : ts < tn ? "text-warning" : "text-muted-foreground"}`}
         >
           {ts > tn
             ? `Seguir rendeu +${ts - tn} p.p.`
@@ -339,7 +339,7 @@ function Status({ a }: { a: Avaliacao }) {
   if (a.status === "referencia-mudou")
     return <span className="text-muted-foreground">ano de referência mudou</span>;
   return (
-    <span className={deuCerto(a) ? "font-medium text-emerald-300" : "font-medium text-amber-300"}>
+    <span className={deuCerto(a) ? "font-medium text-success" : "font-medium text-warning"}>
       {RESULTADO_TXT[a.resultado!]}
     </span>
   );

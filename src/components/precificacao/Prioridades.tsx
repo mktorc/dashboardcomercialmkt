@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { perfisPreco } from "@/lib/meta-faturamento";
 import type { AbrirPorque, PilarNome } from "@/components/precificacao/foco";
 import { Carregando } from "./Carregando";
-import { AlertTriangle, ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
+import { AlertTriangle, Lightbulb, ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -652,10 +652,11 @@ function Painel({
             <Link
               to="/precificacao"
               search={{ aba: "regras" }}
-              className="block rounded-md border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm text-amber-200 hover:text-amber-200"
+              className="block rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-sm text-warning hover:text-warning"
             >
-              💡 {ajustesRegras.length === 1 ? "1 sugestão" : `${ajustesRegras.length} sugestões`}{" "}
-              de ajuste nas regras, com base nos resultados das decisões:{" "}
+              <Lightbulb className="mr-1 inline size-3.5 align-text-bottom" aria-hidden />
+              {ajustesRegras.length === 1 ? "1 sugestão" : `${ajustesRegras.length} sugestões`} de
+              ajuste nas regras, com base nos resultados das decisões:{" "}
               {ajustesRegras.map((a) => `${a.titulo} ${a.de}% → ${a.para}%`).join(" · ")}. Ver na
               aba Regras →
             </Link>
@@ -759,9 +760,9 @@ const txtIdade = (iso: string) => {
   return h < 48 ? `há ${Math.round(h)} h` : `há ${Math.round(h / 24)} dias`;
 };
 const COR_IDADE = {
-  ok: "text-emerald-300",
-  atrasado: "text-amber-300",
-  parado: "text-red-300",
+  ok: "text-success",
+  atrasado: "text-warning",
+  parado: "text-destructive",
 } as const;
 
 const diasAtras = (iso: string) =>
@@ -789,7 +790,7 @@ function AvisoDadosParados({
   ];
   if (!parados.length) return null;
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-200">
+    <div className="flex items-start gap-2 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm text-warning">
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
       <p>
         <b>Dados parados:</b> {parados.join(" · ")}. Sem coleta recente, essa fonte não entra (ou
@@ -833,7 +834,7 @@ function StatusDados({
         </span>
       </div>
       {defasagem > 0 ? (
-        <p className="text-amber-300">
+        <p className="text-warning">
           Dados de ocupação defasados: a posição das reservas é de {defasagem} dia
           {defasagem > 1 ? "s" : ""} atrás. A análise não reflete reservas feitas desde então (rode
           ritmo.py --publicar).
@@ -870,7 +871,7 @@ function StatusDados({
         )}
       </div>
       {!coletasCarregando && fontes.some((f) => f.automatica && nivelIdade(f.iso) !== "ok") ? (
-        <p className="text-amber-300">
+        <p className="text-warning">
           Há coleta automática com mais de 26 h (ou sem registro): a comparação de mercado pode
           estar desatualizada. Coletas com mais de 9 dias não entram no posicionamento.
         </p>

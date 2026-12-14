@@ -15,20 +15,20 @@ import { pct, usd } from "@/lib/pricing-format";
 // Fundo sólido e borda colorida: o selo fica em cima de células já coloridas (vermelho, âmbar, verde) e o fundo translúcido
 // sumia nelas (vermelho sobre vermelho).
 export const DIAG_STYLE: Record<Diagnostico, string> = {
-  "preco-alto": "border border-red-500/70 bg-background/95 text-red-300",
-  "avaliar-preco": "border border-amber-500/70 bg-background/95 text-amber-300",
-  aguardar: "border border-sky-500/70 bg-background/95 text-sky-300",
+  "preco-alto": "border border-destructive/70 bg-background/95 text-destructive",
+  "avaliar-preco": "border border-warning/70 bg-background/95 text-warning",
+  aguardar: "border border-info/70 bg-background/95 text-info",
   "demanda-fraca": "border border-rose-500/70 bg-background/95 text-rose-300",
   "no-ritmo": "border border-border bg-background/95 text-muted-foreground",
   "vendendo-barato": "border border-violet-500/70 bg-background/95 text-violet-300",
-  forte: "border border-green-500/70 bg-background/95 text-green-300",
+  forte: "border border-success/70 bg-background/95 text-success",
 };
 
 /** Selo discreto do diagnóstico (calendário e detalhe). */
 export function SeloDiagnostico({ d, grande }: { d: Diagnostico; grande?: boolean }) {
   return (
     <span
-      className={`inline-block truncate rounded px-1 font-medium ${grande ? "px-2 py-0.5 text-xs" : "text-[10px] leading-4"} ${DIAG_STYLE[d]}`}
+      className={`inline-block truncate rounded px-1 font-medium ${grande ? "px-2 py-0.5 text-xs" : "text-xs leading-4"} ${DIAG_STYLE[d]}`}
     >
       {DIAGNOSTICO_LABEL[d]}
     </span>
@@ -127,7 +127,7 @@ export function TabelaFaixasAntecedencia({
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         Cada célula: carros · % do total · diária média. Referências: reservas não canceladas
         (composição final). Data atual: reservas ativas hoje, criadas até a data-base. A unidade é a
         diária (carro × dia).

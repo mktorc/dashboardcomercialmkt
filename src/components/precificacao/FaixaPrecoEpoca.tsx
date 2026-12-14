@@ -56,7 +56,7 @@ const MESES = [
   "Dezembro",
 ];
 // Um matiz bem diferente por ano (antes 2024 e 2025 eram dois verdes quase iguais).
-const CORES = ["#3b82f6", "#f97316", "#16a34a", "#a855f7", "#eab308"];
+const CORES = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
 function Campo({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -404,7 +404,7 @@ function Painel({
           <Card className="space-y-2 p-4">
             <h2 className="font-semibold">Por faixa de diária</h2>
             {misturaEpocas ? (
-              <p className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-xs text-warning">
                 Misturando épocas, a faixa mais cara quase sempre ganha: os dias de pico têm preço e
                 ocupação altos ao mesmo tempo. Escolha um mês ou uma sazonalidade para comparar o
                 preço dentro da mesma época.

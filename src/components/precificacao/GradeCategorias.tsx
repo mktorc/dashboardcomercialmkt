@@ -68,7 +68,7 @@ export function GradeCategorias({
         </Ajuda>
       </div>
       <div className="overflow-x-auto">
-        <table className="border-separate border-spacing-0.5 text-[11px]">
+        <table className="border-separate border-spacing-0.5 text-xs">
           <thead>
             <tr>
               <th className="sticky left-0 z-10 bg-card" />

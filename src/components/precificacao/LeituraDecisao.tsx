@@ -6,9 +6,9 @@ import type { PilarNome } from "@/components/precificacao/foco";
 import { dinheiro } from "@/lib/decisao";
 
 const COR_ESCOLHA: Record<Escolha, string> = {
-  baixar: "text-sky-600 dark:text-sky-400",
+  baixar: "text-info",
   manter: "text-foreground",
-  subir: "text-emerald-600 dark:text-emerald-400",
+  subir: "text-success",
 };
 const ICONE_VOTO = { baixar: ArrowDown, manter: Minus, subir: ArrowUp, "sem-dado": Minus };
 
@@ -36,7 +36,7 @@ export function TituloDecisao({ l }: { l: Leitura }) {
           )}
         </span>
       ) : null}
-      {l.alem ? <span className="text-amber-600 dark:text-amber-400">+ {l.alem}</span> : null}
+      {l.alem ? <span className="text-warning">+ {l.alem}</span> : null}
     </div>
   );
 }
@@ -46,7 +46,7 @@ function LinhaMeta({ m, moeda }: { m: NonNullable<Leitura["meta"]>; moeda: strin
   const ano = /^\d/.test(m.ano) ? `melhor ano, ${m.ano}` : m.ano;
   const largura = (v: number) =>
     `${m.alvo > 0 ? Math.min(100, Math.max(0, (v / m.alvo) * 100)) : 0}%`;
-  const cor = m.bate ? "bg-emerald-500" : "bg-amber-500";
+  const cor = m.bate ? "bg-success" : "bg-warning";
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -90,7 +90,7 @@ function ChipVoto({ voto, escolha }: { voto: Voto; escolha: Escolha }) {
       ? "text-muted-foreground"
       : voto === escolha
         ? COR_ESCOLHA[escolha]
-        : "text-amber-600 dark:text-amber-400";
+        : "text-warning";
   return (
     <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-medium ${cor}`}>
       <Icone className="size-3.5" aria-hidden />

@@ -39,7 +39,8 @@ import { LEVEL, gapTxt, pct, usd } from "@/lib/pricing-format";
    occupancy-detail e preco-analise. */
 
 /** Faixas de antecedência, do mais cedo (escuro) ao mais perto da data (claro): uma cor só em degradê. */
-const OUTROS_ANOS = ["#a78bfa", "#38bdf8", "#f472b6"];
+const OUTROS_ANOS = ["var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
+// Rampa sequencial azul (escuro → claro) das faixas; fora dos tokens de propósito, não é série categórica.
 const SEG_CORES = ["#1e3a8a", "#1d4ed8", "#3b82f6", "#60a5fa", "#93c5fd", "#dbeafe"];
 
 const num1 = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", ","));
@@ -247,7 +248,7 @@ export function DetalheData({
         k: "tarifa",
         nome: "tarifa atual",
         v: q?.diariaAtual ?? null,
-        cor: "bg-amber-500",
+        cor: "bg-warning",
         usado: true,
       },
     ] as { k: string; nome: string; v: number | null; cor: string; usado: boolean }[]
@@ -268,9 +269,9 @@ export function DetalheData({
   })();
   const corDif =
     q?.preco === "mais-caro"
-      ? "text-amber-300"
+      ? "text-warning"
       : q?.preco === "mais-barato"
-        ? "text-sky-300"
+        ? "text-info"
         : "text-muted-foreground";
 
   return (
@@ -355,7 +356,7 @@ export function DetalheData({
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
-          <div className="flex flex-wrap gap-x-3 text-[10px] text-muted-foreground">
+          <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
             <span>
               <span className="mr-1 inline-block h-1.5 w-3 rounded bg-primary align-middle" />
               atual
@@ -427,7 +428,7 @@ export function DetalheData({
                       style={{ left: pos(p.x), top: "30px" }}
                     />
                     <span
-                      className={`absolute -translate-x-1/2 whitespace-nowrap text-[10px] tabular-nums ${p.usado ? "font-semibold text-foreground" : "text-muted-foreground"}`}
+                      className={`absolute -translate-x-1/2 whitespace-nowrap text-xs tabular-nums ${p.usado ? "font-semibold text-foreground" : "text-muted-foreground"}`}
                       style={{
                         left: pos(Math.max(0.08, Math.min(0.92, p.x))),
                         top: p.embaixo ? "42px" : "4px",
@@ -438,7 +439,7 @@ export function DetalheData({
                   </div>
                 ))}
               </div>
-              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-muted-foreground">
+              <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                 {pontos.map((p) => (
                   <span key={p.k} className={p.usado ? "font-medium text-foreground" : ""}>
                     <span
@@ -475,7 +476,7 @@ export function DetalheData({
                   <div
                     key={b.rotulo}
                     title={b.v == null ? undefined : `${b.rotulo}: ${num1(b.v)} (exato)`}
-                    className="flex items-center gap-2 text-[11px] tabular-nums"
+                    className="flex items-center gap-2 text-xs tabular-nums"
                   >
                     <span className="w-9 shrink-0 text-muted-foreground">{b.rotulo}</span>
                     <div className="h-2 flex-1 rounded-full bg-muted">
@@ -492,7 +493,7 @@ export function DetalheData({
                   </div>
                 ))}
               </div>
-              <div className="text-[10px] text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 reservas criadas nos últimos 14 dias (referências na frota atual)
               </div>
             </>
@@ -521,7 +522,7 @@ export function DetalheData({
                   {
                     key: curva.dia.key,
                     name: `${curva.dia.date.slice(0, 4)} (só o dia)`,
-                    color: "#f59e0b",
+                    color: "var(--warning)",
                     dash: "7 4",
                   },
                 ]
@@ -602,7 +603,7 @@ export function DetalheData({
               ))}
             </div>
           </TooltipProvider>
-          <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {FAIXAS_ANTECEDENCIA.map((f, i) => (
               <span key={f.label}>
                 <span
@@ -613,7 +614,7 @@ export function DetalheData({
               </span>
             ))}
           </div>
-          <div className="text-[10px] text-muted-foreground">
+          <div className="text-xs text-muted-foreground">
             Mais escuro = vendido mais cedo; cinza claro = não vendido. Ao lado de cada ano: carros
             vendidos de frota, diária média (faturamento ÷ diárias) e fat./veículo (faturamento ÷
             frota).
@@ -635,7 +636,7 @@ export function DetalheData({
               </InfoTip>
             </div>
             {!d.closed ? (
-              <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <div className="flex items-center gap-1 text-xs text-muted-foreground">
                 Ritmo medido em:
                 {([14, 30, 60, "inicio"] as const).map((j) => (
                   <button

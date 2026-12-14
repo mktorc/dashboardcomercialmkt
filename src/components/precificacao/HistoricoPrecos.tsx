@@ -265,8 +265,8 @@ export function HistoricoPrecos({
                         Math.abs(v.pct) < 3
                           ? "text-muted-foreground"
                           : v.pct > 0
-                            ? "text-red-300"
-                            : "text-emerald-300"
+                            ? "text-destructive"
+                            : "text-success"
                       }
                     >
                       {v.pct > 0 ? "+" : ""}

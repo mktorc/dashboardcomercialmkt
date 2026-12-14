@@ -36,7 +36,7 @@ const usd2 = (v: number | null) =>
 const dif = (p: number | null) => (p == null ? "—" : `${p >= 0 ? "+" : ""}${p.toFixed(0)}%`);
 
 const Aviso = ({ children }: { children: ReactNode }) => (
-  <li className="text-amber-300">{children}</li>
+  <li className="text-warning">{children}</li>
 );
 
 /** Tabela comparativa: uma coluna por ano, uma linha por medida. */
@@ -152,7 +152,7 @@ export function ReferenciasAnteriores({
       <span>
         {ano} <span className="font-normal text-muted-foreground">({dataBR(dt).slice(0, 5)})</span>
         {it?.chosen ? (
-          <span className="ml-1 rounded bg-primary/15 px-1 py-0.5 text-[10px] font-medium text-link">
+          <span className="ml-1 rounded bg-primary/15 px-1 py-0.5 text-xs font-medium text-link">
             escolhido
           </span>
         ) : null}
@@ -340,7 +340,7 @@ export function ReferenciasAnteriores({
             <>
               <Secao titulo="Referências do próprio dia, lado a lado">
                 <Tabela colunas={colRefs} linhas={linhasRefs} />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   As linhas em negrito "média da janela" são o que decide: o ano escolhido é o de
                   maior fat./veículo final médio nos dias comuns da janela, e a esperada é a
                   ocupação média dele. As demais linhas são só o dia {dataBR(date)}.

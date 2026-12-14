@@ -7,7 +7,17 @@ import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useServerFn } from "@tanstack/react-start";
 import { aplicarPrecoNoHq, type ResultadoPreco } from "@/lib/hq-precos.functions";
-import { AlertTriangle, ArrowDown, ArrowUp, Info, Megaphone, Minus, Plane } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Info,
+  Megaphone,
+  Minus,
+  Plane,
+  X,
+} from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,9 +83,9 @@ import {
 } from "@/lib/decisao";
 
 const GRUPO_TOM: Record<GrupoAcao, string> = {
-  baixar: "text-sky-300",
-  subir: "text-emerald-300",
-  "acao-comercial": "text-amber-300",
+  baixar: "text-info",
+  subir: "text-success",
+  "acao-comercial": "text-warning",
   verificar: "text-muted-foreground",
   manter: "text-muted-foreground",
 };
@@ -125,7 +135,7 @@ export function ResumoDecisoes({ r, moeda }: { r: ResumoDia; moeda: string }) {
           <div className="text-xs text-muted-foreground">Receita em risco</div>
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="w-fit cursor-help text-2xl font-semibold tabular-nums text-red-300">
+              <div className="w-fit cursor-help text-2xl font-semibold tabular-nums text-destructive">
                 {dinheiro(r.receitaRisco, moeda)}
               </div>
             </TooltipTrigger>
@@ -141,7 +151,7 @@ export function ResumoDecisoes({ r, moeda }: { r: ResumoDia; moeda: string }) {
           {r.receitaPotencial > 0 ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="mt-1 w-fit cursor-help text-xs text-emerald-400">
+                <div className="mt-1 w-fit cursor-help text-xs text-success">
                   + {dinheiro(r.receitaPotencial, moeda)} se aplicar as subidas sugeridas
                 </div>
               </TooltipTrigger>
@@ -174,9 +184,9 @@ export type InfoDia = {
 };
 
 const NIVEL_TXT: Record<string, { t: string; c: string }> = {
-  critica: { t: "Crítica", c: "text-red-400" },
-  atencao: { t: "Atenção", c: "text-orange-400" },
-  monitorar: { t: "Monitorar", c: "text-amber-400" },
+  critica: { t: "Crítica", c: "text-destructive" },
+  atencao: { t: "Atenção", c: "text-warning" },
+  monitorar: { t: "Monitorar", c: "text-warning" },
   ok: { t: "Nada a fazer", c: "text-muted-foreground" },
   "sem-dados": { t: "Sem dados", c: "text-muted-foreground" },
 };
@@ -259,7 +269,7 @@ function DiaADia({
                     ) : null}
                   </td>
                   <td>{pctTxt(i?.esperada ?? null)}</td>
-                  <td className={x.occ === "abaixo" ? "text-red-400" : ""}>
+                  <td className={x.occ === "abaixo" ? "text-destructive" : ""}>
                     {x.gapCarros == null
                       ? "—"
                       : `${x.gapCarros > 0 ? "+" : ""}${Math.round(x.gapCarros)} ${Math.abs(Math.round(x.gapCarros)) === 1 ? "carro" : "carros"}`}
@@ -596,8 +606,18 @@ function AplicarHq({
               return (
                 <li key={x.date}>
                   {dataCurta(x.date)}: {dinheiro(x.atual, moeda)} → <b>{dinheiro(x.novo, moeda)}</b>
-                  {ok ? <span className="text-emerald-400"> ✓</span> : null}
-                  {f ? <span className="text-destructive"> ✗ {f.motivo}</span> : null}
+                  {ok ? (
+                    <Check
+                      className="ml-1 inline size-3.5 align-text-bottom text-success"
+                      aria-label="feito"
+                    />
+                  ) : null}
+                  {f ? (
+                    <span className="text-destructive">
+                      {" "}
+                      <X className="inline size-3.5 align-text-bottom" aria-hidden /> {f.motivo}
+                    </span>
+                  ) : null}
                 </li>
               );
             })}
@@ -606,17 +626,15 @@ function AplicarHq({
           <p className="text-xs text-muted-foreground">Nenhuma data para mudar.</p>
         )}
         {antes ? (
-          <p className="text-xs text-amber-300">
+          <p className="text-xs text-warning">
             {antes} data{antes === 1 ? "" : "s"} antes de {dataCurta(inicio)} fica
             {antes === 1 ? "" : "m"} de fora: lá a tarifa é da temporada (Seasons) no HQ e mudar
             altera o período inteiro.
           </p>
         ) : null}
-        {ajuste && !livre ? (
-          <p className="text-xs text-indigo-600">Com o ajuste do seu padrão.</p>
-        ) : null}
+        {ajuste && !livre ? <p className="text-xs text-info">Com o ajuste do seu padrão.</p> : null}
         {resultado ? (
-          <p className={`text-xs ${resultado.ok ? "text-emerald-400" : "text-destructive"}`}>
+          <p className={`text-xs ${resultado.ok ? "text-success" : "text-destructive"}`}>
             {resultado.message}
           </p>
         ) : (
@@ -675,7 +693,12 @@ function Acoes({
     }
   };
   if (feito)
-    return <span className="text-xs font-medium text-emerald-400">✓ {FEITO_TXT[feito]}</span>;
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
+        <Check className="size-3.5" aria-hidden />
+        {FEITO_TXT[feito]}
+      </span>
+    );
   const off = !ativo || enviando;
   const dica = (t: string) =>
     ativo ? `${t} ${NOTA_REGISTRO}` : "Em breve: o registro de decisões ainda não foi ligado.";
@@ -789,7 +812,7 @@ function Acoes({
       </Popover>
       {naoMexer}
       {soTemporada ? (
-        <span className="basis-full text-xs text-amber-300">
+        <span className="basis-full text-xs text-warning">
           Antes de {dataCurta(inicio)} a tarifa é da temporada no HQ (Seasons): mudar lá altera o
           período inteiro. Aqui só registra a decisão.
         </span>
@@ -811,9 +834,9 @@ const ICONE: Record<IconeAcao, typeof ArrowDown> = {
 
 /** Barra lateral do card pela janela de captura (antes a borda inteira, grossa, em todos os cards). */
 const JANELA_BARRA: Record<string, string> = {
-  agora: "bg-red-500",
-  ultima: "bg-amber-500",
-  cedo: "bg-sky-500/60",
+  agora: "bg-destructive",
+  ultima: "bg-warning",
+  cedo: "bg-info/60",
   tarde: "bg-muted-foreground/30",
 };
 
@@ -885,7 +908,7 @@ function Cartao({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <span
-                    className="inline-flex cursor-help items-center gap-1 text-xs text-sky-600 dark:text-sky-300"
+                    className="inline-flex cursor-help items-center gap-1 text-xs text-info"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <Plane className="size-3" /> promoção aérea
@@ -945,9 +968,7 @@ function Cartao({
           <DiaADia b={b} infoDia={infoDia} onOpen={onOpen} />
         </CorpoDecisao>
       </div>
-      {av.length ? (
-        <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">Dados: {av.join(" · ")}</p>
-      ) : null}
+      {av.length ? <p className="mt-2 text-xs text-warning">Dados: {av.join(" · ")}</p> : null}
       {ajuste ? (
         <p className="mt-2 text-xs text-muted-foreground">
           {ajuste.texto}
@@ -994,9 +1015,9 @@ function Confianca({ d }: { d: Decisao }) {
 }
 
 const OCC_VIZ: Record<string, string> = {
-  abaixo: "text-red-400",
+  abaixo: "text-destructive",
   dentro: "",
-  acima: "text-emerald-400",
+  acima: "text-success",
 };
 
 /**
@@ -1051,9 +1072,7 @@ export function DecisaoDaData({
         >
           <Confianca d={d} />
         </CorpoDecisao>
-        {av.length ? (
-          <p className="text-xs text-amber-600 dark:text-amber-400">Dados: {av.join(" · ")}</p>
-        ) : null}
+        {av.length ? <p className="text-xs text-warning">Dados: {av.join(" · ")}</p> : null}
         {d.viz ? (
           <div className="text-xs">
             <span className="text-muted-foreground">Vizinhança (±{d.viz.raio} dias): </span>
@@ -1367,7 +1386,7 @@ export function FilaDecisoes({
                     onChange={(e) =>
                       setNHoje(Math.max(1, Math.min(50, Number(e.target.value) || 10)))
                     }
-                    className="h-7 w-16"
+                    className="h-9 w-16"
                   />
                 </label>
               </div>

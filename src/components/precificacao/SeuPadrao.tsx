@@ -146,7 +146,7 @@ export function SeuPadrao({
     </label>
   );
   return (
-    <section className="rounded-lg border border-indigo-500/40 bg-indigo-500/5 p-3 text-sm">
+    <section className="rounded-lg border border-info/40 bg-info/5 p-3 text-sm">
       <button
         type="button"
         onClick={() => setAberto((a) => !a)}
@@ -174,7 +174,7 @@ export function SeuPadrao({
             recentes pesam mais. Nada altera tarifa.
           </p>
           {!podeSalvar ? (
-            <p className="text-xs text-amber-400">
+            <p className="text-xs text-warning">
               A calibração ainda não pode ser salva: rode
               sql-para-gravar/pricing_pattern_settings.sql no Supabase. Até lá valem os valores
               padrão.

@@ -59,10 +59,10 @@ export type AbaDoc =
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const COR: Record<GrupoAcao, string> = {
-  baixar: "text-sky-600 dark:text-sky-400",
-  subir: "text-emerald-600 dark:text-emerald-400",
+  baixar: "text-info",
+  subir: "text-success",
   manter: "text-foreground",
-  "acao-comercial": "text-amber-600 dark:text-amber-400",
+  "acao-comercial": "text-warning",
   verificar: "text-muted-foreground",
 };
 const ICONE = {

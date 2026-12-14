@@ -63,13 +63,13 @@ const tom = (v: number | null) =>
   v == null
     ? "text-muted-foreground"
     : v > 0.02
-      ? "text-green-300"
+      ? "text-success"
       : v < -0.02
-        ? "text-red-300"
+        ? "text-destructive"
         : "";
 
 // Três séries com matizes bem distintos (azul, verde, laranja), legíveis no claro e no escuro.
-const COR = { mercado: "#3b82f6", locacoes: "#16a34a", adr: "#f97316" };
+const COR = { mercado: "var(--chart-4)", locacoes: "var(--chart-2)", adr: "var(--chart-5)" };
 
 export function InfoTip({ children, label = "Como ler" }: { children: ReactNode; label?: string }) {
   return (
@@ -458,7 +458,7 @@ export function DemandaPreco({
                         <div className="flex items-center gap-2 tabular-nums">
                           <span className="w-8 text-right">{s.otb}</span>
                           <span
-                            className="h-2 rounded bg-emerald-500/70"
+                            className="h-2 rounded bg-success/70"
                             style={{ width: `${(s.otb / maxSemana) * 80}px` }}
                           />
                         </div>
@@ -570,7 +570,7 @@ export function DemandaPreco({
                   {l.procura}% e nosso preço {l.preco > 0 ? "+" : ""}
                   {l.preco}% sobre o mês médio
                   {l.abaixo ? (
-                    <span className="text-amber-300">
+                    <span className="text-warning">
                       {" "}
                       · o preço sobe menos que a procura: espaço para cobrar mais nesse pico
                     </span>
@@ -676,13 +676,13 @@ export function DemandaPreco({
                     />
                     <ReferenceLine
                       y={Math.round(LOTADO * 100)}
-                      stroke="#dc2626"
+                      stroke="var(--destructive)"
                       strokeDasharray="4 3"
                       label={{
                         value: "frota lotada",
                         position: "insideTopLeft",
                         fontSize: 10,
-                        fill: "#dc2626",
+                        fill: "var(--destructive)",
                       }}
                     />
                     <ChartTooltip
@@ -710,7 +710,7 @@ export function DemandaPreco({
                           key={x.q}
                           fill={
                             (x.ocupacao ?? 0) >= 0.9
-                              ? "#dc2626"
+                              ? "var(--destructive)"
                               : (x.ocupacao ?? 0) >= 0.8
                                 ? COR.adr
                                 : COR.locacoes
@@ -733,7 +733,7 @@ export function DemandaPreco({
                           `${x.rotulo} (${Math.round(x.ocupacao! * 100)}%, ${x.diasLotados} de ${x.dias} dias lotados)`,
                       )
                       .join(", ")}
-                    <span className="text-amber-300">
+                    <span className="text-warning">
                       {" "}
                       · a procura aqui é maior do que conseguimos atender: dá para subir o preço
                     </span>
@@ -836,14 +836,14 @@ export function DemandaPreco({
               ) : difUlt < 0 ? (
                 <p>
                   Quem reserva em cima da hora (até 7 dias) paga <b>{usd(ult.adr)}</b>,{" "}
-                  <b className="text-amber-300">{Math.abs(Math.round(difUlt * 100))}% menos</b> que
+                  <b className="text-warning">{Math.abs(Math.round(difUlt * 100))}% menos</b> que
                   a média das outras faixas. Estamos dando desconto de última hora: com a ocupação
                   boa perto da retirada, dá para segurar o preço.
                 </p>
               ) : (
                 <p>
                   Quem reserva em cima da hora (até 7 dias) paga <b>{usd(ult.adr)}</b>,{" "}
-                  <b className="text-emerald-300">{Math.round(difUlt * 100)}% mais</b> que a média
+                  <b className="text-success">{Math.round(difUlt * 100)}% mais</b> que a média
                   das outras faixas: o preço de última hora está funcionando.
                 </p>
               )}
