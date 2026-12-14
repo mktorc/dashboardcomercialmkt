@@ -79,19 +79,72 @@ function LinhaMeta({ m, moeda }: { m: NonNullable<Leitura["meta"]>; moeda: strin
   );
 }
 
+/** Colorido só quando empurra o preço; âmbar quando empurra para o lado contrário da decisão. */
+const corVoto = (voto: Voto, escolha: Escolha) =>
+  voto === "manter" || voto === "sem-dado"
+    ? "text-muted-foreground"
+    : voto === escolha
+      ? COR_ESCOLHA[escolha]
+      : "text-warning";
+
 function ChipVoto({ voto, escolha }: { voto: Voto; escolha: Escolha }) {
   const Icone = ICONE_VOTO[voto];
-  // Colorido só quando empurra o preço; âmbar quando empurra para o lado contrário da decisão.
-  const cor =
-    voto === "manter" || voto === "sem-dado"
-      ? "text-muted-foreground"
-      : voto === escolha
-        ? COR_ESCOLHA[escolha]
-        : "text-warning";
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 text-xs font-medium ${cor}`}>
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 text-xs font-medium ${corVoto(voto, escolha)}`}
+    >
       <Icone className="size-3.5" aria-hidden />
       {VOTO_TXT[voto]}
+    </span>
+  );
+}
+
+const SINAL_CURTO: Record<Leitura["sinais"][number]["nome"], string> = {
+  Ocupação: "Ocupação",
+  Mercado: "Mercado",
+  "Nosso histórico": "Histórico",
+};
+
+/** Os três sinais em setas, para a linha da fila: o texto de cada um fica no balão e no detalhe. */
+export function VotosCurtos({ l }: { l: Leitura }) {
+  return (
+    <span className="flex gap-3">
+      {l.sinais.map((s) => {
+        const Icone = ICONE_VOTO[s.voto];
+        return (
+          <span
+            key={s.nome}
+            title={`${s.nome}: ${s.texto} (${VOTO_TXT[s.voto]})`}
+            className={`flex flex-col items-center gap-0.5 ${corVoto(s.voto, l.escolha)} ${s.voto === "sem-dado" ? "opacity-50" : ""}`}
+          >
+            <Icone className="size-4" aria-label={VOTO_TXT[s.voto]} />
+            <span className="text-xs text-muted-foreground">{SINAL_CURTO[s.nome]}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/** Previsto contra a meta numa barra curta. */
+export function BarraMeta({ m }: { m: Leitura["meta"] }) {
+  if (!m) return <span className="text-xs text-muted-foreground">sem meta</span>;
+  const cor = m.bate ? "bg-success" : "bg-warning";
+  const largura = (v: number) =>
+    `${m.alvo > 0 ? Math.min(100, Math.max(0, (v / m.alvo) * 100)) : 0}%`;
+  return (
+    <span
+      className="block space-y-1"
+      title="Claro: previsto se o preço não mudar. Cheio: já reservado."
+    >
+      <span className="relative block h-2 overflow-hidden rounded-full bg-muted">
+        <span
+          className={`absolute inset-y-0 left-0 opacity-40 ${cor}`}
+          style={{ width: largura(m.previsto) }}
+        />
+        <span className={`absolute inset-y-0 left-0 ${cor}`} style={{ width: largura(m.hoje) }} />
+      </span>
+      <span className="block text-xs text-muted-foreground">{Math.round(m.pct)}% da meta</span>
     </span>
   );
 }

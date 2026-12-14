@@ -1,7 +1,15 @@
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { type AbrirPorque } from "@/components/precificacao/foco";
 import { useQuery } from "@tanstack/react-query";
-import { CorpoDecisao, TituloDecisao } from "@/components/precificacao/LeituraDecisao";
+import {
+  BarraMeta,
+  CorpoDecisao,
+  TituloDecisao,
+  VotosCurtos,
+} from "@/components/precificacao/LeituraDecisao";
+import { BarraAcoes } from "@/components/precificacao/ChipsAcao";
+import { Segmented } from "@/components/dashboard/Segmented";
 import { lerDecisao } from "@/lib/leitura-decisao";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -12,6 +20,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   Info,
   Megaphone,
   Minus,
@@ -65,7 +74,6 @@ import {
   proximaAbertura,
   avisos,
   movimentoPct,
-  cabecalho,
   etiquetaAcao,
   type IconeAcao,
   linhaCompacta,
@@ -93,81 +101,142 @@ const FEITO_TXT = { aceitou: "vou aplicar", ajustou: "outro preço", ignorou: "n
 
 /* ───────────────────────── cards do topo ───────────────────────── */
 
-export function ResumoDecisoes({ r, moeda }: { r: ResumoDia; moeda: string }) {
-  const por = r.paraDecidirPor;
-  const div = [
-    por.baixar && `${por.baixar} baixar`,
-    por.subir && `${por.subir} subir`,
-    por["acao-comercial"] && `${por["acao-comercial"]} revisar canais`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+/** A resposta do dia: quantas decisões, quanto dinheiro depende delas e, ao lado, o calendário que filtra a fila. */
+export function ResumoDecisoes({
+  r,
+  moeda,
+  porCategoria,
+  onCategoria,
+  children,
+}: {
+  r: ResumoDia;
+  moeda: string;
+  /** Dinheiro em jogo nas decisões de hoje, por categoria, da maior para a menor. */
+  porCategoria: { category: string; valor: number; n: number }[];
+  onCategoria: (category: string) => void;
+  children: React.ReactNode;
+}) {
+  const acoes = (["baixar", "subir", "acao-comercial"] as const)
+    .map((g) => ({ g, n: r.paraDecidirPor[g] }))
+    .filter((x) => x.n > 0);
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Card className="p-3">
-          <div className="text-xs text-muted-foreground">Para decidir agora</div>
-          <div className="text-2xl font-semibold tabular-nums">{r.paraDecidir}</div>
-          <div className="text-xs text-muted-foreground">
-            {div || "nenhuma em Agora/Última chance"}
-            {r.aindaCedo ? ` · +${r.aindaCedo} ainda cedo` : ""}
-          </div>
-        </Card>
-        <Card className="p-3">
-          <div className="text-xs text-muted-foreground">Carros faltando</div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="w-fit cursor-help text-2xl font-semibold tabular-nums">
-                {carrosDiaTxt(r.carrosAbaixoDia)} carros/dia · {r.datasAbaixo}{" "}
-                {r.datasAbaixo === 1 ? "dia" : "dias"}
-              </div>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs text-xs">
-              Faltam em média {carrosDiaTxt(r.carrosAbaixoDia)} carros por dia em {r.datasAbaixo}{" "}
-              dias que ainda dá para recuperar (Agora e Última chance), comparado com o que
-              costumava estar reservado nesta mesma antecedência; cada dia × categoria conta
-              separado.
-            </TooltipContent>
-          </Tooltip>
-          <div className="text-xs text-muted-foreground">abaixo do esperado, na janela de ação</div>
-        </Card>
-        <Card className="p-3">
-          <div className="text-xs text-muted-foreground">Receita em risco</div>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="w-fit cursor-help text-2xl font-semibold tabular-nums text-destructive">
-                {dinheiro(r.receitaRisco, moeda)}
-              </div>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs text-xs">
-              Quanto deixamos de faturar se os carros que faltam nesses dias não forem vendidos:
-              carros abaixo do esperado × tarifa de hoje, só nas decisões de agora (Baixar e Revisar
-              canais). Contando também as datas ainda cedo: {dinheiro(r.receitaRiscoTotal, moeda)}.
-            </TooltipContent>
-          </Tooltip>
-          <div className="text-xs text-muted-foreground">
-            se os carros que faltam não forem vendidos
-          </div>
-          {r.receitaPotencial > 0 ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="mt-1 w-fit cursor-help text-xs text-success">
-                  + {dinheiro(r.receitaPotencial, moeda)} se aplicar as subidas sugeridas
-                </div>
-              </TooltipTrigger>
-              <TooltipContent className="max-w-xs text-xs">
-                Ganho extra ao subir o preço: carros acima do esperado × (preço sugerido − preço de
-                hoje). Nas datas no ritmo, contam os carros que ainda costumam entrar. É pequeno
-                porque cada sugestão sobe só um passo de cada vez (no máximo 25%).
-                {r.receitaPotencialTotal > r.receitaPotencial
-                  ? ` Contando as datas ainda cedo: ${dinheiro(r.receitaPotencialTotal, moeda)}.`
-                  : ""}
-              </TooltipContent>
-            </Tooltip>
+      <Card className="grid gap-x-10 gap-y-5 p-4 lg:grid-cols-[1fr_24rem]">
+        <div className="space-y-4">
+          <p className="text-2xl font-semibold">
+            {r.paraDecidir
+              ? `${r.paraDecidir} ${r.paraDecidir === 1 ? "decisão" : "decisões"} para hoje`
+              : "Nada para decidir hoje"}
+          </p>
+          {acoes.length ? (
+            <div className="max-w-md">
+              <BarraAcoes acoes={acoes} />
+            </div>
           ) : null}
-        </Card>
-      </div>
+          <dl className="grid gap-x-8 gap-y-3 text-sm sm:grid-cols-3">
+            <Numero
+              rotulo="Em risco"
+              valor={dinheiro(r.receitaRisco, moeda)}
+              tom="text-destructive"
+              dica={
+                <>
+                  Quanto deixamos de faturar se os carros que faltam nesses dias não forem vendidos:
+                  carros abaixo do esperado × tarifa de hoje, só nas decisões de agora (Baixar e
+                  Revisar canais). Contando também as datas ainda cedo:{" "}
+                  {dinheiro(r.receitaRiscoTotal, moeda)}.
+                </>
+              }
+            />
+            <Numero
+              rotulo="Carros faltando"
+              valor={`${carrosDiaTxt(r.carrosAbaixoDia)} por dia`}
+              dica={
+                <>
+                  Média em {r.datasAbaixo} dias que ainda dá para recuperar, comparado com o que
+                  costumava estar reservado nesta mesma antecedência; cada dia × categoria conta
+                  separado.
+                </>
+              }
+            />
+            <Numero
+              rotulo="Se subir onde sugerido"
+              valor={`+ ${dinheiro(r.receitaPotencial, moeda)}`}
+              tom="text-success"
+              dica={
+                <>
+                  Ganho extra ao subir o preço: carros acima do esperado × (preço sugerido − preço
+                  de hoje). É pequeno porque cada sugestão sobe só um passo de cada vez (no máximo
+                  25%).
+                  {r.receitaPotencialTotal > r.receitaPotencial
+                    ? ` Contando as datas ainda cedo: ${dinheiro(r.receitaPotencialTotal, moeda)}.`
+                    : ""}
+                </>
+              }
+            />
+          </dl>
+          {porCategoria.length ? (
+            <div className="space-y-1">
+              <p className="text-xs text-muted-foreground">
+                {porCategoria.length > 1
+                  ? "Onde está o dinheiro em jogo: clique para filtrar"
+                  : "Dinheiro em jogo: clique para voltar a todas"}
+              </p>
+              <ul>
+                {porCategoria.map((c) => (
+                  <li key={c.category}>
+                    <button
+                      type="button"
+                      onClick={() => onCategoria(c.category)}
+                      className="grid w-full grid-cols-[9.5rem_1fr_4.5rem] items-center gap-3 rounded py-0.5 text-left text-sm hover:bg-muted/50"
+                      title={`${c.n} ${c.n === 1 ? "decisão" : "decisões"} hoje`}
+                    >
+                      <span className="truncate">{c.category}</span>
+                      <span className="h-2 overflow-hidden rounded-full bg-muted/50">
+                        <span
+                          className="block h-full rounded-full bg-link/70"
+                          style={{ width: `${(c.valor / porCategoria[0]!.valor) * 100}%` }}
+                        />
+                      </span>
+                      <span className="text-right tabular-nums">{dinheiro(c.valor, moeda)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+        {children}
+      </Card>
     </TooltipProvider>
+  );
+}
+
+function Numero({
+  rotulo,
+  valor,
+  dica,
+  tom = "",
+}: {
+  rotulo: string;
+  valor: string;
+  dica: React.ReactNode;
+  tom?: string;
+}) {
+  return (
+    <div>
+      <dt className="flex items-center gap-1 text-xs text-muted-foreground">
+        {rotulo}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button type="button" aria-label={`O que é: ${rotulo}`}>
+              <Info className="size-3.5" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs text-xs">{dica}</TooltipContent>
+        </Tooltip>
+      </dt>
+      <dd className={`text-lg font-semibold tabular-nums ${tom}`}>{valor}</dd>
+    </div>
   );
 }
 
@@ -856,8 +925,22 @@ const JANELA_BARRA: Record<string, string> = {
   tarde: "bg-muted-foreground/30",
 };
 
-function Cartao({
+const COLUNAS =
+  "grid grid-cols-2 items-center gap-x-4 gap-y-2 md:grid-cols-[minmax(10rem,1.5fr)_minmax(9rem,1.1fr)_minmax(7rem,1fr)_12rem_5.5rem_1rem]";
+/** Seção da Documentação que explica cada ação. */
+const DOC_DA_ACAO: Record<GrupoAcao, string> = {
+  baixar: "desconto",
+  subir: "aumento",
+  "acao-comercial": "baixar",
+  verificar: "decisao",
+  manter: "decisao",
+};
+
+/** Uma decisão da fila: a linha resume, o clique abre a conta e os botões. */
+function Linha({
   b,
+  aberta,
+  onAbrir,
   moeda,
   onOpen,
   ativo,
@@ -873,6 +956,8 @@ function Cartao({
   infoDia,
   onPorque,
 }: {
+  aberta: boolean;
+  onAbrir: () => void;
   onPorque?: AbrirPorque | undefined;
   infoDia?: ((category: string, date: string) => InfoDia | undefined) | undefined;
   /** Datas do bloco com passagem aérea em promoção (data de ida). */
@@ -892,7 +977,6 @@ function Cartao({
 }) {
   const d = b.itens.reduce((a, x) => (x.lead < a.lead ? x : a));
   const l = lerDecisao(b, moeda);
-  const cab = cabecalho(b);
   const minimo = avisoMinimo(minimos, d.category, d.date, d.lead, d.tarifa);
   // Só nas datas que estão acima do ritmo normal (as mesmas que recebem Subir pelo padrão).
   const rep = repetindo.find(
@@ -902,95 +986,137 @@ function Cartao({
   const notas = [b.itens.find((x) => x.alertaDentro)?.alertaDentro, rep?.texto, minimo?.texto];
   const av = avisosVisiveis(d);
   const grupo = grupoDe(b.acao);
+  const IconeAcao = ICONE[grupo === "acao-comercial" ? "canais" : grupo];
   return (
-    <article
-      onClick={() => onOpen(d)}
-      className="cursor-pointer rounded-xl border border-border bg-card/60 p-4 text-sm transition-colors hover:bg-muted/40"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-baseline gap-x-2">
+    <div className="border-b border-border last:border-0">
+      <div onClick={onAbrir} className={`cursor-pointer py-3 text-sm hover:bg-muted/40 ${COLUNAS}`}>
+        <div className="col-span-2 min-w-0 md:col-span-1">
+          <button
+            type="button"
+            aria-expanded={aberta}
+            className="flex items-center gap-2 text-left font-medium"
+          >
             <span
-              className={`size-2 shrink-0 self-center rounded-full ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
-              aria-hidden
+              className={`size-2 shrink-0 rounded-full ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
+              title={b.janela ? JANELA_TXT[b.janela] : undefined}
             />
-            <button type="button" className="font-semibold hover:underline">
-              {cab.titulo}
-            </button>
-            <span className="text-xs text-muted-foreground">
-              {cab.sub} {b.lead === 1 ? "dia" : "dias"}
-            </span>
+            {b.category}
+          </button>
+          <div className="pl-4 text-xs text-muted-foreground">
+            {b.de === b.ate ? dataCurta(b.de) : `${dataCurta(b.de)} a ${dataCurta(b.ate)}`} ·{" "}
+            {b.lead === 1 ? "falta 1 dia" : `faltam ${b.lead} dias`}
           </div>
-          <TituloDecisao l={l} />
         </div>
-        {l.jogo ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="cursor-help sm:text-right" onClick={(e) => e.stopPropagation()}>
-                <div className="font-semibold tabular-nums">{l.jogo.titulo}</div>
-                <div className="text-xs tabular-nums text-muted-foreground">{l.jogo.parte}</div>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-xs text-xs">
-              {grupo === "subir"
-                ? "Em cima: o aumento de preço nos carros que ainda dá para vender nestas datas."
-                : "Em cima: quanto o faturamento previsto fica abaixo da meta, somando a frota e os dias deste cartão."}{" "}
-              Embaixo: a parte que se decide nas reservas dos próximos 14 dias, limitada aos carros
-              que ainda dá para vender. É esse valor de baixo que ordena a fila; quando os sinais se
-              contradizem, vale menos na ordem.
-            </TooltipContent>
-          </Tooltip>
-        ) : null}
+        <div className="min-w-0">
+          <div className={`flex items-center gap-1.5 font-semibold ${GRUPO_TOM[grupo]}`}>
+            <IconeAcao className="size-4 shrink-0" aria-hidden />
+            {grupo === "acao-comercial" ? "Revisar canais" : l.titulo}
+          </div>
+          <div className="text-xs tabular-nums text-muted-foreground">
+            {l.para ? (
+              <>
+                {l.de} → <b className="text-foreground">{l.para}</b>
+              </>
+            ) : (
+              <>
+                {l.de}
+                {grupo === "acao-comercial" ? ", sem mexer no preço" : ""}
+              </>
+            )}
+          </div>
+        </div>
+        <BarraMeta m={l.meta} />
+        <VotosCurtos l={l} />
+        <div className="text-right tabular-nums md:text-right">
+          {feito ? (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-success">
+              <Check className="size-3.5" aria-hidden />
+              {FEITO_TXT[feito]}
+            </span>
+          ) : (
+            <span className="font-medium">{b.emJogo >= 0.5 ? dinheiro(b.emJogo, moeda) : "—"}</span>
+          )}
+        </div>
+        <ChevronDown
+          aria-hidden
+          className={`hidden size-4 text-muted-foreground transition-transform md:block ${aberta ? "rotate-180" : ""}`}
+        />
       </div>
-      <div className="mt-3">
-        <CorpoDecisao
-          l={l}
-          moeda={moeda}
-          onPorque={onPorque ? (pilar) => onPorque(pilar, d) : undefined}
-          aviso={av.length ? `Dados: ${av.join(" · ")}` : undefined}
-          acoes={
-            <Acoes
-              b={b}
-              original={original}
-              ajuste={ajuste}
-              ativo={ativo}
-              tarifaEm={tarifaEm}
-              feito={feito}
-              onFeito={onFeito}
-              moeda={moeda}
-            />
-          }
-        >
-          <Confianca d={d} />
-          {promo.length ? (
-            <p>
-              Passagem para Orlando ou Miami em promoção em{" "}
-              {promo.map((x) => dataCurta(x)).join(", ")}: pode haver mais procura.
+      {aberta ? (
+        <div className="space-y-3 border-t border-border bg-muted/20 px-4 py-4 text-sm">
+          {l.jogo ? (
+            <p className="tabular-nums">
+              <b>{l.jogo.titulo}</b>
+              <span className="text-muted-foreground">: {l.jogo.parte}.</span>
+              {l.alem ? <span className="text-warning"> O que fazer: {l.alem}.</span> : null}
             </p>
           ) : null}
-          {notas.filter(Boolean).map((n) => (
-            <p key={n}>{n}</p>
-          ))}
-          {leitura ? <p>Seu padrão: {leitura.texto}</p> : null}
-          {b.captura ? (
-            <div className="text-muted-foreground">
-              <MiniCurva c={b.captura} lead={b.itens[0]!.lead} />
-              Quanto das reservas costuma já ter entrado em cada antecedência (
-              {BASE_TXT[b.captura.base]}, {b.captura.datas} datas encerradas).
-            </div>
+          <CorpoDecisao
+            l={l}
+            moeda={moeda}
+            onPorque={onPorque ? (pilar) => onPorque(pilar, d) : undefined}
+            aviso={av.length ? `Dados: ${av.join(" · ")}` : undefined}
+            acoes={
+              <Acoes
+                b={b}
+                original={original}
+                ajuste={ajuste}
+                ativo={ativo}
+                tarifaEm={tarifaEm}
+                feito={feito}
+                onFeito={onFeito}
+                moeda={moeda}
+              />
+            }
+          >
+            <Confianca d={d} />
+            {promo.length ? (
+              <p>
+                Passagem para Orlando ou Miami em promoção em{" "}
+                {promo.map((x) => dataCurta(x)).join(", ")}: pode haver mais procura.
+              </p>
+            ) : null}
+            {notas.filter(Boolean).map((n) => (
+              <p key={n}>{n}</p>
+            ))}
+            {leitura ? <p>Seu padrão: {leitura.texto}</p> : null}
+            {b.captura ? (
+              <div className="text-muted-foreground">
+                <MiniCurva c={b.captura} lead={b.itens[0]!.lead} />
+                Quanto das reservas costuma já ter entrado em cada antecedência (
+                {BASE_TXT[b.captura.base]}, {b.captura.datas} datas encerradas).
+              </div>
+            ) : null}
+            <DiaADia b={b} infoDia={infoDia} onOpen={onOpen} />
+            <p className="flex flex-wrap gap-x-4 gap-y-1">
+              <button
+                type="button"
+                className="font-medium text-link hover:underline"
+                onClick={() => onOpen(d)}
+              >
+                Abrir {dataCurta(d.date)} completa
+              </button>
+              <Link
+                to="/precificacao"
+                search={{ aba: "documentacao" }}
+                hash={DOC_DA_ACAO[grupo]}
+                className="font-medium text-link hover:underline"
+              >
+                Como a fila chega nisso
+              </Link>
+            </p>
+          </CorpoDecisao>
+          {ajuste ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {ajuste.texto}
+              {sugestaoTxt(original, moeda)
+                ? ` Sugestão da regra (a que as outras abas mostram): ${sugestaoTxt(original, moeda)}.`
+                : ""}
+            </p>
           ) : null}
-          <DiaADia b={b} infoDia={infoDia} onOpen={onOpen} />
-        </CorpoDecisao>
-      </div>
-      {ajuste ? (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {ajuste.texto}
-          {sugestaoTxt(original, moeda)
-            ? ` Sugestão da regra (a que as outras abas mostram): ${sugestaoTxt(original, moeda)}.`
-            : ""}
-        </p>
+        </div>
       ) : null}
-    </article>
+    </div>
   );
 }
 
@@ -1181,7 +1307,18 @@ function LinhaCompacta({ b, onOpen }: { b: Bloco; onOpen: (d: Decisao) => void }
   );
 }
 
-const PAGINA = 15;
+const PAGINA = 10;
+
+/** As listas da fila: a do dia, uma por ação e as que estão fora da janela. */
+type ListaFila = "hoje" | GrupoAcao | "cedo" | "passou";
+const LISTAS: ListaFila[] = ["hoje", ...GRUPOS, "cedo", "passou"];
+const LISTA_TXT: Record<ListaFila, string> = {
+  hoje: "Hoje",
+  ...GRUPO_TXT,
+  "acao-comercial": "Revisar canais",
+  cedo: "Ainda cedo",
+  passou: "Já passou",
+};
 
 export function FilaDecisoes({
   blocos,
@@ -1216,8 +1353,10 @@ export function FilaDecisoes({
 }) {
   const reg = useRegistroDisponivel();
   const [feitos, setFeitos] = useState<Record<string, Tomada>>({});
-  const [abertos, setAbertos] = useState<Record<string, number>>({});
-  const [nHoje, setNHoje] = useState(10);
+  const [lista, setLista] = useState<ListaFila>("hoje");
+  const [limite, setLimite] = useState(PAGINA);
+  // undefined = ninguém mexeu ainda: a primeira decisão vem aberta, para mostrar o que o clique faz.
+  const [aberta, setAberta] = useState<string | null | undefined>(undefined);
   const pad = usePadraoAceite();
   const recarregarPadrao = useRecarregarPadrao();
   // Cliques + o que a tarifa mostrou que foi seguido ou não (sem clique nenhum o padrão também aprende).
@@ -1233,19 +1372,31 @@ export function FilaDecisoes({
   const blocosP = blocos.map((b) => ajustados.get(b.key)!.bloco);
   const originais = new Map(blocos.map((b) => [b.key, b]));
   const ordenar = (l: Bloco[]) => (perfil ? ordenarPorPadrao(l, perfil) : l);
-  const hoje = ordenar(decidirHoje(blocosP, blocosP.length)).slice(0, nHoje);
   const fila0 = separarFila(blocosP);
-  const fila = {
-    ...fila0,
-    porGrupo: Object.fromEntries(
+  const listas: Record<ListaFila, Bloco[]> = {
+    hoje: ordenar(decidirHoje(blocosP, blocosP.length)),
+    ...(Object.fromEntries(
       Object.entries(fila0.porGrupo).map(([g, l]) => [g, ordenar(l)]),
-    ) as typeof fila0.porGrupo,
+    ) as typeof fila0.porGrupo),
+    cedo: fila0.cedo,
+    passou: fila0.passou,
   };
+  const comItens = LISTAS.filter((k) => k === "hoje" || listas[k].length);
+  // Com um dia escolhido no calendário, "Hoje" pode ficar vazia: mostra a primeira lista que tem esse dia.
+  const atual =
+    listas[lista].length || (lista === "hoje" && !filtroAtivo)
+      ? lista
+      : (comItens.find((k) => listas[k].length) ?? "hoje");
+  const blocosDaLista = listas[atual];
   const abre = proximaAbertura(blocos);
-  const cartao = (b: Bloco) => (
-    <Cartao
+  const compacta = atual === "cedo" || atual === "passou";
+  const chaveAberta = aberta === undefined ? blocosDaLista[0]?.key : aberta;
+  const linha = (b: Bloco) => (
+    <Linha
       key={b.key}
       b={b}
+      aberta={chaveAberta === b.key}
+      onAbrir={() => setAberta(chaveAberta === b.key ? null : b.key)}
       original={originais.get(b.key) ?? b}
       ajuste={ajustados.get(b.key)?.ajuste ?? null}
       leitura={perfil ? lerPadrao(perfil, tipoDoBloco(b)) : null}
@@ -1265,40 +1416,6 @@ export function FilaDecisoes({
       onPorque={onPorque}
     />
   );
-  const compacta = (b: Bloco) => <LinhaCompacta key={b.key} b={b} onOpen={onOpen} />;
-  const grupo = (
-    key: string,
-    titulo: React.ReactNode,
-    lista: Bloco[],
-    render: (b: Bloco) => React.ReactNode,
-    tom = "",
-    pagina = PAGINA,
-  ) => {
-    if (!lista.length) return null;
-    const lim = abertos[key] ?? 0;
-    return (
-      <section key={key} className="space-y-3 border-t border-border pt-3">
-        <button
-          type="button"
-          className={`flex w-full items-center gap-1 text-left text-sm font-semibold ${tom}`}
-          onClick={() => setAbertos((a) => ({ ...a, [key]: lim ? 0 : pagina }))}
-        >
-          <span>{lim ? "▾" : "▸"}</span>
-          {titulo} <span className="font-normal text-muted-foreground">({lista.length})</span>
-        </button>
-        {lim ? <div className="space-y-3">{lista.slice(0, lim).map(render)}</div> : null}
-        {lim && lista.length > lim ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setAbertos((a) => ({ ...a, [key]: lim + pagina }))}
-          >
-            Mostrar mais {Math.min(pagina, lista.length - lim)} de {lista.length - lim}
-          </Button>
-        ) : null}
-      </section>
-    );
-  };
   // Base da curva de captura usada em cada categoria (pode variar por mês).
   const bases = new Map<string, Set<string>>();
   for (const b of blocos) {
@@ -1311,7 +1428,7 @@ export function FilaDecisoes({
       <Card className="space-y-4 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <h2 className="text-lg font-semibold">Fila de decisões</h2>
+            <h2 className="font-semibold">Fila de decisões</h2>
             <Tooltip>
               <TooltipTrigger asChild>
                 <Info
@@ -1321,8 +1438,9 @@ export function FilaDecisoes({
               </TooltipTrigger>
               <TooltipContent className="max-w-md space-y-1.5 text-xs">
                 <p>
-                  Ponto vermelho = janela Agora; âmbar = Última chance. Grupos de ação só com Agora
-                  e Última chance; Cedo e Tarde ficam nos grupos de baixo, sem botões.
+                  Ponto vermelho = janela Agora; âmbar = Última chance. “Em jogo” é a parte que
+                  depende das vendas dos próximos 14 dias. As setas mostram o que cada sinal pede;
+                  âmbar discorda da decisão.
                 </p>
                 <p>
                   Ordem: primeiro onde mais dinheiro depende das vendas dos próximos 14 dias; quando
@@ -1348,13 +1466,15 @@ export function FilaDecisoes({
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             {filtroAtivo ? (
               <>
-                <span>Filtro: {filtroAtivo}</span>
-                <Button size="sm" variant="outline" onClick={onLimparFiltro}>
-                  Limpar filtro
-                </Button>
+                <button
+                  type="button"
+                  onClick={onLimparFiltro}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/30 px-2 py-0.5 text-foreground"
+                >
+                  Só {filtroAtivo} <X className="size-3" aria-label="Limpar filtro" />
+                </button>
               </>
             ) : null}
-            <span>{blocos.length} blocos</span>
           </div>
         </div>
         {blocos.length === 0 ? (
@@ -1362,54 +1482,49 @@ export function FilaDecisoes({
             Nenhuma data com sinal de ocupação neste recorte.
           </p>
         ) : (
-          <>
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold">Decidir hoje</h3>
-                </div>
-                <label className="flex items-center gap-1 text-xs text-muted-foreground">
-                  Mostrar
-                  <Input
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={nHoje}
-                    onChange={(e) =>
-                      setNHoje(Math.max(1, Math.min(50, Number(e.target.value) || 10)))
-                    }
-                    className="h-9 w-16"
-                  />
-                </label>
+          <div className="space-y-3">
+            <Segmented
+              label="Qual lista da fila"
+              value={atual}
+              onChange={(v) => (setLista(v), setLimite(PAGINA), setAberta(null))}
+              options={comItens.map((k) => ({
+                value: k,
+                label: `${LISTA_TXT[k]} ${listas[k].length}`,
+              }))}
+            />
+            {!blocosDaLista.length ? (
+              <p className="rounded border border-dashed border-border p-3 text-sm text-muted-foreground">
+                Nada na janela de ação agora.
+                {abre ? ` A próxima janela abre em ${dataCurta(abre)}.` : ""}
+              </p>
+            ) : compacta ? (
+              <div>
+                {blocosDaLista.slice(0, limite).map((b) => (
+                  <LinhaCompacta key={b.key} b={b} onOpen={onOpen} />
+                ))}
               </div>
-              {hoje.length ? (
-                hoje.map(cartao)
-              ) : (
-                <p className="rounded border border-dashed border-border p-3 text-sm text-muted-foreground">
-                  Nada na janela de ação agora.
-                  {abre ? ` A próxima janela abre em ${dataCurta(abre)}.` : ""}
-                </p>
-              )}
-            </section>
-            {GRUPOS.map((g) => grupo(g, GRUPO_TXT[g], fila.porGrupo[g], cartao, GRUPO_TOM[g]))}
-            {grupo(
-              "cedo",
-              <>
-                Ainda cedo
-                {abre ? (
-                  <span className="font-normal text-muted-foreground">
-                    {" "}
-                    · primeira janela abre em {dataCurta(abre)}
-                  </span>
-                ) : null}
-              </>,
-              fila.cedo,
-              compacta,
-              "",
-              40,
+            ) : (
+              <div>
+                <div
+                  className={`hidden border-b border-border pb-1 text-xs text-muted-foreground md:grid ${COLUNAS}`}
+                >
+                  <span className="pl-4">Categoria e datas</span>
+                  <span>Decisão</span>
+                  <span>Previsto</span>
+                  <span>Sinais</span>
+                  <span className="text-right">Em jogo</span>
+                  <span />
+                </div>
+                {blocosDaLista.slice(0, limite).map(linha)}
+              </div>
             )}
-            {grupo("passou", "Janela passou", fila.passou, compacta, "text-muted-foreground", 40)}
-          </>
+            {blocosDaLista.length > limite ? (
+              <Button size="sm" variant="ghost" onClick={() => setLimite((n) => n + PAGINA)}>
+                Mostrar mais {Math.min(PAGINA, blocosDaLista.length - limite)} de{" "}
+                {blocosDaLista.length - limite}
+              </Button>
+            ) : null}
+          </div>
         )}
         {pad.data && REGISTRO_DECISOES_ATIVO ? (
           <SeuPadrao

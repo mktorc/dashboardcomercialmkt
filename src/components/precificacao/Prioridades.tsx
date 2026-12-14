@@ -66,8 +66,8 @@ import {
   COR_ACAO,
   GRUPOS,
   GRUPO_TXT,
+  decidirHoje,
   NIVEL_TXT,
-  grupoDe,
   type GrupoAcao,
   resumoDia,
   nivelDe,
@@ -253,7 +253,6 @@ function Painel({
   const [leadKey, setLeadKey] = useState("all");
   // Faixa livre: quando o período escolhido não coincide com nenhuma faixa pronta, a antecedência vira "D-x a D-y".
   const [custom, setCustom] = useState<{ min: number; max: number } | null>(null);
-  const [acaoF, setAcaoF] = useState<string>(ALL);
   const [urgF, setUrgF] = useState<string>(ALL);
   const [mktF, setMktF] = useState<string>(ALL);
   // Ação, janela, mercado e extras ficam recolhidos: a barra com 7 controles pesava a primeira tela.
@@ -323,9 +322,7 @@ function Painel({
     ajustarAntecedencia(range);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const nFiltrosExtras = [acaoF !== ALL, urgF !== ALL, mktF !== ALL, comExtras].filter(
-    Boolean,
-  ).length;
+  const nFiltrosExtras = [urgF !== ALL, mktF !== ALL, comExtras].filter(Boolean).length;
   const moeda = (rates.data ?? [])[0]?.currency.toUpperCase() ?? "USD";
   const ours = useMemo(() => mapaNossas(rates.data ?? [], comExtras), [rates.data, comExtras]);
   // Coletas de concorrência agrupadas por data × categoria.
@@ -472,12 +469,11 @@ function Painel({
       base_rows.filter((r) => {
         const d = decisaoDe(r);
         return (
-          (acaoF === ALL || (d != null && grupoDe(d.acao) === acaoF)) &&
           (urgF === ALL || (d != null && (d.captura?.janela ?? null) === urgF)) &&
           (mktF === ALL || mercB(d) === mktF)
         );
       }),
-    [base_rows, acaoF, urgF, mktF, decisaoDe],
+    [base_rows, urgF, mktF, decisaoDe],
   );
   // O calendário filtra a fila.
   const [filtroDia, setFiltroDia] = useState<string | null>(null);
@@ -516,7 +512,20 @@ function Painel({
     () => agruparBlocos(filaRows.map(decisaoDe).filter((d): d is Decisao => d != null)),
     [filaRows, decisaoDe],
   );
-  const resumoDecisoes = useMemo(() => resumoDia(blocos), [blocos]);
+  // A resposta do topo é do período inteiro: escolher um dia no calendário filtra só a fila.
+  const blocosPeriodo = useMemo(
+    () => agruparBlocos(rows.map(decisaoDe).filter((d): d is Decisao => d != null)),
+    [rows, decisaoDe],
+  );
+  const resumoDecisoes = useMemo(() => resumoDia(blocosPeriodo), [blocosPeriodo]);
+  const dinheiroPorCategoria = useMemo(() => {
+    const m = new Map<string, { category: string; valor: number; n: number }>();
+    for (const b of decidirHoje(blocosPeriodo, blocosPeriodo.length)) {
+      const x = m.get(b.category) ?? { category: b.category, valor: 0, n: 0 };
+      m.set(b.category, { ...x, valor: x.valor + b.emJogo, n: x.n + 1 });
+    }
+    return [...m.values()].filter((x) => x.valor >= 0.5).sort((a, b) => b.valor - a.valor);
+  }, [blocosPeriodo]);
   // Sugestões de ajuste das regras (aba Regras): só aviso, nada muda sem o clique lá.
   const { avs: avaliacoes } = useAvaliacoes();
   // O padrão de aceite aprende também pelo que a tarifa mostrou (seguida ou não), sem depender de clique.
@@ -583,15 +592,6 @@ function Painel({
           {maisFiltros ? (
             <div className="flex basis-full flex-wrap items-end gap-x-4 gap-y-3 border-t border-border pt-3">
               <FilterSelect
-                label="Ação"
-                value={acaoF}
-                onChange={(v) => (setAcaoF(v), setShown(PAGE))}
-                options={[
-                  [ALL, "Todas as ações"],
-                  ...GRUPOS.map((g) => [g, GRUPO_TXT[g]] as [string, string]),
-                ]}
-              />
-              <FilterSelect
                 label="Janela de ação"
                 value={urgF}
                 onChange={(v) => (setUrgF(v), setShown(PAGE))}
@@ -646,7 +646,21 @@ function Painel({
         />
       ) : (
         <>
-          <ResumoDecisoes r={resumoDecisoes} moeda={moeda} />
+          <ResumoDecisoes
+            r={resumoDecisoes}
+            moeda={moeda}
+            porCategoria={dinheiroPorCategoria}
+            onCategoria={(c) => (setCat((x) => (x === c ? ALL : c)), setShown(PAGE))}
+          >
+            <CriticalityCalendar
+              range={range}
+              byDate={byDate}
+              month={month}
+              setMonth={setMonth}
+              selected={filtroDia}
+              onPick={(d) => setFiltroDia((f) => (f === d ? null : d))}
+            />
+          </ResumoDecisoes>
           {ajustesRegras.length ? (
             <Link
               to="/precificacao"
@@ -675,17 +689,6 @@ function Painel({
             onPorque={porque}
             inferidos={inferidos}
           />
-
-          <div>
-            <CriticalityCalendar
-              range={range}
-              byDate={byDate}
-              month={month}
-              setMonth={setMonth}
-              selected={filtroDia}
-              onPick={(d) => setFiltroDia((f) => (f === d ? null : d))}
-            />
-          </div>
         </>
       )}
 
@@ -1120,10 +1123,10 @@ function CriticalityCalendar({
   });
   const title = mesAno.charAt(0).toUpperCase() + mesAno.slice(1);
   return (
-    <Card className="space-y-3 p-4">
+    <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-lg font-semibold">Calendário de ações</h2>
+          <h2 className="text-sm text-muted-foreground">Filtrar por dia</h2>
           <AjudaCalendario />
         </div>
         <div className="flex items-center gap-1">
@@ -1164,7 +1167,7 @@ function CriticalityCalendar({
             return (
               <div
                 key={iso}
-                className="rounded border border-transparent py-2 text-center text-xs text-muted-foreground/40"
+                className="rounded border border-transparent py-1.5 text-center text-xs text-muted-foreground/40"
               >
                 {i + 1}
               </div>
@@ -1175,7 +1178,7 @@ function CriticalityCalendar({
               type="button"
               onClick={() => onPick(iso)}
               title={`${dataBR(iso)} · ${GRUPO_TXT[w.grupo]} (${w.decisao.category}, urgência ${NIVEL_TXT[w.decisao.urgencia].toLowerCase()})${w.count > 1 ? ` · ${w.count} categorias` : ""}`}
-              className={`rounded border py-2 text-center text-xs font-medium hover:ring-2 hover:ring-foreground ${COR_ACAO[w.grupo]} ${selected === iso ? "ring-2 ring-foreground" : ""}`}
+              className={`rounded border py-1.5 text-center text-xs font-medium hover:ring-2 hover:ring-foreground ${COR_ACAO[w.grupo]} ${selected === iso ? "ring-2 ring-foreground" : ""}`}
             >
               {i + 1}
             </button>
@@ -1190,7 +1193,7 @@ function CriticalityCalendar({
           </span>
         ))}
       </div>
-    </Card>
+    </div>
   );
 }
 
