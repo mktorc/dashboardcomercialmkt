@@ -1,4 +1,7 @@
-import { quedaFora, MINIMO } from "@/lib/avisos-marketing";
+import { quedaFora } from "@/lib/avisos-marketing";
+
+/** Oportunidades mínimas na semana para dar veredito (por vendedor, a semana tem poucas). */
+export const MINIMO_SEMANA = 15;
 
 const DIA = 86_400_000;
 const BRT = 3 * 3_600_000;
@@ -63,12 +66,16 @@ export function semanasComercial(
 export function vereditoSemana(semanas: Semana[]) {
   const [atual, ...resto] = semanas;
   const base = resto.slice(0, 4);
-  if (!atual || base.length < 4 || atual.oportunidades < MINIMO) return null;
+  if (!atual || base.length < 4 || atual.oportunidades < MINIMO_SEMANA) return null;
   const n0 = base.reduce((t, s) => t + s.oportunidades, 0);
   const x0 = base.reduce((t, s) => t + s.reservas, 0);
   const { oportunidades: n1, reservas: x1 } = atual;
   const p1 = x1 / n1;
   const p0 = n0 ? x0 / n0 : 0;
-  const tipo = quedaFora(n1, x1, n0, x0) ? "pior" : quedaFora(n0, x0, n1, x1) ? "melhor" : "normal";
+  const tipo = quedaFora(n1, x1, n0, x0, MINIMO_SEMANA)
+    ? "pior"
+    : quedaFora(n0, x0, n1, x1, MINIMO_SEMANA)
+      ? "melhor"
+      : "normal";
   return { tipo, p1, p0 } as const;
 }

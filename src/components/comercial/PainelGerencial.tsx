@@ -232,7 +232,7 @@ export function SemanaASemana({ grupos }: { grupos: { nome: string; semanas: Sem
     <section aria-label="Semana a semana">
       <Titulo
         ajuda={
-          "Semanas de segunda a domingo, sempre as últimas 6, sem depender do período escolhido no topo.\nA semana só é chamada de melhor ou pior quando a conversão foge da oscilação comum contra as 4 semanas anteriores somadas. Com menos de 30 oportunidades na semana, não há veredito."
+          "Semanas de segunda a domingo, sempre as últimas 6, sem depender do período escolhido no topo.\nA semana só é chamada de melhor ou pior quando a conversão foge da oscilação comum contra as 4 semanas anteriores somadas. Com menos de 15 oportunidades na semana, não há veredito."
         }
       >
         Semana a semana
@@ -262,7 +262,7 @@ export function SemanaASemana({ grupos }: { grupos: { nome: string; semanas: Sem
         </p>
       ) : (
         <p className="mb-6 text-sm text-muted-foreground">
-          Menos de 30 oportunidades nesta semana: ainda sem veredito.
+          Menos de 15 oportunidades nesta semana: ainda sem veredito.
         </p>
       )}
       <div className="-mx-4 overflow-x-auto">

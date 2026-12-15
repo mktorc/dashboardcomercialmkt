@@ -24,9 +24,9 @@ export const MINIMO = 30;
  * queda de pelo menos 1/5 da taxa e diferença acima de 2 desvios (teste de duas proporções).
  * Devolve as duas taxas, ou null quando não há queda fora do normal.
  */
-export function quedaFora(n1: number, x1: number, n0: number, x0: number) {
+export function quedaFora(n1: number, x1: number, n0: number, x0: number, minimo = MINIMO) {
   // Etapa maior que a anterior não é proporção: não dá para testar.
-  if (n1 < MINIMO || n0 < MINIMO || x1 > n1 || x0 > n0) return null;
+  if (n1 < minimo || n0 < minimo || x1 > n1 || x0 > n0) return null;
   const [p1, p0] = [x1 / n1, x0 / n0];
   const p = (x1 + x0) / (n1 + n0);
   const desvio = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n0));
