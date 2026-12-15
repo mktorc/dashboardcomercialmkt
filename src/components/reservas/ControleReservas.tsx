@@ -49,11 +49,12 @@ type Card = { name: string | null; stage_name: string | null; seller_name: strin
 // Onboarding feito = o card saiu de NOVAS RESERVAS (chegou a BOAS VINDAS ou etapa seguinte).
 const ETAPAS_SEM_ONBOARDING = new Set(["NOVAS RESERVAS", "ONBOARDING", "RESERVA CANCELADA"]);
 
-/** Um registro por reserva (#NNNN no nome do card); card com onboarding feito vence. */
+/** Um registro por reserva (número da reserva no nome do card); card com onboarding feito vence. */
 function onboardingDoFunil(cards: Card[]): Onboarding[] {
   const porReserva = new Map<string, Onboarding>();
   for (const c of cards) {
-    const id = c.name?.match(/#\s*(\d+)/)?.[1];
+    // "#8036", "RA 7963", "RA #8037" ou o número no começo ("7781 Samuel"); 4-5 dígitos para não pegar telefone.
+    const id = c.name?.match(/(?:#|\bRA\b|^)\s*#?\s*(\d{4,5})\b/i)?.[1];
     if (!id) continue;
     const realizado = !ETAPAS_SEM_ONBOARDING.has((c.stage_name ?? "").trim().toUpperCase());
     if (porReserva.get(id)?.realizado && !realizado) continue;
