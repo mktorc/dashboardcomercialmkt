@@ -17,12 +17,24 @@ const PASSAGENS = [
   },
 ];
 /** Abaixo disso a taxa balança sozinha e o aviso seria ruído. */
-const MINIMO = 30;
+export const MINIMO = 30;
 
 /**
- * Quedas de passagem no funil que não se explicam pelo acaso: mínimo de casos nos dois períodos,
+ * Queda de taxa que não se explica pelo acaso: mínimo de casos nos dois períodos,
  * queda de pelo menos 1/5 da taxa e diferença acima de 2 desvios (teste de duas proporções).
+ * Devolve as duas taxas, ou null quando não há queda fora do normal.
  */
+export function quedaFora(n1: number, x1: number, n0: number, x0: number) {
+  // Etapa maior que a anterior não é proporção: não dá para testar.
+  if (n1 < MINIMO || n0 < MINIMO || x1 > n1 || x0 > n0) return null;
+  const [p1, p0] = [x1 / n1, x0 / n0];
+  const p = (x1 + x0) / (n1 + n0);
+  const desvio = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n0));
+  if (!desvio || p1 > p0 * 0.8 || (p0 - p1) / desvio < 2) return null;
+  return { p1, p0 };
+}
+
+/** Quedas de passagem no funil que não se explicam pelo acaso (ver quedaFora). */
 export function avisosDoFunil(
   canal: CanalAviso,
   atual: MarketingFunnel,
@@ -37,12 +49,9 @@ export function avisosDoFunil(
       conta(anterior, de),
       conta(anterior, para),
     ];
-    // Etapa maior que a anterior não é proporção: não dá para testar.
-    if (n1 < MINIMO || n0 < MINIMO || x1 > n1 || x0 > n0) return [];
-    const [p1, p0] = [x1 / n1, x0 / n0];
-    const p = (x1 + x0) / (n1 + n0);
-    const desvio = Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n0));
-    if (!desvio || p1 > p0 * 0.8 || (p0 - p1) / desvio < 2) return [];
+    const queda = quedaFora(n1, x1, n0, x0);
+    if (!queda) return [];
+    const { p1, p0 } = queda;
     const num = (v: number) => v.toLocaleString("pt-BR");
     return [
       {

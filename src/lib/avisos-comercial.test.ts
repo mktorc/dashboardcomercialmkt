@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { avisosComercial } from "@/lib/avisos-comercial";
+
+const vend = (o: Partial<Parameters<typeof avisosComercial>[0]["vendedores"][number]> = {}) => ({
+  key: "mauro",
+  name: "Mauro",
+  oportunidades: 100,
+  reservas: 15,
+  faturamento: 30_000,
+  ticket: 2_000,
+  revenueGoal: 30_000,
+  descontoPct: 0.05,
+  discountGoal: 0.1,
+  ...o,
+});
+const equipe = {
+  oportunidades: 400,
+  reservas: 60,
+  ticket: 1_000,
+  oportunidadesAnt: 400,
+  reservasAnt: 60,
+};
+const base = { anterior: new Map(), equipe, ritmo: null, rotulo: "16/11–30/11" };
+
+describe("avisosComercial", () => {
+  it("fica vazio quando nada foge do normal", () => {
+    expect(avisosComercial({ ...base, vendedores: [vend()] })).toEqual([]);
+  });
+
+  it("avisa queda de conversão do vendedor e ignora oscilação pequena", () => {
+    const caiu = avisosComercial({
+      ...base,
+      vendedores: [vend({ reservas: 5 })],
+      anterior: new Map([["mauro", { oportunidades: 100, reservas: 20 }]]),
+    });
+    expect(caiu.map((a) => a.tipo)).toEqual(["conversao"]);
+    expect(caiu[0]!.emJogo).toBe((100 * 0.2 - 5) * 2_000);
+    const oscilou = avisosComercial({
+      ...base,
+      vendedores: [vend({ reservas: 17 })],
+      anterior: new Map([["mauro", { oportunidades: 100, reservas: 20 }]]),
+    });
+    expect(oscilou).toEqual([]);
+  });
+
+  it("avisa quem não chega a 85% da meta no ritmo atual", () => {
+    const ritmo = { passados: 15, diasNoMes: 30, mes: "dezembro" };
+    // 12 mil em 15 dias projeta 24 mil = 80% de 30 mil.
+    const atras = avisosComercial({ ...base, ritmo, vendedores: [vend({ faturamento: 12_000 })] });
+    expect(atras.map((a) => a.tipo)).toEqual(["ritmo"]);
+    expect(atras[0]!.emJogo).toBe(6_000);
+    // 13,5 mil projeta 27 mil = 90%: sem aviso.
+    expect(avisosComercial({ ...base, ritmo, vendedores: [vend({ faturamento: 13_500 })] })).toEqual(
+      [],
+    );
+  });
+
+  it("avisa desconto acima do limite só com volume", () => {
+    const alto = vend({ descontoPct: 0.15, reservas: 12 });
+    expect(avisosComercial({ ...base, vendedores: [alto] }).map((a) => a.tipo)).toEqual([
+      "desconto",
+    ]);
+    expect(avisosComercial({ ...base, vendedores: [{ ...alto, reservas: 5 }] })).toEqual([]);
+  });
+
+  it("avisa entrada menor e queda da equipe, do maior para o menor dinheiro em jogo", () => {
+    const avisos = avisosComercial({
+      ...base,
+      vendedores: [],
+      equipe: { ...equipe, oportunidades: 250, reservas: 20, oportunidadesAnt: 400 },
+    });
+    expect(avisos.map((a) => a.tipo).sort()).toEqual(["entrada", "equipe"]);
+    expect(avisos[0]!.emJogo).toBeGreaterThanOrEqual(avisos[1]!.emJogo);
+  });
+
+  it("não avisa venda direta nem oportunidades sem vendedor", () => {
+    const ritmo = { passados: 15, diasNoMes: 30, mes: "dezembro" };
+    const direta = vend({ key: "venda_direta", faturamento: 1_000 });
+    expect(avisosComercial({ ...base, ritmo, vendedores: [direta] })).toEqual([]);
+  });
+});

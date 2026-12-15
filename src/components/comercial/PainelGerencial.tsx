@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Gauge, Inbox, Percent, TrendingDown } from "lucide-react";
 import { DeltaBadge, Titulo } from "@/components/dashboard/painel";
+import { brl } from "@/lib/analytics";
+import type { AvisoComercial, TipoAviso } from "@/lib/avisos-comercial";
 import { cn } from "@/lib/utils";
 
 export type LinhaAnoPassado = {
@@ -104,6 +106,72 @@ export function ContraAnoPassado({ linhas }: { linhas: LinhaAnoPassado[] }) {
         </table>
       </div>
       {grafico ? <div className="mt-8">{grafico}</div> : null}
+    </section>
+  );
+}
+
+const ICONE: Record<TipoAviso, typeof Gauge> = {
+  conversao: TrendingDown,
+  equipe: TrendingDown,
+  ritmo: Gauge,
+  desconto: Percent,
+  entrada: Inbox,
+};
+const VISIVEIS = 5;
+
+/** O que foge do normal, do maior para o menor dinheiro em jogo. Sem nada, não aparece. */
+export function MereceAtencao({ avisos }: { avisos: AvisoComercial[] }) {
+  const [todos, setTodos] = useState(false);
+  if (!avisos.length) return null;
+  const lista = todos ? avisos : avisos.slice(0, VISIVEIS);
+  return (
+    <section aria-label="Merece atenção">
+      <Titulo
+        ajuda={
+          "Só aparece o que foge do normal:\n• conversão de um vendedor ou da equipe que caiu além da oscilação comum, contra o período anterior;\n• vendedor que, no ritmo atual, fecha o mês abaixo de 85% da meta;\n• desconto médio acima do limite, com pelo menos 10 reservas;\n• entrada de oportunidades bem menor que no período anterior.\nA ordem é pelo dinheiro estimado em jogo."
+        }
+      >
+        Merece atenção
+      </Titulo>
+      <ul className="divide-y divide-border border-y border-border">
+        {lista.map((a) => {
+          const Icone = ICONE[a.tipo];
+          return (
+            <li
+              key={`${a.tipo}-${a.quem ?? "equipe"}`}
+              className="grid grid-cols-[auto_1fr] items-start gap-x-4 gap-y-2 py-5 sm:grid-cols-[auto_1fr_auto]"
+            >
+              <span
+                aria-hidden
+                className="flex size-10 items-center justify-center rounded-full bg-warning/15 text-warning"
+              >
+                <Icone className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-lg font-semibold leading-snug text-foreground">
+                  {a.quem ?? "Equipe"}: {a.texto}
+                </p>
+                <p className="mt-1 max-w-[80ch] text-base text-muted-foreground">{a.detalhe}</p>
+              </div>
+              <p className="col-start-2 text-left sm:col-start-3 sm:text-right">
+                <span className="block text-xl font-semibold tabular-nums text-foreground">
+                  ~{brl(a.emJogo)}
+                </span>
+                <span className="text-sm text-muted-foreground">em jogo</span>
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      {avisos.length > VISIVEIS ? (
+        <button
+          type="button"
+          onClick={() => setTodos(!todos)}
+          className="mt-3 min-h-11 text-sm font-medium text-link hover:underline"
+        >
+          {todos ? "Mostrar só os principais" : `Mostrar todos (${avisos.length})`}
+        </button>
+      ) : null}
     </section>
   );
 }

@@ -31,15 +31,21 @@ import {
 import { Card } from "@/components/ui/card";
 import { PeriodoPicker } from "@/components/PeriodoPicker";
 import { Button } from "@/components/ui/button";
-import { ContraAnoPassado, type LinhaAnoPassado } from "@/components/comercial/PainelGerencial";
+import {
+  ContraAnoPassado,
+  MereceAtencao,
+  type LinhaAnoPassado,
+} from "@/components/comercial/PainelGerencial";
+import { avisosComercial } from "@/lib/avisos-comercial";
 import { PainelOperacional } from "@/components/comercial/PainelOperacional";
-import { serieAcumulada } from "@/lib/resumo-meta";
+import { diasNoMes, nomeDoMes, serieAcumulada } from "@/lib/resumo-meta";
 import { GoalsPanel, GoalsReadOnly } from "@/components/comercial/GoalsBoard";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { brl, pct } from "@/lib/analytics";
 import {
   computeComercial,
   computeMonthlyCommercial,
+  rotuloAnterior,
   fetchHistoricoMensal,
   inicioMesAntes,
   computeOpportunityTotalsBySeller,
@@ -325,6 +331,36 @@ export function ComercialPage({
         (x) => x.month === `${Number(m.month.slice(0, 4)) - 1}${m.month.slice(4)}`,
       )?.rate,
     }));
+  // Gerencial: o que merece atenção, contra o período anterior de mesmos dias.
+  const avisos = useMemo(() => {
+    if (operacional || !k || !teamData || !(leadOrigins || originsError)) return [];
+    const anterior = new Map<string, { oportunidades: number; reservas: number }>();
+    const soma = (key: string, campo: "oportunidades" | "reservas") => {
+      const row = anterior.get(key) ?? { oportunidades: 0, reservas: 0 };
+      row[campo]++;
+      anterior.set(key, row);
+    };
+    const oppsAnt = teamData.prevData.opportunities as { seller_name: string | null }[];
+    const resAnt = teamData.prevData.reservations.filter((r) => r.status === "confirmed");
+    oppsAnt.forEach((o) => soma(sellerKey(o.seller_name), "oportunidades"));
+    resAnt.forEach((r) => soma(sellerKey(r.seller_name), "reservas"));
+    const passados = Number(hoje.slice(8, 10));
+    const noMes =
+      from.endsWith("-01") && to >= hoje && to.slice(0, 7) === hoje.slice(0, 7) && passados >= 3;
+    return avisosComercial({
+      vendedores: view?.rows ?? [],
+      anterior,
+      equipe: {
+        oportunidades: k.oportunidades,
+        reservas: k.reservas,
+        ticket: k.ticket,
+        oportunidadesAnt: oppsAnt.length,
+        reservasAnt: resAnt.length,
+      },
+      ritmo: noMes ? { passados, diasNoMes: diasNoMes(hoje), mes: nomeDoMes(hoje) } : null,
+      rotulo: rotuloAnterior(from, to).replace("vs. ", ""),
+    });
+  }, [operacional, k, teamData, leadOrigins, originsError, view, from, to, hoje]);
   const anoAnt = view?.monthlyKpisPreviousYear ?? [];
   const somaAnt = (key: "faturamento" | "reservas" | "oportunidades") =>
     anoAnt.length ? anoAnt.reduce((t, m) => t + m[key], 0) : undefined;
@@ -605,6 +641,7 @@ export function ComercialPage({
                 semVendedor: () => setNoSellerOpen(true),
               }}
               falhou={!!error}
+              avisos={operacional ? undefined : <MereceAtencao avisos={avisos} />}
             >
               {operacional ? null : (
                 <>

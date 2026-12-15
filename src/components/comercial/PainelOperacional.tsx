@@ -26,19 +26,13 @@ import { SortHeader, sortRows, type SortState } from "@/components/dashboard/Sor
 import { axis, CHART_PRIMARY, tooltipStyle, usdAxis } from "@/components/dashboard/chart-theme";
 import { Skeleton } from "@/components/ui/skeleton";
 import { brl, pct } from "@/lib/analytics";
-import { getPreviousPeriod, type SellerRow } from "@/lib/comercial";
+import { rotuloAnterior, type SellerRow } from "@/lib/comercial";
 import { commissionFor, formatPp, goalDeltaPp } from "@/lib/commercial-goals";
 import { diasRestantes, nomeDoMes, resumoMeta } from "@/lib/resumo-meta";
 import { cn } from "@/lib/utils";
 
 const n = (v: number) => v.toLocaleString("pt-BR");
 const sinal = (v: number) => `${v >= 0 ? "+" : "−"}${brl(Math.abs(v))}`;
-const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-/** "vs. 16/11–30/11": o período imediatamente anterior, com os mesmos dias. */
-const rotuloAnterior = (from: string, to: string) => {
-  const { prevFrom, prevTo } = getPreviousPeriod(from, to);
-  return `vs. ${prevFrom === prevTo ? ddmm(prevFrom) : `${ddmm(prevFrom)}–${ddmm(prevTo)}`}`;
-};
 const fmtVar = (v: number, pp = false) =>
   `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${pp ? " p.p." : "%"}`;
 
@@ -83,8 +77,11 @@ export function PainelOperacional({
   semVendedor,
   abrir,
   falhou,
+  avisos,
   children,
 }: {
+  /** Gerencial: o que merece atenção, logo abaixo da placa. */
+  avisos?: ReactNode;
   /** Ausente enquanto carrega. */
   kpis:
     | {
@@ -142,6 +139,7 @@ export function PainelOperacional({
             meta={metas.revenue}
             ritmo={ritmo}
           />
+          {avisos}
           <div className="grid gap-x-12 gap-y-10 lg:grid-cols-12">
             <section className="min-w-0 lg:col-span-7">
               <Titulo nota="Soma das reservas criadas, dia a dia.">Faturamento acumulado</Titulo>

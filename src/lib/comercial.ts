@@ -175,6 +175,13 @@ export function getPreviousPeriod(from: string, to: string) {
   return { prevFrom: iso(f - days * DAY), prevTo: iso(f - DAY) };
 }
 
+/** "vs. 16/11–30/11": o período imediatamente anterior, para rótulos. */
+export const rotuloAnterior = (from: string, to: string) => {
+  const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  const { prevFrom, prevTo } = getPreviousPeriod(from, to);
+  return `vs. ${prevFrom === prevTo ? ddmm(prevFrom) : `${ddmm(prevFrom)}–${ddmm(prevTo)}`}`;
+};
+
 /** Últimos 13 meses (YYYY-MM), terminando no mês atual: em nov/2026 começa em nov/2025. */
 function revenueBreakdownMonths() {
   const now = new Date();
