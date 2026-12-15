@@ -409,6 +409,45 @@ export function ComercialPage({
               </Link>
             </Button>
             {publicView ? null : <SyncButton />}
+            <div className="flex h-9 items-center gap-0.5 rounded-md border border-input bg-card p-0.5">
+              {(
+                [
+                  ["7 dias", [new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6), now]],
+                  [
+                    "15 dias",
+                    [new Date(now.getFullYear(), now.getMonth(), now.getDate() - 14), now],
+                  ],
+                  ["Este mês", [new Date(now.getFullYear(), now.getMonth(), 1), now]],
+                  [
+                    "Mês passado",
+                    [
+                      new Date(now.getFullYear(), now.getMonth() - 1, 1),
+                      new Date(now.getFullYear(), now.getMonth(), 0),
+                    ],
+                  ],
+                ] as [string, [Date, Date]][]
+              ).map(([label, [a, b]]) => {
+                const active = from === ymd(a) && to === ymd(b);
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setFrom(ymd(a));
+                      setTo(ymd(b));
+                    }}
+                    className={`h-full rounded px-2.5 text-xs font-medium transition-colors ${
+                      active
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
             <div className="text-xs text-foreground/70">
               Período
               <PeriodoPicker
