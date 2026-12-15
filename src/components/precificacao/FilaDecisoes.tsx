@@ -832,6 +832,7 @@ function Acoes({
   const [motivo, setMotivo] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [refazer, setRefazer] = useState(false);
+  const [aviso, setAviso] = useState<{ t: Tomada; texto: string } | null>(null);
   const inicioQ = useInicioCalendarioHq();
   const inicio = inicioQ.data ?? null;
   // "Vou aplicar" grava a ponta da sugestão mais próxima da tarifa atual (o movimento mais conservador).
@@ -840,14 +841,43 @@ function Acoes({
     setEnviando(true);
     try {
       await salvar(b, t, p, m, tarifaEm, original, ajuste);
-      onFeito(t);
       toast.success("Decisão registrada (nenhuma tarifa foi alterada).");
+      // Vou aplicar / Outro preço: mostra o aviso para o time antes de o cartão sair da fila.
+      const datas =
+        t === "ignorou"
+          ? []
+          : itensParaHq(
+              b,
+              t === "aceitou" ? ajuste : null,
+              "0000-00-00",
+              t === "ajustou" ? p : null,
+            );
+      if (datas.length)
+        setAviso({
+          t,
+          texto: avisoMudanca(
+            b.category,
+            datas.map((x) => ({ date: x.date, de: x.atual, para: x.novo })),
+            moeda,
+            m ?? "",
+          ),
+        });
+      else onFeito(t);
     } catch (e) {
       toast.error(`Não foi possível registrar: ${(e as Error).message}`);
     } finally {
       setEnviando(false);
     }
   };
+  if (aviso)
+    return (
+      <div className="w-72 space-y-2" onClick={(e) => e.stopPropagation()}>
+        <AvisoTime texto={aviso.texto} />
+        <Button size="sm" variant="ghost" className="w-full" onClick={() => onFeito(aviso.t)}>
+          Concluir
+        </Button>
+      </div>
+    );
   if (feito && !refazer)
     return (
       <span className="inline-flex items-center gap-3 text-xs">
