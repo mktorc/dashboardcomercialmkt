@@ -1,4 +1,4 @@
-// Mesmo cliente no Instagram e no WhatsApp: só LÊ o ClickMassa e grava em fila_simulacao.sinais.
+// Mesmo cliente no Instagram e no WhatsApp: lê o ClickMassa, transfere para o vendedor do primeiro contato e grava em fila_simulacao.sinais.
 // Roda no GitHub Actions (.github/workflows/fila-dois-canais.yml). Logs públicos: só contagens.
 // Uso:
 //   bun --env-file=.env.local scripts/sync/fila-dois-canais.ts        (uma volta)

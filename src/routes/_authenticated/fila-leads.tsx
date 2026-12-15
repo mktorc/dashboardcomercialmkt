@@ -382,12 +382,12 @@ function AvisosDoisCanais({ avisos }: { avisos: Aviso[] }) {
       <Info className="size-4" />
       <AlertTitle>Mesmo cliente com dois vendedores</AlertTitle>
       <AlertDescription>
-        <p>Transfira no ClickMassa para quem o cliente chamou primeiro.</p>
+        <p>A fila transfere sozinha para quem o cliente chamou primeiro; o aviso some na volta seguinte.</p>
         <ul className="mt-2 space-y-1">
           {avisos.map(({ ticket_id, doisCanais: a }) => (
             <li key={ticket_id}>
-              <strong className="font-medium">{nomeLead(a.nome)}</strong>: transferir o atendimento
-              do {a.canal} de {a.com} para {a.dono}.
+              <strong className="font-medium">{nomeLead(a.nome)}</strong>: atendimento do {a.canal} vai
+              de {a.com} para {a.dono}.
             </li>
           ))}
         </ul>

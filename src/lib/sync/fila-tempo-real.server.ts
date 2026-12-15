@@ -174,7 +174,7 @@ async function tratarEvento(payload: Record<string, unknown>): Promise<void> {
 // ---------------------------------------------------------------------------------------------
 
 /** ÚNICA escrita no ClickMassa: a mesma chamada do botão "Transferir" do painel deles. */
-async function cmTransferir(ticketId: number, userId: number): Promise<void> {
+export async function cmTransferir(ticketId: number, userId: number): Promise<void> {
   const r = await fetch(`${clickMassaBase()}/tickets/${ticketId}`, {
     method: "PUT",
     headers: {

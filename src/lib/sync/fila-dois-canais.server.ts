@@ -1,12 +1,15 @@
 // Cliente nos dois canais: lê o número que ele digita no Instagram e procura o mesmo número no WhatsApp.
-// Só faz GET no ClickMassa. Grava em fila_simulacao.sinais, na linha do atendimento do Instagram:
+// Lê o ClickMassa e só escreve nele para transferir (cmTransferir). Grava em fila_simulacao.sinais, na linha do atendimento do Instagram:
 // - telefones: números digitados. Quando um deles chamar no WhatsApp, a fila entrega ao vendedor do Instagram.
-// - doisCanais: aviso para a tela quando os dois atendimentos já estão com vendedores diferentes.
+// - doisCanais: quando os dois atendimentos estão com vendedores diferentes, transfere o do canal mais
+//   novo para o vendedor do primeiro contato (autorizado pela referência do Comercial em 15/12) e
+//   deixa o aviso na tela até a volta seguinte.
 // Roda no GitHub Actions (scripts/sync/fila-dois-canais.ts), não na Vercel.
 // Os logs do Actions são públicos: nenhum erro daqui pode levar nome ou telefone.
 import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { primeiroVendedorInstagram } from "@/lib/fila-canal.server";
+import { cmTransferir } from "@/lib/sync/fila-tempo-real.server";
 import { formasDoNumero, numerosNoTexto, type AvisoDoisCanais } from "@/lib/fila-dois-canais";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,7 +30,7 @@ type Linha = {
   sinais: Sinais | null;
 };
 type Contato = { id: number; name?: string; number?: string; channel?: string; createdAt: string };
-type Atendimento = { userId?: number | null; lastMessageCustomerAt?: string | null };
+type Atendimento = { id?: number; userId?: number | null; lastMessageCustomerAt?: string | null };
 
 let sessao: { token: string; ate: number } | null = null;
 async function cm<T>(path: string): Promise<T> {
@@ -44,7 +47,7 @@ async function cm<T>(path: string): Promise<T> {
 
 /** `lidas`: última mensagem do cliente já lida por contato; evita reler conversa parada. */
 export async function varrerDoisCanais(lidas: Map<number, string>) {
-  const out = { conversas: 0, lidas: 0, comNumero: 0, avisos: 0, erros: [] as string[] };
+  const out = { conversas: 0, lidas: 0, comNumero: 0, avisos: 0, transferidos: 0, erros: [] as string[] };
   const { data, error } = await db
     .from("fila_simulacao")
     .select("ticket_id, contact_id, telefone, criado_em, sinais")
@@ -81,13 +84,21 @@ export async function varrerDoisCanais(lidas: Map<number, string>) {
         telefones = [...new Set([...telefones, ...novos])];
         out.lidas++;
       }
-      let doisCanais: AvisoDoisCanais | null = null;
+      let doisCanais: Awaited<ReturnType<typeof compararCanais>> = null;
       if (telefones.length) {
         out.comNumero++;
         doisCanais = await compararCanais(l, t, telefones, nomePorUser);
-        if (doisCanais) out.avisos++;
+        if (doisCanais) {
+          out.avisos++;
+          const { ticketId, userId } = doisCanais.alvo;
+          await cmTransferir(ticketId, userId);
+          out.transferidos++;
+        }
       }
-      const depois = { ...antes, ...(telefones.length && { telefones, doisCanais }) };
+      const depois = {
+        ...antes,
+        ...(telefones.length && { telefones, doisCanais: doisCanais && { ...doisCanais, alvo: undefined } }),
+      };
       if (JSON.stringify(depois) !== JSON.stringify(antes)) {
         const { error: e } = await db
           .from("fila_simulacao")
@@ -113,7 +124,7 @@ async function compararCanais(
   instagram: Atendimento,
   telefones: string[],
   nomePorUser: Map<number, string>,
-): Promise<AvisoDoisCanais | null> {
+): Promise<(AvisoDoisCanais & { alvo: { ticketId: number; userId: number } }) | null> {
   const primeiro = await primeiroVendedorInstagram(l.telefone);
   if (!primeiro) return null;
   for (const n of telefones) {
@@ -134,7 +145,13 @@ async function compararCanais(
     const aviso: AvisoDoisCanais = whatsPrimeiro
       ? { dono: comWhats, com: comInstagram, canal: "Instagram", nome: ig.name ?? null }
       : { dono: primeiro.nome, com: comWhats, canal: "WhatsApp", nome: c.name ?? null };
-    return aviso.dono === aviso.com ? null : aviso;
+    if (aviso.dono === aviso.com) return null;
+    // Atendimento do canal mais novo vai para o vendedor do primeiro contato.
+    const alvo = whatsPrimeiro
+      ? { ticketId: l.ticket_id, userId: Number(whats.userId) }
+      : { ticketId: Number(whats.id), userId: primeiro.cm_user_id };
+    if (!alvo.ticketId) return null;
+    return { ...aviso, alvo };
   }
   return null;
 }
