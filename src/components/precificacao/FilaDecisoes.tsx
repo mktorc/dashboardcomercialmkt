@@ -638,10 +638,6 @@ function AplicarHq({
           ajuste,
         ).catch(() => undefined);
         toast.success(r.message);
-        if (!r.falhas.length) {
-          setAberto(false);
-          onFeito(tomada);
-        }
       } else toast.error(r.message);
     } catch (e) {
       toast.error(`Não foi possível aplicar no HQ: ${(e as Error).message}`);
@@ -650,7 +646,15 @@ function AplicarHq({
     }
   };
   return (
-    <Popover open={aberto} onOpenChange={(v) => (setAberto(v), v ? setResultado(null) : null)}>
+    <Popover
+      open={aberto}
+      onOpenChange={(v) => {
+        setAberto(v);
+        // Fica aberto depois de aplicar para dar tempo de mandar o aviso ao time; o cartão sai ao fechar.
+        if (!v && resultado?.aplicados.length && !resultado.falhas.length) onFeito(tomada);
+        if (v) setResultado(null);
+      }}
+    >
       <PopoverTrigger asChild>
         <Button
           size="sm"
@@ -721,9 +725,14 @@ function AplicarHq({
         ) : null}
         {ajuste && !livre ? <p className="text-xs text-info">Com o ajuste do seu padrão.</p> : null}
         {resultado ? (
-          <p className={`text-xs ${resultado.ok ? "text-success" : "text-destructive"}`}>
-            {resultado.message}
-          </p>
+          <>
+            <p className={`text-xs ${resultado.ok ? "text-success" : "text-destructive"}`}>
+              {resultado.message}
+            </p>
+            {resultado.aplicados.length ? (
+              <AvisoTime texto={avisoMudanca(b.category, resultado.aplicados, moeda, motivo)} />
+            ) : null}
+          </>
         ) : (
           <Button
             size="sm"
@@ -738,6 +747,65 @@ function AplicarHq({
         )}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Mensagem padrão para o grupo do time no WhatsApp depois de mudar a tarifa no HQ. */
+function avisoMudanca(
+  categoria: string,
+  aplicados: ResultadoPreco["aplicados"],
+  moeda: string,
+  motivo: string,
+) {
+  return [
+    `*⚠️ AVISO: MUDANÇA DE PREÇO · ${categoria}*`,
+    "",
+    "Nova diária no HQ:",
+    ...aplicados.map(
+      (x) => `• ${dataCurta(x.date)}: ${dinheiro(x.de, moeda)} → *${dinheiro(x.para, moeda)}*`,
+    ),
+    ...(motivo.trim() ? ["", `Motivo: ${motivo.trim()}`] : []),
+    "",
+    "Já vale para o site e para novas reservas.",
+  ].join("\n");
+}
+
+function AvisoTime({ texto }: { texto: string }) {
+  return (
+    <div className="space-y-1.5 border-t pt-2">
+      <p className="text-xs font-medium">Aviso para o time</p>
+      <textarea
+        readOnly
+        value={texto}
+        rows={6}
+        className="w-full resize-none rounded-md border bg-muted/40 p-2 text-xs"
+        aria-label="Texto do aviso para o time"
+      />
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          className="flex-1"
+          onClick={() =>
+            void navigator.clipboard
+              .writeText(texto)
+              .then(() => toast.success("Aviso copiado."))
+              .catch(() => toast.error("Não consegui copiar; selecione o texto."))
+          }
+        >
+          Copiar
+        </Button>
+        <Button size="sm" className="flex-1" asChild>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(texto)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Abrir no WhatsApp
+          </a>
+        </Button>
+      </div>
+    </div>
   );
 }
 
