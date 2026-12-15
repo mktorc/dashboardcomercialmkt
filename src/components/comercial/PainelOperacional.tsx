@@ -52,7 +52,14 @@ function VsAnterior({ v, pp = false, rotulo }: { v: number; pp?: boolean; rotulo
   );
 }
 
-export type LinhaVendedor = SellerRow & { emAberto: number; atrasadas: number };
+export type LinhaVendedor = SellerRow & {
+  emAberto: number;
+  atrasadas: number;
+  /** Só no Gerencial: mediana da 1ª resposta (min) e atendimentos acima de 15 min. */
+  respostaMin?: number | null;
+  respostaAcima?: number;
+  respostaTotal?: number;
+};
 type Metas = { revenue: number; ticket: number; discount: number; conversion: number };
 type Ocupacao = {
   month: string;
@@ -156,6 +163,7 @@ export function PainelOperacional({
             </section>
           </div>
           <Placar
+            comResposta={vendedores.some((v) => v.respostaTotal !== undefined)}
             diasRest={resumo.comparavel ? diasRestantes(to, hoje) : 0}
             linhas={vendedores}
             equipe={metas.revenue > 0 ? kpis.faturamento / metas.revenue : 0}
@@ -466,7 +474,14 @@ function useUsdBrl() {
 }
 
 type ChavePlacar =
-  "name" | "faturamento" | "conversao" | "ticket" | "descontoPct" | "emAberto" | "atrasadas";
+  | "name"
+  | "faturamento"
+  | "conversao"
+  | "ticket"
+  | "descontoPct"
+  | "emAberto"
+  | "atrasadas"
+  | "respostaMin";
 
 const COLUNAS: { k: ChavePlacar; label: string; help: string }[] = [
   {
@@ -505,7 +520,9 @@ function Placar({
   ritmo,
   diasRest,
   fator,
+  comResposta,
 }: {
+  comResposta: boolean;
   diasRest: number;
   /** Quanto o mês fecha em relação ao vendido até hoje, no ritmo atual; nulo fora do mês corrente. */
   fator: number | null;
@@ -546,6 +563,18 @@ function Placar({
               {COLUNAS.map((c) => (
                 <SortHeader key={c.k} {...c} className={SO_DESKTOP} sort={sort} onSort={setSort} />
               ))}
+              {comResposta ? (
+                <SortHeader
+                  k="respostaMin"
+                  label="1ª resposta"
+                  help={
+                    "Mediana do tempo entre a 1ª mensagem do cliente e a 1ª resposta do vendedor, nos atendimentos do período.\nEmbaixo: quantos passaram de 15 minutos, contando os ainda sem resposta."
+                  }
+                  className={SO_DESKTOP}
+                  sort={sort}
+                  onSort={setSort}
+                />
+              ) : null}
               <th className="w-10">
                 <span className="sr-only">Detalhes</span>
               </th>
@@ -676,6 +705,27 @@ function Placar({
                     >
                       {n(r.atrasadas)}
                     </td>
+                    {comResposta ? (
+                      <td className={cn(SO_DESKTOP, "px-3 py-4 text-right text-foreground")}>
+                        {r.respostaMin != null ? (
+                          <span
+                            className={cn(
+                              "tabular-nums",
+                              r.respostaMin > 15 && "font-semibold text-warning",
+                            )}
+                          >
+                            {minutos(r.respostaMin)}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                        {r.respostaTotal ? (
+                          <span className="block text-sm text-muted-foreground">
+                            {n(r.respostaAcima ?? 0)} de {n(r.respostaTotal)} acima de 15 min
+                          </span>
+                        ) : null}
+                      </td>
+                    ) : null}
                     <td className="py-4 pr-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
@@ -695,7 +745,7 @@ function Placar({
                   </tr>
                   {expandido ? (
                     <tr className="border-b border-border/60 bg-card">
-                      <td colSpan={8} className="px-4 pb-6 pt-2">
+                      <td colSpan={comResposta ? 9 : 8} className="px-4 pb-6 pt-2">
                         <Detalhe linha={r} equipe={equipe} dolar={dolar} fator={fator} />
                       </td>
                     </tr>
@@ -705,7 +755,10 @@ function Placar({
             })}
             {!linhas.length ? (
               <tr>
-                <td colSpan={8} className="py-10 text-center text-muted-foreground">
+                <td
+                  colSpan={comResposta ? 9 : 8}
+                  className="py-10 text-center text-muted-foreground"
+                >
                   Nenhuma venda ou oportunidade no período.
                 </td>
               </tr>
@@ -716,6 +769,11 @@ function Placar({
     </section>
   );
 }
+
+const minutos = (m: number) =>
+  m < 60
+    ? `${Math.round(m)} min`
+    : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`;
 
 const FAIXAS = [
   { taxa: 0.0125, rotulo: "até 85%" },

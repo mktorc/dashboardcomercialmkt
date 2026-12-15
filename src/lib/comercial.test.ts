@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  resumirRespostas,
   computeComercial,
   computeMonthlyCommercial,
   computeOpportunityTotalsBySeller,
@@ -514,5 +515,22 @@ describe("computeComercial", () => {
     expect(view.kpis.conversao).toBe(2 / 3);
     // Inclui a de 30/09 (criada antes do período) e exclui a de 05/10 (criada depois do fim)
     expect(view.kpis.leadsNoTask).toBe(4);
+  });
+});
+
+describe("resumirRespostas", () => {
+  it("mediana só dos respondidos; acima do limite inclui os sem resposta há mais de 15 min", () => {
+    const agora = Date.parse("2026-12-15T12:00:00Z");
+    const r = resumirRespostas(
+      [
+        { seller_name: "Mauro Silva", cliente_at: "2026-12-15T10:00:00Z", segundos: 60 },
+        { seller_name: "Mauro", cliente_at: "2026-12-15T10:00:00Z", segundos: 600 },
+        { seller_name: "Mauro", cliente_at: "2026-12-15T10:00:00Z", segundos: 1800 },
+        { seller_name: "Mauro", cliente_at: "2026-12-15T11:00:00Z", segundos: null },
+        { seller_name: "Mauro", cliente_at: "2026-12-15T11:50:00Z", segundos: null },
+      ],
+      agora,
+    ).get("mauro");
+    expect(r).toEqual({ mediana: 10, total: 5, acima: 2 });
   });
 });

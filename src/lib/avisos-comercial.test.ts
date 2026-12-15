@@ -50,9 +50,9 @@ describe("avisosComercial", () => {
     expect(atras.map((a) => a.tipo)).toEqual(["ritmo"]);
     expect(atras[0]!.emJogo).toBe(6_000);
     // 13,5 mil projeta 27 mil = 90%: sem aviso.
-    expect(avisosComercial({ ...base, ritmo, vendedores: [vend({ faturamento: 13_500 })] })).toEqual(
-      [],
-    );
+    expect(
+      avisosComercial({ ...base, ritmo, vendedores: [vend({ faturamento: 13_500 })] }),
+    ).toEqual([]);
   });
 
   it("avisa desconto acima do limite só com volume", () => {
@@ -77,5 +77,48 @@ describe("avisosComercial", () => {
     const ritmo = { passados: 15, diasNoMes: 30, mes: "dezembro" };
     const direta = vend({ key: "venda_direta", faturamento: 1_000 });
     expect(avisosComercial({ ...base, ritmo, vendedores: [direta] })).toEqual([]);
+  });
+});
+
+describe("aviso de 1ª resposta", () => {
+  const base = {
+    anterior: new Map(),
+    equipe: { oportunidades: 0, reservas: 0, ticket: 0, oportunidadesAnt: 0, reservasAnt: 0 },
+    ritmo: null,
+    rotulo: "x",
+    vendedores: [
+      {
+        key: "mauro",
+        name: "Mauro",
+        oportunidades: 0,
+        reservas: 0,
+        faturamento: 0,
+        ticket: 0,
+        revenueGoal: 0,
+        descontoPct: 0,
+        discountGoal: 0,
+      },
+    ],
+  };
+  it("avisa quando 1 em cada 3 passa de 15 min, mesmo com mediana baixa", () => {
+    const a = avisosComercial({
+      ...base,
+      respostas: new Map([["mauro", { mediana: 4, total: 30, acima: 10 }]]),
+    });
+    expect(a.map((x) => x.tipo)).toEqual(["resposta"]);
+  });
+  it("não avisa com poucos atendimentos ou dentro do limite", () => {
+    expect(
+      avisosComercial({
+        ...base,
+        respostas: new Map([["mauro", { mediana: 40, total: 9, acima: 9 }]]),
+      }),
+    ).toEqual([]);
+    expect(
+      avisosComercial({
+        ...base,
+        respostas: new Map([["mauro", { mediana: 5, total: 30, acima: 9 }]]),
+      }),
+    ).toEqual([]);
   });
 });

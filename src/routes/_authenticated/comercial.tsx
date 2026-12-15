@@ -60,6 +60,8 @@ import {
   filterNonAgencyData,
   keepNonAgencyOpps,
   sellerKey,
+  fetchPrimeiraResposta,
+  resumirRespostas,
   type COpp,
 } from "@/lib/comercial";
 import { fetchOccupancy } from "@/lib/occupancy";
@@ -182,6 +184,16 @@ export function ComercialPage({
   });
   const k = view?.kpis;
   const hoje = ymd(now);
+  const { data: respostasRaw } = useQuery({
+    queryKey: ["comercial", "primeira-resposta", from, to],
+    queryFn: () => fetchPrimeiraResposta(from, to),
+    enabled: !operacional,
+    staleTime: 10 * 60 * 1000,
+  });
+  const respostas = useMemo(
+    () => (respostasRaw ? resumirRespostas(respostasRaw, Date.now()) : null),
+    [respostasRaw],
+  );
   const { data: hist } = useQuery({
     queryKey: ["comercial", "historico", hoje],
     queryFn: () => fetchHistoricoMensal(hoje),
@@ -384,8 +396,9 @@ export function ComercialPage({
       },
       ritmo: noMes ? { passados, diasNoMes: diasNoMes(hoje), mes: nomeDoMes(hoje) } : null,
       rotulo: rotuloAnterior(from, to).replace("vs. ", ""),
+      respostas,
     });
-  }, [operacional, k, teamData, leadOrigins, originsError, view, from, to, hoje]);
+  }, [operacional, k, teamData, leadOrigins, originsError, view, from, to, hoje, respostas]);
   const anoAnt = view?.monthlyKpisPreviousYear ?? [];
   const somaAnt = (key: "faturamento" | "reservas" | "oportunidades") =>
     anoAnt.length ? anoAnt.reduce((t, m) => t + m[key], 0) : undefined;
@@ -635,6 +648,15 @@ export function ComercialPage({
                 ...row,
                 emAberto: allTimeOpportunityRows.find((a) => a.key === row.key)?.oportunidades ?? 0,
                 atrasadas: overdueMap.get(row.key)?.noTask ?? 0,
+                ...(respostas
+                  ? {
+                      respostaMin: Number.isNaN(respostas.get(row.key)?.mediana ?? NaN)
+                        ? null
+                        : respostas.get(row.key)!.mediana,
+                      respostaAcima: respostas.get(row.key)?.acima ?? 0,
+                      respostaTotal: respostas.get(row.key)?.total ?? 0,
+                    }
+                  : {}),
               }))}
               acumulado={serieAcumulada(
                 view?.dailyRevenueBySeller ?? [],

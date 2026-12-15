@@ -146,6 +146,42 @@ export type Database = {
         };
         Relationships: [];
       };
+      crm_primeira_resposta: {
+        Row: {
+          ticket_id: number;
+          contact_id: number | null;
+          user_id: number | null;
+          seller_name: string | null;
+          ticket_created_at: string | null;
+          cliente_at: string;
+          resposta_at: string | null;
+          segundos: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          ticket_id: number;
+          contact_id?: number | null;
+          user_id?: number | null;
+          seller_name?: string | null;
+          ticket_created_at?: string | null;
+          cliente_at: string;
+          resposta_at?: string | null;
+          segundos?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          ticket_id?: number;
+          contact_id?: number | null;
+          user_id?: number | null;
+          seller_name?: string | null;
+          ticket_created_at?: string | null;
+          cliente_at?: string;
+          resposta_at?: string | null;
+          segundos?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       crm_tasks: {
         Row: {
           completed: boolean;

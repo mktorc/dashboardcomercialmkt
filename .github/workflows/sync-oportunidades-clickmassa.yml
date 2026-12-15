@@ -51,6 +51,11 @@ jobs:
         if: env.CLICKMASSA_EMAIL != '' && !cancelled()
         continue-on-error: true
         run: bun scripts/sync/sucesso-cliente.ts
+      # Tempo de 1ª resposta dos atendimentos das últimas 48 h (tabela crm_primeira_resposta).
+      - name: Primeira resposta dos atendimentos
+        if: env.CLICKMASSA_EMAIL != '' && !cancelled()
+        continue-on-error: true
+        run: bun scripts/sync/clickmassa.ts primeira-resposta
       - name: Chamar a sincronização de oportunidades (fallback na Vercel)
         if: env.CLICKMASSA_EMAIL == ''
         env:

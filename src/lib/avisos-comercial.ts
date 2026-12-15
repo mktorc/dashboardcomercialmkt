@@ -1,15 +1,15 @@
 import { brl, pct } from "@/lib/analytics";
 import { MINIMO, quedaFora } from "@/lib/avisos-marketing";
-import type { SellerRow } from "@/lib/comercial";
+import { LIMITE_RESPOSTA_MIN, type RespostaVendedor, type SellerRow } from "@/lib/comercial";
 
-export type TipoAviso = "conversao" | "ritmo" | "desconto" | "entrada" | "equipe";
+export type TipoAviso = "conversao" | "ritmo" | "desconto" | "entrada" | "equipe" | "resposta";
 export type AvisoComercial = {
   tipo: TipoAviso;
   /** Vendedor do aviso; nulo quando é da equipe inteira. */
   quem: string | null;
   texto: string;
   detalhe: string;
-  /** Dinheiro estimado em jogo, em US$: ordena os avisos pelo tamanho do estrago. */
+  /** Dinheiro estimado em jogo, em US$: ordena os avisos pelo tamanho do estrago (0 = sem estimativa). */
   emJogo: number;
   /** De onde sai o "em jogo", com os números do período. */
   conta: string;
@@ -36,6 +36,8 @@ const MIN_RESERVAS_DESCONTO = 10;
 const FOLGA_DESCONTO = 0.01;
 
 const n = (v: number) => v.toLocaleString("pt-BR");
+/** Atendimentos mínimos para julgar a 1ª resposta de um vendedor. */
+const MIN_ATENDIMENTOS = 10;
 
 /**
  * O que merece atenção no Comercial Gerencial: só o que foge do normal, do maior para o menor
@@ -47,7 +49,10 @@ export function avisosComercial({
   equipe,
   ritmo,
   rotulo,
+  respostas,
 }: {
+  /** 1ª resposta por vendedor (só quando a coleta já existe). */
+  respostas?: Map<string, RespostaVendedor> | null;
   vendedores: Vendedor[];
   /** Oportunidades e reservas de cada vendedor no período anterior, pela chave do vendedor. */
   anterior: Map<string, { oportunidades: number; reservas: number }>;
@@ -65,6 +70,23 @@ export function avisosComercial({
 }): AvisoComercial[] {
   const avisos: AvisoComercial[] = [];
   const pessoas = vendedores.filter((v) => v.key !== "venda_direta" && v.key !== "sem_vendedor");
+
+  // 1ª resposta: mediana acima de 15 min, ou 1 em cada 3 atendimentos passando disso.
+  for (const v of pessoas) {
+    const r = respostas?.get(v.key);
+    if (!r || r.total < MIN_ATENDIMENTOS) continue;
+    if (!(r.mediana > LIMITE_RESPOSTA_MIN) && r.acima * 3 < r.total) continue;
+    avisos.push({
+      tipo: "resposta",
+      quem: v.name,
+      texto: `${n(r.acima)} de ${n(r.total)} clientes esperaram mais de ${LIMITE_RESPOSTA_MIN} min pela 1ª resposta`,
+      detalhe: Number.isNaN(r.mediana)
+        ? "Nenhum atendimento respondido no período."
+        : `Metade dos clientes foi respondida em até ${Math.round(r.mediana)} min (mediana).`,
+      emJogo: 0,
+      conta: "",
+    });
+  }
 
   for (const v of pessoas) {
     const ticket = v.ticket || equipe.ticket;

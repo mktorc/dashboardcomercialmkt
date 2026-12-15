@@ -4,8 +4,10 @@
 //   bun --env-file=.env.local scripts/sync/clickmassa.ts contatos
 //   bun --env-file=.env.local scripts/sync/clickmassa.ts oportunidades [from to]  (recentes + abertas)
 //   bun --env-file=.env.local scripts/sync/clickmassa.ts oportunidades-completa   (todas as faixas)
+//   bun --env-file=.env.local scripts/sync/clickmassa.ts primeira-resposta[-teste] (últimas 48 h)
 import { syncClickMassaContacts } from "@/lib/sync/clickmassa-contacts.server";
 import { syncClickMassaOpportunities } from "@/lib/sync/clickmassa-opportunities.server";
+import { syncPrimeiraResposta } from "@/lib/sync/clickmassa-primeira-resposta.server";
 
 const modo = process.argv[2];
 const MIN = 60_000;
@@ -37,7 +39,17 @@ async function main(): Promise<number> {
     }
     return 0;
   }
-  console.error("Modo inválido. Use: contatos | oportunidades | oportunidades-completa");
+  if (modo === "primeira-resposta" || modo === "primeira-resposta-teste") {
+    // "-teste": mede e mostra, sem gravar.
+    const r = await syncPrimeiraResposta({ gravar: modo === "primeira-resposta" });
+    console.log(
+      JSON.stringify({ ...r, linhas: modo === "primeira-resposta" ? undefined : r.linhas }),
+    );
+    return 0;
+  }
+  console.error(
+    "Modo inválido. Use: contatos | oportunidades | oportunidades-completa | primeira-resposta[-teste]",
+  );
   return 2;
 }
 

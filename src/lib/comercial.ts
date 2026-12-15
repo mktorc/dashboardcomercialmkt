@@ -1271,3 +1271,53 @@ export async function saveGoals(goals: Goal[]) {
     });
   if (error) throw error;
 }
+
+export type RespostaVendedor = { mediana: number; total: number; acima: number };
+/** Acima disso a 1ª resposta conta como demorada (no aviso e na coluna). */
+export const LIMITE_RESPOSTA_MIN = 15;
+
+/**
+ * Por vendedor: mediana da 1ª resposta (minutos, só dos respondidos) e quantos atendimentos
+ * passaram do limite, contando os ainda sem resposta há mais que isso.
+ */
+export function resumirRespostas(
+  linhas: { seller_name: string | null; cliente_at: string; segundos: number | null }[],
+  agora: number,
+) {
+  const por = new Map<string, { tempos: number[]; acima: number; total: number }>();
+  for (const l of linhas) {
+    const k = sellerKey(l.seller_name);
+    const minutos =
+      l.segundos != null ? l.segundos / 60 : (agora - Date.parse(l.cliente_at)) / 60_000;
+    const v = por.get(k) ?? { tempos: [], acima: 0, total: 0 };
+    v.total++;
+    if (l.segundos != null) v.tempos.push(minutos);
+    if (minutos > LIMITE_RESPOSTA_MIN) v.acima++;
+    por.set(k, v);
+  }
+  const out = new Map<string, RespostaVendedor>();
+  por.forEach(({ tempos, acima, total }, k) => {
+    const t = tempos.sort((a, b) => a - b);
+    const meio = Math.floor(t.length / 2);
+    const mediana = !t.length ? NaN : t.length % 2 ? t[meio]! : (t[meio - 1]! + t[meio]!) / 2;
+    out.set(k, { mediana, total, acima });
+  });
+  return out;
+}
+
+/** 1ª resposta dos atendimentos em que o cliente escreveu dentro do período (dias de Brasília). */
+export async function fetchPrimeiraResposta(from: string, to: string) {
+  const fim = new Date(Date.parse(`${to}T03:00:00Z`) + 86_400_000).toISOString();
+  const { data, error } = await fetchAll((a, b) =>
+    supabase
+      .from("crm_primeira_resposta")
+      .select("seller_name,cliente_at,segundos")
+      .gte("cliente_at", `${from}T03:00:00Z`)
+      .lt("cliente_at", fim)
+      .order("ticket_id")
+      .range(a, b),
+  );
+  // Tabela ainda não criada: painel segue sem a coluna.
+  if (error) return null;
+  return data as { seller_name: string | null; cliente_at: string; segundos: number | null }[];
+}
