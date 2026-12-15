@@ -39,6 +39,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { brl, pct } from "@/lib/analytics";
 import {
   computeComercial,
+  computeMonthlyCommercial,
+  fetchHistoricoMensal,
+  inicioMesAntes,
   computeOpportunityTotalsBySeller,
   filterOperationalData,
   fetchComercial,
@@ -56,6 +59,7 @@ import {
   OCCUPANCY_GOAL,
   expectedRevenueByDate,
   isGeneralGoal,
+  previousYearDate,
   revenueAndTicketGoals,
 } from "@/lib/commercial-goals";
 
@@ -169,6 +173,26 @@ export function ComercialPage({
     enabled: active === "comercial" || active === "comercial-operacional",
   });
   const k = view?.kpis;
+  const hoje = ymd(now);
+  const { data: hist } = useQuery({
+    queryKey: ["comercial", "historico", hoje],
+    queryFn: () => fetchHistoricoMensal(hoje),
+    enabled: !operacional,
+    staleTime: 10 * 60 * 1000,
+  });
+  const { data: histOrigins } = useQuery({
+    queryKey: ["comercial", "historico-origens", hoje, hist?.opportunities.length ?? 0],
+    queryFn: () =>
+      fetchLeadOrigins(hist!.opportunities.flatMap((o) => (o.lead_id ? [o.lead_id] : []))),
+    enabled: !!hist,
+    staleTime: 10 * 60 * 1000,
+  });
+  const { data: occHist } = useQuery({
+    queryKey: ["occupancy", "historico", hoje],
+    queryFn: () => fetchOccupancy(inicioMesAntes(hoje, 11), hoje),
+    enabled: !operacional,
+    staleTime: 10 * 60 * 1000,
+  });
   const sellerColor = colorByName([
     ...(view?.dailyOpportunityKeys ?? []),
     ...(view?.dailyRevenueKeys ?? []),
@@ -265,25 +289,42 @@ export function ComercialPage({
       yearAgoRate: occ?.months.find((previous) => previous.month === previousKey)?.rate,
     };
   });
-  const previousYearKpis = new Map(
-    (view?.monthlyKpisPreviousYear ?? []).map((month) => [month.monthKey, month]),
-  );
-  const monthlyKpis = (view?.monthlyKpis ?? [])
-    .filter((month) => selectedMonths.has(month.monthKey))
-    .map((month) => {
-      const [year, monthNumber] = month.monthKey.split("-");
-      const previous = previousYearKpis.get(`${Number(year) - 1}-${monthNumber}`);
-      return {
-        ...month,
-        yearAgoConversion: previous?.conversao,
-        yearAgoRevenue: previous?.faturamento,
-        yearAgoReservations: previous?.reservas,
-        yearAgoTicket: previous?.ticket,
-        yearAgoDiscount: previous?.descontoPct,
-      };
-    });
 
   // Gerencial: o período contra os mesmos dias do ano anterior.
+  // Gráficos mês a mês: sempre os últimos 12 meses, cada um contra o mesmo mês do ano anterior.
+  const historico = useMemo(() => {
+    if (!hist || !histOrigins) return [];
+    const opps = keepNonAgencyOpps(hist.opportunities, histOrigins);
+    const ini = inicioMesAntes(hoje, 11);
+    // shortcut: corte do ano anterior pelo dia em UTC; o último dia pode errar por fuso.
+    const limite = previousYearDate(hoje);
+    const ate = <T extends { created_at: string }>(rows: T[]) =>
+      rows.filter((x) => x.created_at.slice(0, 10) <= limite);
+    const atual = computeMonthlyCommercial(opps, hist.reservations, "all", ini, hoje);
+    const antes = computeMonthlyCommercial(
+      ate(opps),
+      ate(hist.reservations),
+      "all",
+      previousYearDate(ini),
+      limite,
+    );
+    return atual.map((m, i) => ({
+      ...m,
+      yearAgoConversion: antes[i]?.conversao,
+      yearAgoRevenue: antes[i]?.faturamento,
+      yearAgoReservations: antes[i]?.reservas,
+      yearAgoTicket: antes[i]?.ticket,
+      yearAgoDiscount: antes[i]?.descontoPct,
+    }));
+  }, [hist, histOrigins, hoje]);
+  const ocupacaoHistorico = (occHist?.months ?? [])
+    .filter((m) => m.month >= inicioMesAntes(hoje, 11).slice(0, 7) && m.month <= hoje.slice(0, 7))
+    .map((m) => ({
+      ...m,
+      yearAgoRate: occHist?.months.find(
+        (x) => x.month === `${Number(m.month.slice(0, 4)) - 1}${m.month.slice(4)}`,
+      )?.rate,
+    }));
   const anoAnt = view?.monthlyKpisPreviousYear ?? [];
   const somaAnt = (key: "faturamento" | "reservas" | "oportunidades") =>
     anoAnt.length ? anoAnt.reduce((t, m) => t + m[key], 0) : undefined;
@@ -296,7 +337,7 @@ export function ComercialPage({
       : undefined;
   const porMes = (
     props: Omit<Parameters<typeof MonthlyBarChart>[0], "data">,
-    dados: object[] = monthlyKpis,
+    dados: object[] = historico,
   ) => (dados.length ? <MonthlyBarChart solto data={dados} {...props} /> : undefined);
   const anoPassado: LinhaAnoPassado[] = [
     {
@@ -394,7 +435,7 @@ export function ComercialPage({
           formatter: pct,
           comparisonKey: "yearAgoRate",
         },
-        occupancyComparisons,
+        ocupacaoHistorico,
       ),
     },
   ];

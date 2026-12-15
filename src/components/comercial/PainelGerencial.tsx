@@ -12,7 +12,7 @@ export type LinhaAnoPassado = {
   modo?: "percent" | "pp";
   /** Cair é bom (desconto). */
   invert?: boolean;
-  /** Mês a mês, aberto ao clicar no indicador. */
+  /** Últimos 12 meses, aberto ao clicar no indicador. */
   grafico?: ReactNode;
 };
 
@@ -27,7 +27,7 @@ export function ContraAnoPassado({ linhas }: { linhas: LinhaAnoPassado[] }) {
         ajuda={
           "Mesmos dias do ano anterior: o recorte de 1º a 15/12 compara com 1º a 15/12 do ano passado.\nOcupação compara os meses inteiros."
         }
-        {...(mesAMes ? { nota: "Clique em um indicador para ver mês a mês." } : {})}
+        {...(mesAMes ? { nota: "Clique em um indicador para ver os últimos 12 meses." } : {})}
       >
         Contra o ano passado
       </Titulo>

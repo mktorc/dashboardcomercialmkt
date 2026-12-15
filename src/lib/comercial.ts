@@ -539,6 +539,59 @@ export async function fetchComercial(from: string, to: string) {
 
 export type ComercialData = Awaited<ReturnType<typeof fetchComercial>>;
 
+/** Primeiro dia do mês `n` meses antes de `dia` (yyyy-mm-dd). */
+export const inicioMesAntes = (dia: string, n: number) => {
+  const d = new Date(Date.UTC(Number(dia.slice(0, 4)), Number(dia.slice(5, 7)) - 1 - n, 1));
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Histórico do Gerencial: os últimos 12 meses e os mesmos 12 do ano anterior (24 meses),
+ * só com os campos do gráfico mensal e só da equipe operacional.
+ */
+export async function fetchHistoricoMensal(hoje: string) {
+  const ini = inicioMesAntes(hoje, 23);
+  const [res, opps, kommo] = await Promise.all([
+    fetchAll((a, b) =>
+      supabase
+        .from("reservations")
+        .select("created_at, total_amount, discount_amount, rack_rate, status, seller_name")
+        .eq("status", "confirmed")
+        .gte("created_at", startIso(ini))
+        .lte("created_at", endIso(hoje))
+        .order("reservation_id")
+        .range(a, b),
+    ),
+    fetchAll((a, b) =>
+      supabase
+        .from("crm_opportunities")
+        .select("opportunity_id, lead_id, seller_name, created_at")
+        .eq("pipeline_name", "Comercial")
+        .gte("created_at", oppStartIso(ini))
+        .lte("created_at", oppEndIso(hoje))
+        .order("opportunity_id")
+        .range(a, b),
+    ),
+    fetchKommoLeads(startIso(ini), endIso(hoje)),
+  ]);
+  if (res.error) throw res.error;
+  if (opps.error) throw opps.error;
+  return {
+    reservations: (res.data as CRes[])
+      .filter((r) => isOperationalSeller(r.seller_name))
+      .map((r) => ({
+        ...r,
+        total_amount: Number(r.total_amount),
+        discount_amount: Number(r.discount_amount ?? 0),
+        rack_rate: r.rack_rate == null ? null : Number(r.rack_rate),
+      })),
+    opportunities: [
+      ...((opps.data ?? []) as Pick<COpp, "lead_id" | "seller_name" | "created_at">[]),
+      ...kommo.map((l) => kommoAsOpportunity(l)),
+    ].filter((o) => isOperationalSeller(o.seller_name)),
+  };
+}
+
 const OPERATIONAL_SELLERS = new Set(["nathalia", "mauro", "gessica", "thalita", "neto"]);
 export const isOperationalSeller = (name: string | null | undefined) =>
   OPERATIONAL_SELLERS.has(sellerKey(name));
