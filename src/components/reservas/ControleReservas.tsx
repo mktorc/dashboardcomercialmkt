@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, CalendarCheck, CalendarX, Maximize2, Minimize2, X } from "lucide-react";
 import {
   Bar,
@@ -45,10 +45,22 @@ type ReservationInfo = {
 const RESPONSAVEIS_ONBOARDING = ["Vinicius", "Lizie"] as const;
 type Onboarding = { reservation_id: string; realizado: boolean; responsavel: string | null };
 
-// A tabela reservation_onboarding não está nos tipos gerados do Supabase.
-const onboardingTable = () =>
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (supabase as unknown as { from: (t: string) => any }).from("reservation_onboarding");
+type Card = { name: string | null; stage_name: string | null; seller_name: string | null };
+// Onboarding feito = o card saiu de NOVAS RESERVAS (chegou a BOAS VINDAS ou etapa seguinte).
+const ETAPAS_SEM_ONBOARDING = new Set(["NOVAS RESERVAS", "ONBOARDING", "RESERVA CANCELADA"]);
+
+/** Um registro por reserva (#NNNN no nome do card); card com onboarding feito vence. */
+function onboardingDoFunil(cards: Card[]): Onboarding[] {
+  const porReserva = new Map<string, Onboarding>();
+  for (const c of cards) {
+    const id = c.name?.match(/#\s*(\d+)/)?.[1];
+    if (!id) continue;
+    const realizado = !ETAPAS_SEM_ONBOARDING.has((c.stage_name ?? "").trim().toUpperCase());
+    if (porReserva.get(id)?.realizado && !realizado) continue;
+    porReserva.set(id, { reservation_id: id, realizado, responsavel: c.seller_name });
+  }
+  return [...porReserva.values()];
+}
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pendente",
@@ -141,63 +153,18 @@ async function fetchCanceladas(from: string, to: string): Promise<Cancelada[]> {
   return changes.map((c) => ({ ...c, info: info.get(c.reservation_id) }));
 }
 
-/** Colunas de onboarding: checkbox "realizado" e responsável (só habilitado com onboarding realizado). */
+/** Colunas de onboarding, lidas do funil Sucesso do Cliente do ClickMassa (só leitura). */
 function OnboardingCells({
-  reservationId,
   onboarding,
-  canEdit,
   className,
 }: {
-  reservationId: string;
   onboarding: Onboarding | undefined;
-  canEdit: boolean;
   className: string;
 }) {
-  const queryClient = useQueryClient();
-  const realizado = onboarding?.realizado ?? false;
-  const salvar = useMutation({
-    mutationFn: async (next: { realizado: boolean; responsavel: string | null }) => {
-      const { error } = await onboardingTable().upsert(
-        { reservation_id: reservationId, ...next, updated_at: new Date().toISOString() },
-        { onConflict: "reservation_id" },
-      );
-      if (error) throw error;
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["reservas-onboarding"] }),
-  });
   return (
     <>
-      <td className={className}>
-        <input
-          type="checkbox"
-          aria-label={`Onboarding realizado da reserva ${reservationId}`}
-          checked={realizado}
-          disabled={!canEdit || salvar.isPending}
-          // desmarcar limpa o responsável
-          onChange={(e) =>
-            salvar.mutate({
-              realizado: e.target.checked,
-              responsavel: e.target.checked ? (onboarding?.responsavel ?? null) : null,
-            })
-          }
-        />
-      </td>
-      <td className={className}>
-        <select
-          aria-label={`Responsável pelo onboarding da reserva ${reservationId}`}
-          className="rounded-md border border-input bg-background px-2 py-1 text-sm disabled:opacity-50"
-          value={onboarding?.responsavel ?? ""}
-          disabled={!canEdit || !realizado || salvar.isPending}
-          onChange={(e) => salvar.mutate({ realizado: true, responsavel: e.target.value || null })}
-        >
-          <option value="">—</option>
-          {RESPONSAVEIS_ONBOARDING.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-      </td>
+      <td className={className}>{onboarding?.realizado ? "✓" : "—"}</td>
+      <td className={className}>{onboarding?.realizado ? (onboarding.responsavel ?? "—") : "—"}</td>
     </>
   );
 }
@@ -222,18 +189,19 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
     queryKey: ["reservas-canceladas", from, to],
     queryFn: () => fetchCanceladas(from, to),
   });
-  const canEditOnboarding = true; // edição pública, como a página
   const { data: onboardingList } = useQuery({
     queryKey: ["reservas-onboarding"],
     queryFn: async () => {
       const res = await fetchAll((a, b) =>
-        onboardingTable()
-          .select("reservation_id, realizado, responsavel")
-          .order("reservation_id")
+        supabase
+          .from("crm_opportunities")
+          .select("name, stage_name, seller_name")
+          .eq("pipeline_name", "Sucesso do Cliente")
+          .order("updated_at")
           .range(a, b),
       );
       if (res.error) throw res.error;
-      return res.data as Onboarding[];
+      return onboardingDoFunil(res.data as Card[]);
     },
   });
   const onboardingById = useMemo(
@@ -511,8 +479,8 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
                 Reservas que viraram open por dia
               </h2>
               <p className="text-xs text-muted-foreground">
-                Uma barra por dia do período. O dia é o da confirmação no HQ.
-                Clique em uma barra para listar as reservas do dia.
+                Uma barra por dia do período. O dia é o da confirmação no HQ. Clique em uma barra
+                para listar as reservas do dia.
               </p>
             </div>
             <Button
@@ -605,9 +573,7 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
                           {c.info?.total_amount != null ? brl(Number(c.info.total_amount)) : "—"}
                         </td>
                         <OnboardingCells
-                          reservationId={c.reservation_id}
                           onboarding={onboardingById.get(c.reservation_id)}
-                          canEdit={canEditOnboarding}
                           className="px-3 py-2"
                         />
                       </tr>
@@ -687,9 +653,7 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
                       {c.info?.total_amount != null ? brl(Number(c.info.total_amount)) : "—"}
                     </td>
                     <OnboardingCells
-                      reservationId={c.reservation_id}
                       onboarding={onboardingById.get(c.reservation_id)}
-                      canEdit={canEditOnboarding}
                       className="px-3 py-2"
                     />
                   </tr>
