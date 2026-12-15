@@ -11,6 +11,8 @@ export type AvisoComercial = {
   detalhe: string;
   /** Dinheiro estimado em jogo, em US$: ordena os avisos pelo tamanho do estrago. */
   emJogo: number;
+  /** De onde sai o "em jogo", com os números do período. */
+  conta: string;
 };
 
 type Vendedor = Pick<
@@ -77,6 +79,7 @@ export function avisosComercial({
         texto: `só ${pct(queda.p1)} das oportunidades viraram reserva`,
         detalhe: `Em ${rotulo} eram ${pct(queda.p0)}. Agora, ${n(v.reservas)} de ${n(v.oportunidades)}; antes, ${n(antes.reservas)} de ${n(antes.oportunidades)}.`,
         emJogo: (v.oportunidades * queda.p0 - v.reservas) * ticket,
+        conta: `Reservas que viriam na conversão anterior: ${n(v.oportunidades)} oportunidades × ${pct(queda.p0)} = ${n(Math.round(v.oportunidades * queda.p0))}.\nReservas feitas: ${n(v.reservas)}. Diferença: ${n(Math.round(v.oportunidades * queda.p0 - v.reservas))}.\nEm jogo: diferença × ticket médio de ${brl(ticket)} = ${brl((v.oportunidades * queda.p0 - v.reservas) * ticket)}.`,
       });
 
     if (ritmo && v.revenueGoal > 0 && ritmo.passados < ritmo.diasNoMes) {
@@ -89,6 +92,7 @@ export function avisosComercial({
           texto: `neste ritmo, fecha ${ritmo.mes} em ${pct(projecao / v.revenueGoal)} da meta`,
           detalhe: `Projeção de ${brl(projecao)} para a meta de ${brl(v.revenueGoal)}. Para chegar lá: ${brl((v.revenueGoal - v.faturamento) / restam)} por dia.`,
           emJogo: v.revenueGoal - projecao,
+          conta: `Projeção: ${brl(v.faturamento)} vendidos em ${ritmo.passados} dias ÷ ${ritmo.passados} × ${ritmo.diasNoMes} dias do mês = ${brl(projecao)}.\nEm jogo: meta de ${brl(v.revenueGoal)} − projeção = ${brl(v.revenueGoal - projecao)}.`,
         });
       }
     }
@@ -106,6 +110,7 @@ export function avisosComercial({
         texto: `desconto médio de ${pct(v.descontoPct)}, acima do limite de ${pct(v.discountGoal)}`,
         detalhe: `Em ${n(v.reservas)} reservas no período, cerca de ${brl(excesso)} a mais em desconto do que no limite.`,
         emJogo: excesso,
+        conta: `Em jogo: (desconto médio de ${pct(v.descontoPct)} − limite de ${pct(v.discountGoal)}) × faturamento de ${brl(v.faturamento)} = ${brl(excesso)}.\nÉ uma ordem de grandeza: o faturamento é o rack rate, não o valor bruto exato.`,
       });
     }
   }
@@ -120,6 +125,12 @@ export function avisosComercial({
       texto: `entraram ${pct((o0 - o1) / o0)} menos oportunidades`,
       detalhe: `${n(o1)} no período, contra ${n(o0)} em ${rotulo}. Na conversão atual, são cerca de ${n(Math.round((o0 - o1) * conversao))} reservas a menos.`,
       emJogo: (o0 - o1) * conversao * equipe.ticket,
+      conta: `Oportunidades a menos: ${n(o0)} − ${n(o1)} = ${n(o0 - o1)}.\nReservas que elas renderiam: ${n(o0 - o1)} × conversão atual de ${pct(conversao)} = ${(
+        (o0 - o1) *
+        conversao
+      ).toLocaleString("pt-BR", {
+        maximumFractionDigits: 1,
+      })}.\nEm jogo: reservas × ticket médio de ${brl(equipe.ticket)} = ${brl((o0 - o1) * conversao * equipe.ticket)}.\nÉ o que entraria a mais com o mesmo volume do período anterior, não dinheiro perdido de fato.`,
     });
   }
 
@@ -131,6 +142,7 @@ export function avisosComercial({
       texto: `só ${pct(quedaEquipe.p1)} das oportunidades da equipe viraram reserva`,
       detalhe: `Em ${rotulo} eram ${pct(quedaEquipe.p0)}. Agora, ${n(r1)} de ${n(o1)}; antes, ${n(r0)} de ${n(o0)}.`,
       emJogo: (o1 * quedaEquipe.p0 - r1) * equipe.ticket,
+      conta: `Reservas que viriam na conversão anterior: ${n(o1)} oportunidades × ${pct(quedaEquipe.p0)} = ${n(Math.round(o1 * quedaEquipe.p0))}.\nReservas feitas: ${n(r1)}. Diferença: ${n(Math.round(o1 * quedaEquipe.p0 - r1))}.\nEm jogo: diferença × ticket médio de ${brl(equipe.ticket)} = ${brl((o1 * quedaEquipe.p0 - r1) * equipe.ticket)}.`,
     });
 
   return avisos.sort((a, b) => b.emJogo - a.emJogo);

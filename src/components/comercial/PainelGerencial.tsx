@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  Calculator,
   Check,
   ChevronDown,
   Gauge,
@@ -9,6 +10,7 @@ import {
   TrendingDown,
   TriangleAlert,
 } from "lucide-react";
+import { InfoPopover } from "@/components/dashboard/KpiCard";
 import { DeltaBadge, Titulo } from "@/components/dashboard/painel";
 import { brl, pct } from "@/lib/analytics";
 import { vereditoSemana, type Semana } from "@/lib/semanas-comercial";
@@ -167,7 +169,14 @@ export function MereceAtencao({ avisos }: { avisos: AvisoComercial[] }) {
                 <span className="block text-xl font-semibold tabular-nums text-foreground">
                   ~{brl(a.emJogo)}
                 </span>
-                <span className="text-sm text-muted-foreground">em jogo</span>
+                <span className="inline-flex items-center gap-1 text-sm text-muted-foreground">
+                  em jogo
+                  <InfoPopover
+                    icon={Calculator}
+                    ariaLabel={`De onde sai o valor em jogo: ${a.quem ?? "Equipe"}`}
+                    text={a.conta}
+                  />
+                </span>
               </p>
             </li>
           );
