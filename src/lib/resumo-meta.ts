@@ -18,6 +18,10 @@ export const nomeDoMes = (ym: string) => MESES[Number(ym.slice(5, 7)) - 1] ?? ""
 export const diasNoMes = (ym: string) =>
   new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
 
+/** Dias que sobram depois de hoje, só quando o recorte termina no mês corrente. */
+export const diasRestantes = (to: string, hoje: string) =>
+  to.slice(0, 7) === hoje.slice(0, 7) ? Math.max(0, diasNoMes(to) - Number(hoje.slice(8, 10))) : 0;
+
 /** A frase de abertura do painel: quanto falta, e quanto por dia para chegar. Datas em yyyy-mm-dd. */
 export function resumoMeta({
   vendido,
@@ -34,7 +38,12 @@ export function resumoMeta({
 }) {
   // Recorte que não começa no dia 1º não se compara com a meta do mês inteiro.
   if (meta <= 0 || !from.endsWith("-01"))
-    return { titulo: `${brl(vendido)} vendidos no período`, detalhe: null, comparavel: false };
+    return {
+      titulo: `${brl(vendido)} vendidos no período`,
+      detalhe: null,
+      comparavel: false,
+      projecao: null,
+    };
   const alvo = from.slice(0, 7) === to.slice(0, 7) ? `de ${nomeDoMes(to)}` : "do período";
   const falta = meta - vendido;
   if (falta <= 0)
@@ -42,17 +51,26 @@ export function resumoMeta({
       titulo: `Meta ${alvo} batida`,
       detalhe: `${brl(vendido)} vendidos, ${brl(-falta)} acima da meta de ${brl(meta)}.`,
       comparavel: true,
+      projecao: null,
     };
+  // shortcut: ritmo linear do mês até hoje, só a partir do 3º dia, quando já há base.
+  const passados = Number(hoje.slice(8, 10));
+  const projecao =
+    to.slice(0, 7) === hoje.slice(0, 7) && passados >= 3
+      ? (vendido / passados) * diasNoMes(to)
+      : null;
   const base = `${brl(vendido)} vendidos de ${brl(meta)}.`;
   // Dias que sobram depois de hoje, só quando o recorte termina no mês corrente.
-  const dias = to.slice(0, 7) === hoje.slice(0, 7) ? diasNoMes(to) - Number(hoje.slice(8, 10)) : 0;
+  const dias = diasRestantes(to, hoje);
   if (dias <= 0)
     return {
       titulo: `${to >= hoje ? "Faltam" : "Faltaram"} ${brl(falta)} para a meta ${alvo}`,
       detalhe: base,
       comparavel: true,
+      projecao: null,
     };
   return {
+    projecao,
     titulo: `Faltam ${brl(falta)} para a meta ${alvo}`,
     detalhe: `${base} Para chegar lá: ${brl(falta / dias)} por dia ${dias === 1 ? "no dia que resta" : `nos ${dias} dias que restam`}.`,
     comparavel: true,
