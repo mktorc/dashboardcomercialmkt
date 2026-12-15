@@ -1,53 +1,34 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
   Legend,
   LabelList,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  ArrowUpDown,
-  Clock,
-  ClipboardX,
-  DollarSign,
-  Maximize2,
-  Search,
-  ArrowLeft,
-  CarFront,
-  Target,
-  UserCheck,
-  Percent,
-  CircleHelp,
-  Calculator,
-} from "lucide-react";
+import { Maximize2, ArrowLeft, Target, CircleHelp, Calculator } from "lucide-react";
 
 import { guardPage } from "@/lib/roles";
 import { SyncButton } from "@/components/dashboard/SyncButton";
-import { InfoPopover, KpiCard } from "@/components/dashboard/KpiCard";
-import { SectionHeading } from "@/components/dashboard/SectionHeading";
-import { SortHeader } from "@/components/dashboard/SortHeader";
+import { InfoPopover } from "@/components/dashboard/KpiCard";
 import {
   axis,
   CHART_PRIMARY,
   CHART_SECONDARY,
-  colorByName,
   legendProps,
   tooltipStyle,
   usdAxis,
 } from "@/components/dashboard/chart-theme";
 import { Card } from "@/components/ui/card";
 import { PeriodoPicker } from "@/components/PeriodoPicker";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { ContraAnoPassado, type LinhaAnoPassado } from "@/components/comercial/PainelGerencial";
 import { PainelOperacional } from "@/components/comercial/PainelOperacional";
 import { serieAcumulada } from "@/lib/resumo-meta";
 import { GoalsPanel, GoalsReadOnly } from "@/components/comercial/GoalsBoard";
@@ -65,18 +46,13 @@ import {
   filterNonAgencyData,
   keepNonAgencyOpps,
   sellerKey,
-  type SellerRow,
   type COpp,
 } from "@/lib/comercial";
 import { fetchOccupancy } from "@/lib/occupancy";
 import {
-  commissionFor,
   OCCUPANCY_GOAL,
-  formatPp,
-  goalDeltaPp,
   expectedRevenueByDate,
   isGeneralGoal,
-  monthProgress,
   revenueAndTicketGoals,
 } from "@/lib/commercial-goals";
 
@@ -105,56 +81,6 @@ export const Route = createFileRoute("/_authenticated/comercial")({
 const FALHOU = "Não foi possível carregar.";
 const ymd = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const comparison = (value: number, base = "mês anterior") =>
-  `${value >= 0 ? "+" : ""}${value.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}% vs. ${base}`;
-const comparisonPp = (pp: number, base = "mês anterior") =>
-  `${pp >= 0 ? "+" : ""}${pp.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} p.p. vs. ${base}`;
-const duration = (minutes: number) =>
-  minutes < 60
-    ? `${Math.round(minutes)} min`
-    : `${(minutes / 60).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
-
-function MonthlySwitcher({ options }: { options: { label: string; chart: ReactNode }[] }) {
-  const [index, setIndex] = useState(0);
-  return (
-    <div className="space-y-3">
-      <div
-        role="tablist"
-        aria-label="Indicador do histórico mensal"
-        className="flex flex-wrap gap-1.5"
-      >
-        {options.map((option, i) => (
-          <Button
-            key={option.label}
-            role="tab"
-            aria-selected={i === index}
-            size="sm"
-            variant={i === index ? "default" : "outline"}
-            className="h-8 px-3"
-            onClick={() => setIndex(i)}
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
-      {options[index]?.chart}
-    </div>
-  );
-}
-
-type SortKey = keyof Pick<
-  SellerRow,
-  | "name"
-  | "oportunidades"
-  | "tasksTotal"
-  | "overdue"
-  | "done"
-  | "noTask"
-  | "reservas"
-  | "conversao"
-  | "ticket"
-  | "faturamento"
->;
 
 export function ComercialPage({
   title = "Comercial Gerencial",
@@ -169,15 +95,13 @@ export function ComercialPage({
   const now = new Date();
   const [from, setFrom] = useState(ymd(new Date(now.getFullYear(), now.getMonth(), 1)));
   const [to, setTo] = useState(ymd(now));
-  const [search, setSearch] = useState("");
   const [noTaskOpen, setNoTaskOpen] = useState(false);
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [tab, setTab] = useState<"visao" | "metas">("visao");
   const showGoals = tab === "metas";
   const operacional = active === "comercial-operacional";
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "faturamento", dir: -1 });
 
-  const { data, isLoading, error } = useQuery({
+  const { data, error } = useQuery({
     queryKey: ["comercial", from, to],
     queryFn: () => fetchComercial(from, to),
   });
@@ -242,57 +166,9 @@ export function ComercialPage({
     enabled: active === "comercial" || active === "comercial-operacional",
   });
   const k = view?.kpis;
-  const sellerColor = colorByName([
-    ...(view?.dailyOpportunityKeys ?? []),
-    ...(view?.dailyRevenueKeys ?? []),
-  ]);
   const cardGoals = revenueAndTicketGoals(teamData?.goals ?? [], from, to);
   const revenuePace = expectedRevenueByDate(teamData?.goals ?? [], from, to);
-  const monthProgressPercent = monthProgress(to) * 100;
-  const paceDelta = (k?.faturamento ?? 0) - revenuePace;
-  const ticketGoalDelta = (k?.ticket ?? 0) - cardGoals.ticket;
-  const selectedPeriodDays = Math.max(
-    1,
-    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1,
-  );
 
-  const tableRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return (view?.rows ?? [])
-      .filter((r) => !q || r.name.toLowerCase().includes(q))
-      .sort((a, b) => {
-        const va = a[sort.key];
-        const vb = b[sort.key];
-        return (
-          (typeof va === "string"
-            ? va.localeCompare(vb as string)
-            : (va as number) - (vb as number)) * sort.dir
-        );
-      });
-  }, [view, search, sort]);
-
-  const detailTotals = tableRows.reduce(
-    (t, r) => ({
-      opp: t.opp + r.oportunidades,
-      res: t.res + r.reservas,
-      fat: t.fat + r.faturamento,
-    }),
-    { opp: 0, res: 0, fat: 0 },
-  );
-  const detailCalc = `Total da equipe no período:\nConversão: ${detailTotals.res.toLocaleString("pt-BR")} reservas ÷ ${detailTotals.opp.toLocaleString("pt-BR")} oportunidades = ${detailTotals.opp ? pct(detailTotals.res / detailTotals.opp) : "—"}\nTicket médio: ${brl(detailTotals.fat)} ÷ ${detailTotals.res.toLocaleString("pt-BR")} reservas = ${detailTotals.res ? brl(detailTotals.fat / detailTotals.res) : "—"}\nPor vendedor, conversão = reservas ÷ oportunidades e ticket = valor fechado ÷ reservas.`;
-
-  const goalRows = (view?.rows ?? []).filter(
-    (r) => r.key !== "sem_vendedor" && r.key !== "venda_direta" && (r.faturamento || r.revenueGoal),
-  );
-  const chartH = 308;
-  const opportunityRows = (view?.rows ?? [])
-    .filter(
-      (r) =>
-        r.key !== "sem_vendedor" &&
-        r.key !== "venda_direta" &&
-        (r.oportunidades > 0 || r.reservas > 0),
-    )
-    .sort((a, b) => b.oportunidades - a.oportunidades);
   const activeOpps = activeOppsData ?? [];
   const chartActiveOpps = leadOrigins ? keepNonAgencyOpps(activeOpps, leadOrigins) : activeOpps;
   const noTaskMap = new Map<string, { name: string; noTask: number }>();
@@ -308,7 +184,6 @@ export function ComercialPage({
     .filter((o) => o.total_tasks === 0 && o.seller_name?.trim())
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .map((o) => ({ ...o, owner: o.seller_name!.trim() }));
-  const noTaskRows = [...noTaskMap.values()].sort((a, b) => b.noTask - a.noTask);
   // Atrasadas: recalculadas das tarefas por oportunidade (data + hora de Brasília, como o filtro
   // "tarefas vencidas" do ClickMassa). O countDelayed gravado é só reserva: envelhece quando o
   // vendedor remarca tarefas.
@@ -363,264 +238,6 @@ export function ComercialPage({
       : []),
   ].sort((x, y) => y.oportunidades - x.oportunidades);
   const [noSellerOpen, setNoSellerOpen] = useState(false);
-  const operationalCardClass = "min-h-[190px] h-full w-full flex flex-col justify-between";
-  const compactOperationalCardClass = "min-h-[224px] w-full p-4 flex flex-col justify-between";
-  const occupancyCardClass = "min-h-[180px] w-full p-4 flex flex-col justify-between";
-  const firstRowOperationalCardClass = "min-h-[180px] w-full p-4 flex flex-col justify-start";
-  const operationalSellerChartHeight = chartH;
-
-  const opportunityCard = (
-    <KpiCard
-      icon={Target}
-      label="Oportunidades"
-      help={
-        "Oportunidades criadas no ClickMassa no período.\nA média por dia divide o total pelos dias do período."
-      }
-      calc={
-        k
-          ? `${k.oportunidades.toLocaleString("pt-BR")} oportunidades ÷ ${selectedPeriodDays} dias = ${(k.oportunidades / selectedPeriodDays).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} por dia`
-          : undefined
-      }
-      value={k ? k.oportunidades.toLocaleString("pt-BR") : "—"}
-      hint={k ? comparison(k.oportunidadesVar) : undefined}
-      footer={
-        k
-          ? `Média de ${(k.oportunidades / selectedPeriodDays).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} por dia`
-          : undefined
-      }
-      compact
-      tight
-      className={firstRowOperationalCardClass}
-    />
-  );
-  const noTaskCard = (
-    <div className="relative">
-      <KpiCard
-        icon={ClipboardX}
-        label="Oportunidades sem tarefas"
-        help={
-          "Oportunidades ativas na base que não têm nenhuma tarefa cadastrada.\nNão usa filtro de datas."
-        }
-        calc={
-          activeOppsData
-            ? `${noTaskList.length.toLocaleString("pt-BR")} de ${activeOpps.length.toLocaleString("pt-BR")} oportunidades ativas estão sem tarefa`
-            : undefined
-        }
-        value={activeOppsData ? noTaskList.length.toLocaleString("pt-BR") : "—"}
-        footer="Leads ativos na base, sem filtro de datas"
-        compact
-        tight
-        className={firstRowOperationalCardClass}
-      />
-      {/* Começa abaixo do título: os botões de ajuda do card ficam livres. */}
-      <button
-        type="button"
-        aria-label="Ver oportunidades sem tarefas"
-        onClick={() => setNoTaskOpen(true)}
-        className="absolute inset-x-0 bottom-0 top-10 cursor-pointer rounded-b-xl transition-colors hover:bg-accent/5"
-      />
-    </div>
-  );
-  const revenueCard = (
-    <KpiCard
-      icon={DollarSign}
-      label="Faturamento"
-      help={
-        "Soma do rack rate das reservas do período.\nO ritmo compara o que já foi faturado com o esperado para o ponto do mês em que estamos."
-      }
-      calc={
-        k
-          ? `${brl(k.faturamento)} faturados no período${cardGoals.revenue > 0 ? ` ÷ meta ${brl(cardGoals.revenue)} = ${((k.faturamento / cardGoals.revenue) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% da meta` : ""}`
-          : undefined
-      }
-      value={k ? brl(k.faturamento) : "—"}
-      hint={k ? comparison(k.faturamentoVar) : undefined}
-      goal={
-        k
-          ? {
-              actual: k.faturamento,
-              target: cardGoals.revenue,
-              label: brl(cardGoals.revenue),
-            }
-          : undefined
-      }
-      pace={
-        k
-          ? {
-              expected: brl(revenuePace),
-              actual: brl(k.faturamento),
-              monthPercent: monthProgressPercent,
-              delta: {
-                label: `${paceDelta >= 0 ? "+" : "−"}${brl(Math.abs(paceDelta))} ${paceDelta >= 0 ? "acima" : "abaixo"}`,
-                positive: paceDelta >= 0,
-              },
-            }
-          : undefined
-      }
-      compact
-      aligned
-      className={compactOperationalCardClass}
-    />
-  );
-  const ticketCard = (
-    <KpiCard
-      icon={DollarSign}
-      label="Ticket médio"
-      help={"Valor médio por reserva.\nFaturamento ÷ número de reservas do período."}
-      calc={
-        k
-          ? `${brl(k.faturamento)} de faturamento ÷ ${k.reservas.toLocaleString("pt-BR")} reservas = ${brl(k.ticket)}`
-          : undefined
-      }
-      value={k ? brl(k.ticket) : "—"}
-      hint={k ? comparison(k.ticketVar) : undefined}
-      goal={
-        k
-          ? {
-              actual: k.ticket,
-              target: cardGoals.ticket,
-              label: brl(cardGoals.ticket),
-              badge: {
-                text: `${ticketGoalDelta >= 0 ? "+" : "−"}${brl(Math.abs(ticketGoalDelta))}`,
-                caption: ticketGoalDelta >= 0 ? "acima da meta" : "abaixo da meta",
-              },
-            }
-          : undefined
-      }
-      compact
-      aligned
-      className={compactOperationalCardClass}
-    />
-  );
-  const discountCard = (
-    <KpiCard
-      icon={Percent}
-      label="Desconto médio"
-      help={
-        "Percentual médio de desconto concedido.\nDesconto ÷ (valor cobrado + desconto) nas reservas do período. Quanto menor, melhor."
-      }
-      calc={
-        k
-          ? `Desconto médio de ${pct(k.descontoPct)} em ${k.reservas.toLocaleString("pt-BR")} reservas${cardGoals.discount > 0 ? `, limite ${pct(cardGoals.discount)}` : ""}`
-          : undefined
-      }
-      value={k ? pct(k.descontoPct) : "—"}
-      hint={
-        k
-          ? k.descontoYearDiff === null
-            ? "Sem base de comparação vs. ano anterior"
-            : `${k.descontoYearDiff >= 0 ? "+" : ""}${k.descontoYearDiff.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} p.p. vs. ano anterior`
-          : undefined
-      }
-      goal={
-        k
-          ? {
-              actual: k.descontoPct,
-              target: cardGoals.discount,
-              label: pct(cardGoals.discount),
-              kind: "limit",
-              unit: "pp",
-            }
-          : undefined
-      }
-      compact
-      aligned
-      className={compactOperationalCardClass}
-    />
-  );
-  const conversionCard = (
-    <KpiCard
-      icon={UserCheck}
-      label="Taxa de conversão"
-      help={
-        "Percentual de oportunidades que viraram reserva.\nReservas ÷ oportunidades criadas no período."
-      }
-      calc={
-        k
-          ? `${k.reservas.toLocaleString("pt-BR")} reservas ÷ ${k.oportunidades.toLocaleString("pt-BR")} oportunidades = ${pct(k.conversao)}`
-          : undefined
-      }
-      value={k ? pct(k.conversao) : "—"}
-      hint={k ? comparisonPp(k.conversaoDiffPp) : undefined}
-      goal={
-        k
-          ? {
-              actual: k.conversao,
-              target: cardGoals.conversion,
-              label: pct(cardGoals.conversion),
-              unit: "pp",
-            }
-          : undefined
-      }
-      compact
-      tight
-      className={firstRowOperationalCardClass}
-    />
-  );
-  const occupancyCards =
-    active === "comercial" || active === "comercial-operacional"
-      ? ["Ocupação do mês atual", "Ocupação do mês seguinte", "Ocupação do mês +2"].map(
-          (label, index) => {
-            const occupancyMonth = new Date(
-              Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + index, 1),
-            )
-              .toISOString()
-              .slice(0, 7);
-            const monthName = new Date(`${occupancyMonth}-01T00:00:00Z`)
-              .toLocaleDateString("pt-BR", { month: "long", timeZone: "UTC" })
-              .replace(/^./, (c) => c.toUpperCase());
-            const month = occCards?.months.find((item) => item.month === occupancyMonth);
-            // Mesmo mês do ano anterior (os cards carregam 13 meses para trás).
-            const yearAgoMonthKey = new Date(
-              Date.UTC(now.getUTCFullYear() - 1, now.getUTCMonth() + index, 1),
-            )
-              .toISOString()
-              .slice(0, 7);
-            const yearAgoMonth = occCards?.months.find((item) => item.month === yearAgoMonthKey);
-            const occupancyRate = month?.rate;
-            const occupancyVariation =
-              month && yearAgoMonth ? (month.rate - yearAgoMonth.rate) * 100 : undefined;
-            const occupancyTarget = data?.goals.find(
-              (g) => g.seller_name === OCCUPANCY_GOAL && g.month === occupancyMonth,
-            )?.discount_goal;
-            return (
-              <KpiCard
-                key={label}
-                icon={CarFront}
-                label={`${label} (${monthName})`}
-                value={occupancyRate === undefined ? "—" : pct(occupancyRate)}
-                hint={
-                  occupancyVariation === undefined
-                    ? undefined
-                    : comparisonPp(occupancyVariation, "ano anterior")
-                }
-                compact
-                aligned
-                help={
-                  "Percentual de ocupação da frota prevista para o mês, comparado com o mesmo mês do ano anterior.\nA meta vem da aba Metas."
-                }
-                calc={
-                  occupancyRate === undefined
-                    ? undefined
-                    : `Ocupação de ${occupancyMonth.split("-").reverse().join("/")}: ${pct(occupancyRate)}${occupancyTarget ? ` (meta ${pct(occupancyTarget)})` : ""}`
-                }
-                goal={
-                  occupancyRate === undefined || !data
-                    ? undefined
-                    : {
-                        actual: occupancyRate,
-                        target: occupancyTarget,
-                        label: pct(occupancyTarget ?? 0),
-                        unit: "pp",
-                      }
-                }
-                className={occupancyCardClass}
-              />
-            );
-          },
-        )
-      : null;
-
   const selectedMonths = new Set<string>();
   for (
     const month = new Date(`${from.slice(0, 7)}-01T00:00:00Z`),
@@ -659,17 +276,126 @@ export function ComercialPage({
       };
     });
 
-  const Th = (props: { k: SortKey; label: string; left?: boolean; className?: string }) => (
-    <SortHeader {...props} help={COLUMN_HELP[props.label] ?? ""} sort={sort} onSort={setSort} />
-  );
+  // Gerencial: o período contra os mesmos dias do ano anterior.
+  const anoAnt = view?.monthlyKpisPreviousYear ?? [];
+  const somaAnt = (key: "faturamento" | "reservas" | "oportunidades") =>
+    anoAnt.length ? anoAnt.reduce((t, m) => t + m[key], 0) : undefined;
+  const fatAnt = somaAnt("faturamento");
+  const resAnt = somaAnt("reservas");
+  const oppAnt = somaAnt("oportunidades");
+  const media = (v: (number | undefined)[]) =>
+    v.length && v.every((x) => x !== undefined)
+      ? (v as number[]).reduce((t, x) => t + x, 0) / v.length
+      : undefined;
+  const porMes = (
+    props: Omit<Parameters<typeof MonthlyBarChart>[0], "data">,
+    dados: object[] = monthlyKpis,
+  ) => (dados.length > 1 ? <MonthlyBarChart solto data={dados} {...props} /> : undefined);
+  const anoPassado: LinhaAnoPassado[] = [
+    {
+      nome: "Faturamento",
+      atual: k?.faturamento,
+      anterior: fatAnt,
+      fmt: brl,
+      grafico: porMes({
+        title: "Faturamento mensal",
+        formula: "Soma do rack rate das reservas do mês",
+        dataKey: "faturamento",
+        valueName: "Faturamento",
+        formatter: brl,
+        currencyAxis: true,
+        comparisonKey: "yearAgoRevenue",
+      }),
+    },
+    {
+      nome: "Reservas",
+      atual: k?.reservas,
+      anterior: resAnt,
+      fmt: (v) => v.toLocaleString("pt-BR"),
+      grafico: porMes({
+        title: "Reservas mensais",
+        formula: "Reservas confirmadas criadas no mês",
+        dataKey: "reservas",
+        valueName: "Reservas",
+        formatter: (v) => v.toLocaleString("pt-BR"),
+        integerAxis: true,
+        comparisonKey: "yearAgoReservations",
+      }),
+    },
+    {
+      nome: "Ticket médio",
+      atual: k?.ticket,
+      anterior: fatAnt !== undefined && resAnt ? fatAnt / resAnt : undefined,
+      fmt: brl,
+      grafico: porMes({
+        title: "Ticket médio mensal",
+        formula: "Faturamento ÷ reservas do mês",
+        dataKey: "ticket",
+        valueName: "Ticket médio",
+        formatter: brl,
+        currencyAxis: true,
+        comparisonKey: "yearAgoTicket",
+      }),
+    },
+    {
+      nome: "Conversão",
+      atual: k?.conversao,
+      anterior: resAnt !== undefined && oppAnt ? resAnt / oppAnt : undefined,
+      fmt: pct,
+      modo: "pp",
+      grafico: porMes({
+        title: "Taxa de conversão mensal",
+        formula: "Reservas ÷ oportunidades do mês",
+        dataKey: "conversao",
+        valueName: "Conversão",
+        formatter: pct,
+        comparisonKey: "yearAgoConversion",
+      }),
+    },
+    {
+      nome: "Desconto médio",
+      atual: k?.descontoPct,
+      anterior:
+        k && k.descontoYearDiff != null ? k.descontoPct - k.descontoYearDiff / 100 : undefined,
+      fmt: pct,
+      modo: "pp",
+      invert: true,
+      grafico: porMes({
+        title: "Desconto médio mensal",
+        formula: "Desconto ÷ (valor cobrado + desconto) do mês",
+        dataKey: "descontoPct",
+        valueName: "Desconto médio",
+        formatter: pct,
+        percentageAxis: true,
+        comparisonKey: "yearAgoDiscount",
+        lowerIsBetter: true,
+      }),
+    },
+    {
+      // shortcut: média simples dos meses do recorte, sem pesar pelo tamanho da frota.
+      nome: "Ocupação",
+      atual: media(occupancyComparisons.map((m) => m.rate)),
+      anterior: media(occupancyComparisons.map((m) => m.yearAgoRate)),
+      fmt: pct,
+      modo: "pp",
+      grafico: porMes(
+        {
+          title: "Taxa de ocupação mensal",
+          formula: "Dias de aluguel dos veículos ÷ dias de frota disponíveis no mês",
+          dataKey: "rate",
+          valueName: "Ocupação",
+          formatter: pct,
+          comparisonKey: "yearAgoRate",
+        },
+        occupancyComparisons,
+      ),
+    },
+  ];
 
   return (
     <div className="flex min-h-screen flex-col bg-background lg:flex-row">
       <main className="min-w-0 flex-1 overflow-x-hidden">
-        <header
-          className={`flex flex-wrap items-end justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5 ${operacional ? "mx-auto max-w-[1360px]" : "border-b border-border"}`}
-          style={operacional ? undefined : { background: "var(--gradient-brand)" }}
-        >
+        <header className="mx-auto flex max-w-[1360px] flex-wrap items-end justify-between gap-4 px-4 py-4 sm:px-6 sm:py-5">
           <div>
             <h1 className="text-xl font-semibold text-foreground sm:text-2xl">{title}</h1>
             <p className="text-sm text-foreground/70">
@@ -700,9 +426,7 @@ export function ComercialPage({
           </div>
         </header>
 
-        <div
-          className={`space-y-6 p-4 sm:p-6 ${operacional ? "mx-auto max-w-[1360px] sm:pt-2" : ""}`}
-        >
+        <div className="mx-auto max-w-[1360px] space-y-6 p-4 sm:p-6 sm:pt-2">
           {
             <div className="flex gap-2">
               <Button
@@ -750,7 +474,7 @@ export function ComercialPage({
                 {error ? FALHOU : "Carregando metas…"}
               </Card>
             )
-          ) : operacional ? (
+          ) : (
             <PainelOperacional
               // Sem a origem dos leads as agências ainda entram na conta: espera para não piscar número errado.
               kpis={leadOrigins || originsError ? k : undefined}
@@ -795,364 +519,29 @@ export function ComercialPage({
               }}
               falhou={!!error}
             >
+              {operacional ? null : (
+                <>
+                  <ContraAnoPassado linhas={anoPassado} />
+                  <MonthlyBarChart
+                    solto
+                    title="Faturamento do período por mês de retirada"
+                    data={view?.revenueByPickupMonth ?? []}
+                    dataKey="faturamento"
+                    valueName="Faturamento"
+                    formatter={brl}
+                    currencyAxis
+                    calc={
+                      view
+                        ? `${brl(view.revenueByPickupMonth.reduce((sum, m) => sum + m.faturamento, 0))} em ${view.revenueByPickupMonth.reduce((sum, m) => sum + m.reservas, 0).toLocaleString("pt-BR")} reservas criadas no período: ${view.revenueByPickupMonth.map((m) => `${m.mes} ${brl(m.faturamento)}`).join(" + ") || "sem reservas"}`
+                        : undefined
+                    }
+                  />
+                </>
+              )}
               {view?.revenueBreakdown ? (
                 <RevenueBreakdownChart data={view.revenueBreakdown} solto />
               ) : null}
             </PainelOperacional>
-          ) : (
-            <>
-              <SectionHeading
-                title="Resultado do período"
-                hint="Faturamento, ticket e desconto comparados com a meta do mês."
-              />
-              <section className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
-                <div className="space-y-4">
-                  {revenueCard}
-                  <GoalChart
-                    title="Receita provisionada"
-                    subtitle="Alcançado vs. meta"
-                    data={goalRows}
-                    h={chartH}
-                    a="faturamento"
-                    b="revenueGoal"
-                    fmt={brl}
-                    expandable
-                    showAttainment
-                  />
-                </div>
-                <div className="space-y-4">
-                  {ticketCard}
-                  <GoalChart
-                    title="Ticket médio"
-                    subtitle="Alcançado vs. meta"
-                    data={goalRows}
-                    h={chartH}
-                    a="ticket"
-                    b="ticketGoal"
-                    fmt={brl}
-                    expandable
-                    deltaMode="higher"
-                  />
-                </div>
-                <div className="space-y-4">
-                  {discountCard}
-                  <GoalChart
-                    title="Desconto médio (%)"
-                    subtitle="Alcançado vs. limite"
-                    data={goalRows}
-                    h={chartH}
-                    a="descontoPct"
-                    b="discountGoal"
-                    bLabel="Limite"
-                    fmt={pct}
-                    expandable
-                    deltaMode="lower"
-                  />
-                </div>
-              </section>
-              {occupancyCards ? (
-                <>
-                  <SectionHeading
-                    title="Ocupação da frota"
-                    hint="Mês atual e os dois seguintes, contra o mesmo mês do ano passado."
-                  />
-                  <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                    {occupancyCards}
-                  </section>
-                </>
-              ) : null}
-              <SectionHeading
-                title="Funil e acompanhamento"
-                hint="Oportunidades, conversão e tarefas que precisam de atenção da equipe."
-              />
-              <section className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
-                <div className="space-y-4">
-                  {opportunityCard}
-                  <OpportunitySellerChart
-                    data={opportunityRows}
-                    height={operationalSellerChartHeight}
-                    loading={isLoading && !error}
-                    failed={!!error}
-                    compare
-                    expandable
-                  />
-                </div>
-                <div className="space-y-4">
-                  {noTaskCard}
-                  <NoTaskBySellerChart
-                    data={noTaskRows}
-                    loading={!activeOppsData && !error}
-                    failed={!!error}
-                    height={operationalSellerChartHeight}
-                    expandable
-                  />
-                </div>
-                <div className="space-y-4">
-                  {conversionCard}
-                  <OpportunitySellerChart
-                    data={allTimeOpportunityRows}
-                    height={operationalSellerChartHeight}
-                    loading={isLoading && !error}
-                    failed={!!error}
-                    expandable
-                    onSelect={(key) => {
-                      if (key === "__none") setNoSellerOpen(true);
-                    }}
-                  />
-                </div>
-                <div className="md:col-span-2 xl:col-span-3">
-                  <NoTaskBySellerChart
-                    totalLabel="Oportunidades com tarefa em atraso"
-                    onTotalClick={() => setOverdueOpen(true)}
-                    data={overdueRows}
-                    loading={!activeOppsData && !error}
-                    failed={!!error}
-                    height={operationalSellerChartHeight}
-                    expandable
-                    title="Oportunidades com tarefas em atraso por vendedor"
-                    metric="Com tarefa atrasada"
-                    color="var(--destructive)"
-                  />
-                </div>
-              </section>
-
-              {active === "comercial" ? (
-                <>
-                  <SectionHeading
-                    title="Ritmo diário por vendedor"
-                    hint="Como cada vendedor evoluiu dia a dia no período escolhido."
-                  />
-                  <SellerLineChart
-                    title="Oportunidades por vendedor por dia"
-                    data={view?.dailyOpportunitiesBySeller ?? []}
-                    series={view?.dailyOpportunityKeys ?? []}
-                    colorOf={sellerColor}
-                    loading={isLoading && !error}
-                    failed={!!error}
-                    expandable
-                  />
-                  <SellerLineChart
-                    title="Valor fechado por vendedor por dia"
-                    subtitle="Cada linha representa um vendedor por dia no período selecionado, pela data de criação da reserva."
-                    data={view?.dailyRevenueBySeller ?? []}
-                    series={view?.dailyRevenueKeys ?? []}
-                    colorOf={sellerColor}
-                    loading={isLoading && !error}
-                    failed={!!error}
-                    currency
-                    expandable
-                  />
-                </>
-              ) : null}
-
-              {active === "comercial" ? (
-                <SectionHeading
-                  title="Histórico mensal"
-                  hint="Cada mês do período ao lado do mesmo mês do ano anterior."
-                />
-              ) : null}
-              {active === "comercial" ? (
-                <MonthlySwitcher
-                  options={[
-                    {
-                      label: "Ocupação",
-                      chart: (
-                        <MonthlyBarChart
-                          title="Taxa de ocupação mensal"
-                          formula="Dias de aluguel dos veículos ÷ dias de frota disponíveis no mês"
-                          data={occupancyComparisons}
-                          dataKey="rate"
-                          valueName="Ocupação"
-                          formatter={pct}
-                          comparisonKey="yearAgoRate"
-                        />
-                      ),
-                    },
-                    {
-                      label: "Conversão",
-                      chart: (
-                        <MonthlyBarChart
-                          title="Taxa de conversão mensal"
-                          formula="Reservas ÷ oportunidades do mês"
-                          data={monthlyKpis}
-                          dataKey="conversao"
-                          valueName="Conversão"
-                          formatter={pct}
-                          comparisonKey="yearAgoConversion"
-                        />
-                      ),
-                    },
-                    {
-                      label: "Faturamento",
-                      chart: (
-                        <MonthlyBarChart
-                          title="Faturamento mensal"
-                          formula="Soma do rack rate das reservas do mês"
-                          data={monthlyKpis}
-                          dataKey="faturamento"
-                          valueName="Faturamento"
-                          formatter={brl}
-                          currencyAxis
-                          comparisonKey="yearAgoRevenue"
-                        />
-                      ),
-                    },
-                    {
-                      label: "Reservas",
-                      chart: (
-                        <MonthlyBarChart
-                          title="Reservas mensais"
-                          formula="Reservas confirmadas criadas no mês"
-                          data={monthlyKpis}
-                          dataKey="reservas"
-                          valueName="Reservas"
-                          formatter={(value) => value.toLocaleString("pt-BR")}
-                          integerAxis
-                          comparisonKey="yearAgoReservations"
-                        />
-                      ),
-                    },
-                    {
-                      label: "Ticket médio",
-                      chart: (
-                        <MonthlyBarChart
-                          title="Ticket médio mensal"
-                          formula="Faturamento ÷ reservas do mês"
-                          data={monthlyKpis}
-                          dataKey="ticket"
-                          valueName="Ticket médio"
-                          formatter={brl}
-                          currencyAxis
-                          comparisonKey="yearAgoTicket"
-                        />
-                      ),
-                    },
-                    {
-                      label: "Desconto médio",
-                      chart: (
-                        <MonthlyBarChart
-                          title="Desconto médio mensal"
-                          formula="Desconto ÷ (valor cobrado + desconto) do mês"
-                          data={monthlyKpis}
-                          dataKey="descontoPct"
-                          valueName="Desconto médio"
-                          formatter={pct}
-                          percentageAxis
-                          comparisonKey="yearAgoDiscount"
-                          lowerIsBetter
-                        />
-                      ),
-                    },
-                  ]}
-                />
-              ) : null}
-
-              {active === "comercial" ? (
-                <MonthlyBarChart
-                  title="Faturamento do período por mês de retirada"
-                  data={view?.revenueByPickupMonth ?? []}
-                  dataKey="faturamento"
-                  valueName="Faturamento"
-                  formatter={brl}
-                  currencyAxis
-                  calc={
-                    view
-                      ? `${brl(view.revenueByPickupMonth.reduce((sum, m) => sum + m.faturamento, 0))} em ${view.revenueByPickupMonth.reduce((sum, m) => sum + m.reservas, 0).toLocaleString("pt-BR")} reservas criadas no período: ${view.revenueByPickupMonth.map((m) => `${m.mes} ${brl(m.faturamento)}`).join(" + ") || "sem reservas"}`
-                      : undefined
-                  }
-                />
-              ) : null}
-
-              {view?.revenueBreakdown ? (
-                <RevenueBreakdownChart data={view.revenueBreakdown} />
-              ) : null}
-
-              <SectionHeading
-                title="Equipe"
-                hint="Números de cada vendedor no período. Clique no título da coluna para ordenar."
-              />
-              <Card className="overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <h2 className="text-sm font-semibold text-foreground">
-                        Detalhamento por vendedor
-                      </h2>
-                      {tableRows.length ? (
-                        <InfoPopover
-                          icon={Calculator}
-                          ariaLabel="Cálculo do detalhamento por vendedor com os dados do período"
-                          text={detailCalc}
-                        />
-                      ) : null}
-                      <InfoPopover
-                        icon={CircleHelp}
-                        ariaLabel="O que é o detalhamento por vendedor"
-                        text={
-                          'Resumo de tarefas, reservas e valor fechado de cada vendedor no período.\nCada coluna tem o seu próprio "?". Clique no título da coluna para ordenar.'
-                        }
-                      />
-                    </div>
-                  </div>
-                  <div className="relative">
-                    <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-                    <Input
-                      placeholder="Buscar vendedor"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      className="h-9 w-56 pl-8"
-                    />
-                  </div>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[1000px] text-sm">
-                    <thead className="bg-secondary/60 text-xs text-muted-foreground">
-                      <tr>
-                        <Th k="name" label="Vendedor" left className="pl-5" />
-                        <Th k="oportunidades" label="Oportunidades" />
-                        <Th k="tasksTotal" label="Tarefas totais" />
-                        <Th k="overdue" label="Atrasadas" />
-                        <Th k="done" label="Concluídas" />
-                        <Th k="noTask" label="Sem tarefa" />
-                        <Th k="reservas" label="Reservas" />
-                        <Th k="conversao" label="Conversão" />
-                        <Th k="ticket" label="Ticket médio" />
-                        <Th k="faturamento" label="Valor fechado" className="pr-5" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tableRows.map((r) => (
-                        <tr key={r.key} className="border-t border-border/60">
-                          <td className="py-3 pl-5 pr-3 font-medium text-foreground">{r.name}</td>
-                          <td className="px-3 py-3 text-right">
-                            {r.oportunidades.toLocaleString("pt-BR")}
-                          </td>
-                          <td className="px-3 py-3 text-right">{r.tasksTotal}</td>
-                          <td className="px-3 py-3 text-right">{r.overdue}</td>
-                          <td className="px-3 py-3 text-right">{r.done}</td>
-                          <td className="px-3 py-3 text-right">{r.noTask}</td>
-                          <td className="px-3 py-3 text-right">{r.reservas}</td>
-                          <td className="px-3 py-3 text-right">
-                            {r.key === "venda_direta" ? "—" : pct(r.conversao)}
-                          </td>
-                          <td className="px-3 py-3 text-right">{brl(r.ticket)}</td>
-                          <td className="py-3 pl-3 pr-5 text-right font-medium text-foreground">
-                            {brl(r.faturamento)}
-                          </td>
-                        </tr>
-                      ))}
-                      {!tableRows.length ? (
-                        <tr>
-                          <td colSpan={10} className="px-5 py-10 text-center text-muted-foreground">
-                            {error ? FALHOU : isLoading ? "Carregando…" : "Nenhum dado no período."}
-                          </td>
-                        </tr>
-                      ) : null}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-            </>
           )}
         </div>
       </main>
@@ -1266,7 +655,9 @@ function MonthlyBarChart({
   lowerIsBetter = false,
   calc,
   formula,
+  solto = false,
 }: {
+  solto?: boolean;
   title: string;
   data: object[];
   calc?: string | undefined;
@@ -1301,6 +692,7 @@ function MonthlyBarChart({
     formula && monthLines.length ? `${formula}\n${monthLines.join("\n")}` : undefined;
   return (
     <ExpandableChartPanel
+      solto={solto}
       title={title}
       calc={calc ?? autoCalc}
       expandable
@@ -1386,430 +778,6 @@ function MonthlyBarChart({
   );
 }
 
-/** Rótulo ao lado da barra, com a mesma fonte e cor do gráfico de Receita provisionada. */
-const barSideLabel =
-  (texts: string[]) =>
-  (props: {
-    x?: number | string | undefined;
-    y?: number | string | undefined;
-    width?: number | string | undefined;
-    height?: number | string | undefined;
-    index?: number | undefined;
-  }) => {
-    const text = texts[props.index ?? -1];
-    if (!text) return null;
-    return (
-      <text
-        x={Number(props.x) + Number(props.width) + 6}
-        y={Number(props.y) + Number(props.height) / 2}
-        dominantBaseline="central"
-        fontSize={11}
-        fontWeight={600}
-        fill="currentColor"
-        className="text-foreground"
-      >
-        {text}
-      </text>
-    );
-  };
-
-function OpportunitySellerChart({
-  data,
-  height,
-  loading,
-  failed = false,
-  compare = false,
-  expandable = true,
-  onSelect,
-}: {
-  data: (Pick<SellerRow, "name" | "oportunidades" | "reservas"> & { selectKey?: string })[];
-  /** Clique numa barra abre o detalhamento (nome do vendedor, "__all" ou "__none"). */
-  onSelect?: ((key: string) => void) | undefined;
-  height: number;
-  loading: boolean;
-  failed?: boolean;
-  compare?: boolean;
-  expandable?: boolean;
-}) {
-  const totalOpps = data.reduce((sum, row) => sum + row.oportunidades, 0);
-  const chartData = data.map((row) => ({
-    ...row,
-    sharePct: totalOpps ? pct(row.oportunidades / totalOpps) : "—",
-    reservasPct:
-      row.oportunidades && row.selectKey !== "__none" ? pct(row.reservas / row.oportunidades) : "—",
-  }));
-  const calcLines = data.map((row) =>
-    compare
-      ? `${row.name}: ${row.reservas.toLocaleString("pt-BR")} reservas ÷ ${row.oportunidades.toLocaleString("pt-BR")} oportunidades = ${row.oportunidades ? pct(row.reservas / row.oportunidades) : "—"}`
-      : `${row.name}: ${row.oportunidades.toLocaleString("pt-BR")} ÷ ${totalOpps.toLocaleString("pt-BR")} = ${totalOpps ? pct(row.oportunidades / totalOpps) : "—"} do total`,
-  );
-  return (
-    <ExpandableChartPanel
-      calc={calcLines.length ? calcLines.join("\n") : undefined}
-      title={compare ? "Oportunidades vs. reservas por vendedor" : "Oportunidades por vendedor"}
-      subtitle={
-        compare
-          ? "Oportunidades e conversão em reservas por vendedor."
-          : "Leads ativos na base (sem ganhos e perdidos), sem filtro de datas."
-      }
-      expandable={expandable}
-      render={(expanded) =>
-        data.length ? (
-          <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : height, minHeight: 0 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={chartData}
-                layout="vertical"
-                margin={{ top: 10, right: 56, left: 0, bottom: 8 }}
-              >
-                <CartesianGrid stroke="var(--border)" />
-                <XAxis type="number" {...axis} allowDecimals={false} />
-                <YAxis
-                  type="category"
-                  dataKey="name"
-                  width={sellerAxisWidth(data)}
-                  tickFormatter={axisName}
-                  {...axis}
-                />
-                <Tooltip
-                  contentStyle={tooltipStyle}
-                  content={({ active, payload }) => {
-                    const row = active
-                      ? (payload?.[0]?.payload as (typeof chartData)[number] | undefined)
-                      : undefined;
-                    if (!row) return null;
-                    return (
-                      <div style={tooltipStyle} className="px-3 py-2 text-sm">
-                        <div className="font-medium">{row.name}</div>
-                        <div>Oportunidades: {row.oportunidades.toLocaleString("pt-BR")}</div>
-                        <div>% do total de oportunidades: {row.sharePct}</div>
-                        {compare ? (
-                          <div>Reservas concluídas: {row.reservas.toLocaleString("pt-BR")}</div>
-                        ) : null}
-                        {compare ? <div>Taxa de conversão: {row.reservasPct}</div> : null}
-                      </div>
-                    );
-                  }}
-                />
-                <Bar
-                  isAnimationActive={false}
-                  dataKey="oportunidades"
-                  name="Oportunidades"
-                  fill={CHART_PRIMARY}
-                  radius={[0, 4, 4, 0]}
-                  {...(onSelect
-                    ? {
-                        cursor: "pointer",
-                        onClick: (entry: { payload?: { name: string; selectKey?: string } }) =>
-                          entry.payload && onSelect(entry.payload.selectKey ?? entry.payload.name),
-                      }
-                    : {})}
-                >
-                  <LabelList
-                    dataKey="sharePct"
-                    content={barSideLabel(chartData.map((r) => r.sharePct))}
-                  />
-                </Bar>
-                {compare ? (
-                  <Bar
-                    isAnimationActive={false}
-                    dataKey="reservas"
-                    name="Reservas concluídas"
-                    fill={CHART_SECONDARY}
-                    radius={[0, 4, 4, 0]}
-                    {...(onSelect
-                      ? {
-                          cursor: "pointer",
-                          onClick: (entry: { payload?: { name: string; selectKey?: string } }) =>
-                            entry.payload &&
-                            onSelect(entry.payload.selectKey ?? entry.payload.name),
-                        }
-                      : {})}
-                  >
-                    <LabelList
-                      dataKey="reservasPct"
-                      content={barSideLabel(chartData.map((r) => r.reservasPct))}
-                    />
-                  </Bar>
-                ) : null}
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <div
-            className="mt-4 flex items-center justify-center text-sm text-muted-foreground"
-            style={{ height: expanded ? "70vh" : height }}
-          >
-            {failed ? FALHOU : loading ? "Carregando..." : "Nenhuma oportunidade no período."}
-          </div>
-        )
-      }
-    />
-  );
-}
-
-function NoTaskBySellerChart({
-  data,
-  height,
-  expandable = true,
-  title = "Oportunidades sem tarefas por vendedor",
-  metric = "Sem tarefas",
-  color = CHART_PRIMARY,
-  loading = false,
-  failed = false,
-  totalLabel,
-  onTotalClick,
-}: {
-  totalLabel?: string;
-  onTotalClick?: () => void;
-  data: Pick<SellerRow, "name" | "noTask">[];
-  height: number;
-  expandable?: boolean;
-  title?: string;
-  metric?: string;
-  color?: string;
-  loading?: boolean;
-  failed?: boolean;
-}) {
-  const total = data.reduce((sum, row) => sum + row.noTask, 0);
-  const chartData = data.map((row) => ({
-    ...row,
-    sharePct: total ? pct(row.noTask / total) : "—",
-  }));
-  const calcLines = data.map(
-    (row) =>
-      `${row.name}: ${row.noTask.toLocaleString("pt-BR")} ÷ ${total.toLocaleString("pt-BR")} = ${total ? pct(row.noTask / total) : "—"} do total`,
-  );
-  return (
-    <ExpandableChartPanel
-      calc={calcLines.length ? calcLines.join("\n") : undefined}
-      title={title}
-      subtitle="Leads ativos na base (sem ganhos e perdidos), sem filtro de datas."
-      expandable={expandable}
-      render={(expanded) =>
-        data.length ? (
-          <>
-            {totalLabel ? (
-              <button
-                type="button"
-                onClick={onTotalClick}
-                className="mt-3 flex items-baseline gap-3 rounded-lg border border-border/60 px-4 py-2 text-left hover:bg-muted/30"
-              >
-                <span className="text-3xl font-semibold text-foreground">
-                  {total.toLocaleString("pt-BR")}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {totalLabel} · soma dos vendedores
-                </span>
-              </button>
-            ) : null}
-            <div
-              className="mt-4 w-full"
-              style={{ height: expanded ? "70vh" : height, minHeight: 0 }}
-            >
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={chartData}
-                  layout="vertical"
-                  margin={{ top: 10, right: 56, left: 0, bottom: 8 }}
-                >
-                  <CartesianGrid stroke="var(--border)" />
-                  <XAxis type="number" {...axis} allowDecimals={false} />
-                  <YAxis
-                    type="category"
-                    dataKey="name"
-                    width={sellerAxisWidth(data)}
-                    tickFormatter={axisName}
-                    {...axis}
-                  />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    content={({ active, payload }) => {
-                      const row = active
-                        ? (payload?.[0]?.payload as (typeof chartData)[number] | undefined)
-                        : undefined;
-                      if (!row) return null;
-                      return (
-                        <div style={tooltipStyle} className="px-3 py-2 text-sm">
-                          <div className="font-medium">{row.name}</div>
-                          <div>
-                            {metric}: {row.noTask.toLocaleString("pt-BR")}
-                          </div>
-                          <div>% do total: {row.sharePct}</div>
-                        </div>
-                      );
-                    }}
-                  />
-                  <Bar
-                    isAnimationActive={false}
-                    dataKey="noTask"
-                    name={metric}
-                    fill={color}
-                    radius={[0, 4, 4, 0]}
-                  >
-                    <LabelList
-                      dataKey="sharePct"
-                      content={barSideLabel(chartData.map((r) => r.sharePct))}
-                    />
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </>
-        ) : (
-          <div
-            className="mt-4 flex items-center justify-center text-sm text-muted-foreground"
-            style={{ height: expanded ? "70vh" : height }}
-          >
-            {failed ? FALHOU : loading ? "Carregando..." : "Nenhuma oportunidade encontrada."}
-          </div>
-        )
-      }
-    />
-  );
-}
-
-function SellerLineChart({
-  title,
-  subtitle = "Cada linha representa um vendedor por dia no período selecionado.",
-  data,
-  dataKey = "dia",
-  series,
-  colorOf,
-  loading = false,
-  failed = false,
-  currency = false,
-  expandable = true,
-}: {
-  title: string;
-  subtitle?: string;
-  data: Record<string, string | number>[];
-  dataKey?: string;
-  series: string[];
-  colorOf: (name: string) => string;
-  loading?: boolean;
-  failed?: boolean;
-  currency?: boolean;
-  expandable?: boolean;
-}) {
-  const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(() => new Set());
-  const toggleSeries = (name: string) =>
-    setHiddenSeries((current) => {
-      const next = new Set(current);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-
-  const seriesTotals = series.map((name) => ({
-    name,
-    total: data.reduce((sum, row) => sum + (Number(row[name]) || 0), 0),
-  }));
-  const grandTotal = seriesTotals.reduce((sum, item) => sum + item.total, 0);
-  const fmtTotal = (v: number) => (currency ? brl(v) : v.toLocaleString("pt-BR"));
-  const lineCalc = seriesTotals.length
-    ? `Soma dos dias do período por vendedor:\n${seriesTotals.map((item) => `${item.name}: ${fmtTotal(item.total)}`).join("\n")}\nTotal: ${fmtTotal(grandTotal)}`
-    : undefined;
-  return (
-    <ExpandableChartPanel
-      title={title}
-      subtitle={subtitle}
-      calc={lineCalc}
-      expandable={expandable}
-      render={(expanded) =>
-        data.length && series.length ? (
-          <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : 348, minHeight: 0 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data} margin={{ top: 8, right: 24, left: 0, bottom: 8 }}>
-                <CartesianGrid stroke="var(--border)" />
-                <XAxis dataKey={dataKey} {...axis} minTickGap={8} />
-                <YAxis
-                  {...axis}
-                  allowDecimals={!currency}
-                  tickFormatter={(value: number) =>
-                    currency ? usdAxis(value) : value.toLocaleString("pt-BR")
-                  }
-                />
-                <Tooltip
-                  content={({ active, payload, label }) => {
-                    if (!active || !payload?.length) return null;
-                    const fmt = (value: number) =>
-                      currency ? brl(value) : value.toLocaleString("pt-BR");
-                    const items = [...payload].sort(
-                      (a, b) => Number(b.value ?? 0) - Number(a.value ?? 0),
-                    );
-                    const total = items.reduce((sum, item) => sum + Number(item.value ?? 0), 0);
-                    return (
-                      <div style={tooltipStyle} className="px-3 py-2 text-sm">
-                        <p className="mb-1 font-semibold text-foreground">{label}</p>
-                        {items.map((item) => (
-                          <p key={String(item.name)} className="flex items-center gap-1.5">
-                            <span
-                              className="size-2 rounded-full"
-                              style={{ background: item.color }}
-                              aria-hidden
-                            />
-                            {item.name}: {fmt(Number(item.value ?? 0))}
-                          </p>
-                        ))}
-                        <p className="mt-1 border-t border-border pt-1 font-semibold text-foreground">
-                          Total: {fmt(total)}
-                        </p>
-                      </div>
-                    );
-                  }}
-                />
-                <Legend
-                  content={({ payload }) => (
-                    <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 pt-2">
-                      {payload?.map((entry) => {
-                        const name = String(entry.value ?? "");
-                        const hidden = hiddenSeries.has(name);
-                        return (
-                          <button
-                            key={name}
-                            type="button"
-                            aria-label={`${hidden ? "Exibir" : "Ocultar"} ${name}`}
-                            aria-pressed={!hidden}
-                            className={`inline-flex min-h-6 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground ${hidden ? "opacity-50" : ""}`}
-                            onClick={() => toggleSeries(name)}
-                          >
-                            <span className="h-0.5 w-4" style={{ background: colorOf(name) }} />
-                            <span className={hidden ? "line-through" : ""}>{name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                />
-                {series.map((name) => (
-                  <Line
-                    isAnimationActive={false}
-                    key={name}
-                    type="linear"
-                    // Dia sem registro é zero: sem isso a linha some e o dia isolado não aparece.
-                    dataKey={(row: Record<string, string | number>) => Number(row[name] ?? 0)}
-                    name={name}
-                    stroke={colorOf(name)}
-                    strokeWidth={2}
-                    dot={false}
-                    activeDot={{ r: 4 }}
-                    hide={hiddenSeries.has(name)}
-                  />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <div className="mt-4 flex h-64 items-center justify-center text-sm text-muted-foreground">
-            {failed ? FALHOU : loading ? "Carregando..." : "Nenhum dado no período."}
-          </div>
-        )
-      }
-    />
-  );
-}
-
 const CHART_HELP: Record<string, string> = {
   "Faturamento do período por mês de retirada":
     'Reservas confirmadas criadas no período selecionado, com o faturamento (rack rate) somado pelo mês em que o cliente retira o carro.\nMostra para quando foi o faturamento gerado agora. Reservas sem data de retirada ficam em "Sem data".',
@@ -1843,20 +811,6 @@ const CHART_HELP: Record<string, string> = {
     "Oportunidades ativas sem nenhuma tarefa cadastrada, por vendedor, sem filtro de datas.",
   "Faturamento mensal por componente (Time Comercial)":
     "Faturamento dos últimos 13 meses separado em Rack Rate, Taxas Diversas e Cobranças Adicionais.",
-};
-
-const COLUMN_HELP: Record<string, string> = {
-  Vendedor: "Responsável pela oportunidade ou reserva.",
-  Oportunidades: "Oportunidades criadas no período para o vendedor.",
-  "Tarefas totais": "Total de tarefas das oportunidades do vendedor.",
-  Atrasadas:
-    'Tarefas criadas no período, de responsabilidade do vendedor, ainda abertas e com prazo (data e hora) vencido. O gráfico "Oportunidades com tarefas em atraso" conta oportunidades abertas com tarefa atrasada, de qualquer período, por isso os números são diferentes.',
-  Concluídas: "Tarefas já concluídas.",
-  "Sem tarefa": "Oportunidades ativas do vendedor sem nenhuma tarefa.",
-  Reservas: "Reservas criadas no período.",
-  Conversão: "Reservas ÷ oportunidades.",
-  "Ticket médio": "Valor fechado ÷ reservas.",
-  "Valor fechado": "Soma do rack rate das reservas do período.",
 };
 
 function ExpandableChartPanel({
@@ -1932,162 +886,6 @@ function ExpandableChartPanel({
         </Dialog>
       ) : null}
     </Card>
-  );
-}
-
-/** Nome curto para o eixo: só o primeiro nome quando o nome é longo (o tooltip mostra o nome completo). */
-const axisName = (name: string) => (name.length > 12 ? (name.split(" ")[0] ?? name) : name);
-
-function sellerAxisWidth(data: Pick<SellerRow, "name">[], maxWidth = 130) {
-  const longestName = data.reduce((length, row) => Math.max(length, axisName(row.name).length), 0);
-  return Math.min(maxWidth, Math.max(52, Math.ceil(longestName * 6.5 + 14)));
-}
-
-function GoalChart({
-  title,
-  subtitle,
-  data,
-  h,
-  a,
-  b,
-  bLabel = "Meta",
-  fmt,
-  expandable = true,
-  showAttainment = false,
-  deltaMode,
-}: {
-  title: string;
-  subtitle: string;
-  data: SellerRow[];
-  h: number;
-  a: keyof SellerRow;
-  b?: keyof SellerRow;
-  bLabel?: string;
-  fmt: (v: number) => string;
-  expandable?: boolean;
-  /** Mostra, ao lado da barra de cada vendedor, o % de atingimento (alcançado ÷ meta). */
-  showAttainment?: boolean;
-  /** Mostra a diferença (alcançado − meta) ao lado da barra, colorida: "higher" = maior é melhor; "lower" = menor é melhor. */
-  deltaMode?: "higher" | "lower";
-}) {
-  const showLabel = showAttainment || !!deltaMode;
-  // Metas que já são percentuais: diferença em pontos percentuais.
-  const fmtDelta = (actual: number, target: number) =>
-    a === "descontoPct"
-      ? formatPp(goalDeltaPp(actual, target) ?? 0)
-      : `${actual - target > 0 ? "+" : ""}${fmt(actual - target)}`;
-  const calcLines = b
-    ? data
-        .filter((row) => Number(row[a]) || Number(row[b]))
-        .map((row) => {
-          const actual = Number(row[a]);
-          const target = Number(row[b]);
-          const detail = showAttainment
-            ? target > 0
-              ? ` ÷ ${bLabel.toLowerCase()} ${fmt(target)} = ${pct(actual / target)}`
-              : ` (sem ${bLabel.toLowerCase()})`
-            : target > 0
-              ? ` vs. ${bLabel.toLowerCase()} ${fmt(target)} → ${fmtDelta(actual, target)}`
-              : ` (sem ${bLabel.toLowerCase()})`;
-          return `${row.name}: ${fmt(actual)}${detail}`;
-        })
-    : [];
-  return (
-    <ExpandableChartPanel
-      title={title}
-      subtitle={subtitle}
-      calc={calcLines.length ? calcLines.join("\n") : undefined}
-      expandable={expandable}
-      render={(expanded) => (
-        <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : h, minHeight: 0 }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={data}
-              layout="vertical"
-              margin={{
-                top: 10,
-                right: deltaMode ? 76 : showAttainment ? 56 : 24,
-                left: 0,
-                bottom: 8,
-              }}
-            >
-              <CartesianGrid stroke="var(--border)" />
-              <XAxis
-                type="number"
-                {...axis}
-                tickFormatter={(value: number) => {
-                  return a === "descontoPct" ? pct(value) : usdAxis(value);
-                }}
-              />
-              <YAxis
-                type="category"
-                dataKey="name"
-                width={sellerAxisWidth(data)}
-                tickFormatter={axisName}
-                {...axis}
-              />
-              <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => fmt(v)} />
-              <Legend {...legendProps} />
-              <Bar
-                isAnimationActive={false}
-                dataKey={a}
-                name="Alcançado"
-                fill={CHART_PRIMARY}
-                radius={[0, 4, 4, 0]}
-              >
-                {showLabel && b ? (
-                  <LabelList
-                    dataKey={a}
-                    content={(props) => {
-                      const row = data[props.index ?? -1];
-                      const goal = row ? Number(row[b]) : 0;
-                      if (!row || !(goal > 0)) return null;
-                      const value = (Number(row[a]) / goal) * 100;
-                      let text = `${value.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
-                      let color: string | undefined;
-                      if (deltaMode) {
-                        const delta = Number(row[a]) - goal;
-                        text = fmtDelta(Number(row[a]), goal);
-                        if (deltaMode === "higher")
-                          color =
-                            value >= 100
-                              ? CHART_PRIMARY
-                              : value < 50
-                                ? "var(--destructive)"
-                                : "var(--warning)";
-                        else color = delta <= 0 ? CHART_PRIMARY : "var(--destructive)";
-                      }
-                      return (
-                        <text
-                          x={Number(props.x) + Number(props.width) + 6}
-                          y={Number(props.y) + Number(props.height) / 2}
-                          dominantBaseline="central"
-                          fontSize={11}
-                          fontWeight={600}
-                          fill={color ?? "currentColor"}
-                          className={color ? undefined : "text-foreground"}
-                        >
-                          {text}
-                        </text>
-                      );
-                    }}
-                  />
-                ) : null}
-              </Bar>
-              {b ? (
-                <Bar
-                  isAnimationActive={false}
-                  dataKey={b}
-                  name={bLabel}
-                  fill={CHART_SECONDARY}
-                  radius={[0, 4, 4, 0]}
-                />
-              ) : null}
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-    />
   );
 }
 
