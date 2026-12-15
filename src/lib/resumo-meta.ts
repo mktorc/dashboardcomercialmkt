@@ -56,7 +56,7 @@ export function resumoMeta({
   // shortcut: ritmo linear do mês até hoje, só a partir do 3º dia, quando já há base.
   const passados = Number(hoje.slice(8, 10));
   const projecao =
-    to.slice(0, 7) === hoje.slice(0, 7) && passados >= 3
+    to >= hoje && to.slice(0, 7) === hoje.slice(0, 7) && passados >= 3
       ? (vendido / passados) * diasNoMes(to)
       : null;
   const base = `${brl(vendido)} vendidos de ${brl(meta)}.`;
