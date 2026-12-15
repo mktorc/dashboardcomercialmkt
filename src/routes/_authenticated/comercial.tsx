@@ -34,9 +34,11 @@ import { Button } from "@/components/ui/button";
 import {
   ContraAnoPassado,
   MereceAtencao,
+  SemanaASemana,
   type LinhaAnoPassado,
 } from "@/components/comercial/PainelGerencial";
 import { avisosComercial } from "@/lib/avisos-comercial";
+import { semanasComercial } from "@/lib/semanas-comercial";
 import { PainelOperacional } from "@/components/comercial/PainelOperacional";
 import { diasNoMes, nomeDoMes, serieAcumulada } from "@/lib/resumo-meta";
 import { GoalsPanel, GoalsReadOnly } from "@/components/comercial/GoalsBoard";
@@ -323,6 +325,18 @@ export function ComercialPage({
       yearAgoDiscount: antes[i]?.descontoPct,
     }));
   }, [hist, histOrigins, hoje]);
+  // Últimas 6 semanas, da mesma base do histórico (equipe operacional, sem agências).
+  const semanas = useMemo(
+    () =>
+      hist && histOrigins
+        ? semanasComercial(
+            keepNonAgencyOpps(hist.opportunities, histOrigins),
+            hist.reservations,
+            hoje,
+          )
+        : [],
+    [hist, histOrigins, hoje],
+  );
   const ocupacaoHistorico = (occHist?.months ?? [])
     .filter((m) => m.month >= inicioMesAntes(hoje, 11).slice(0, 7) && m.month <= hoje.slice(0, 7))
     .map((m) => ({
@@ -641,7 +655,14 @@ export function ComercialPage({
                 semVendedor: () => setNoSellerOpen(true),
               }}
               falhou={!!error}
-              avisos={operacional ? undefined : <MereceAtencao avisos={avisos} />}
+              avisos={
+                operacional ? undefined : (
+                  <>
+                    <MereceAtencao avisos={avisos} />
+                    <SemanaASemana semanas={semanas} />
+                  </>
+                )
+              }
             >
               {operacional ? null : (
                 <>

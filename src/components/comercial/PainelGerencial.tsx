@@ -1,7 +1,17 @@
 import { useState, type ReactNode } from "react";
-import { ChevronDown, Gauge, Inbox, Percent, TrendingDown } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Gauge,
+  Inbox,
+  Minus,
+  Percent,
+  TrendingDown,
+  TriangleAlert,
+} from "lucide-react";
 import { DeltaBadge, Titulo } from "@/components/dashboard/painel";
-import { brl } from "@/lib/analytics";
+import { brl, pct } from "@/lib/analytics";
+import { vereditoSemana, type Semana } from "@/lib/semanas-comercial";
 import type { AvisoComercial, TipoAviso } from "@/lib/avisos-comercial";
 import { cn } from "@/lib/utils";
 
@@ -128,7 +138,7 @@ export function MereceAtencao({ avisos }: { avisos: AvisoComercial[] }) {
     <section aria-label="Merece atenção">
       <Titulo
         ajuda={
-          "Só aparece o que foge do normal:\n• conversão de um vendedor ou da equipe que caiu além da oscilação comum, contra o período anterior;\n• vendedor que, no ritmo atual, fecha o mês abaixo de 85% da meta;\n• desconto médio acima do limite, com pelo menos 10 reservas;\n• entrada de oportunidades bem menor que no período anterior.\nA ordem é pelo dinheiro estimado em jogo."
+          "Só aparece o que foge do normal:\n• conversão de um vendedor ou da equipe que caiu além da oscilação comum, contra o período anterior;\n• vendedor cuja projeção do mês, no ritmo atual, fica abaixo de 85% da meta;\n• desconto médio acima do limite, com pelo menos 10 reservas;\n• entrada de oportunidades bem menor que no período anterior.\nA ordem é pelo dinheiro estimado em jogo."
         }
       >
         Merece atenção
@@ -172,6 +182,121 @@ export function MereceAtencao({ avisos }: { avisos: AvisoComercial[] }) {
           {todos ? "Mostrar só os principais" : `Mostrar todos (${avisos.length})`}
         </button>
       ) : null}
+    </section>
+  );
+}
+
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+
+/** Esta semana contra as anteriores: a conversão diz se a semana está boa ou ruim. */
+export function SemanaASemana({ semanas }: { semanas: Semana[] }) {
+  if (!semanas.length) return null;
+  const v = vereditoSemana(semanas);
+  const maior = Math.max(...semanas.map((s) => s.conversao), 0.0001);
+  const frase = v
+    ? {
+        pior: {
+          Icone: TriangleAlert,
+          cor: "text-warning",
+          texto: `Esta semana está pior: ${pct(v.p1)} das oportunidades viraram reserva, contra ${pct(v.p0)} nas 4 semanas anteriores.`,
+        },
+        melhor: {
+          Icone: Check,
+          cor: "text-success",
+          texto: `Esta semana está melhor: ${pct(v.p1)} das oportunidades viraram reserva, contra ${pct(v.p0)} nas 4 semanas anteriores.`,
+        },
+        normal: {
+          Icone: Minus,
+          cor: "text-muted-foreground",
+          texto: `Esta semana está dentro do normal: ${pct(v.p1)} de conversão, contra ${pct(v.p0)} nas 4 semanas anteriores.`,
+        },
+      }[v.tipo]
+    : null;
+  return (
+    <section aria-label="Semana a semana">
+      <Titulo
+        ajuda={
+          "Semanas de segunda a domingo, sempre as últimas 6, sem depender do período escolhido no topo.\nA semana só é chamada de melhor ou pior quando a conversão foge da oscilação comum contra as 4 semanas anteriores somadas. Com menos de 30 oportunidades na semana, não há veredito."
+        }
+      >
+        Semana a semana
+      </Titulo>
+      {frase ? (
+        <p className="mb-6 flex max-w-[80ch] items-start gap-2.5 text-lg font-semibold text-foreground">
+          <frase.Icone aria-hidden className={cn("mt-1 size-5 shrink-0", frase.cor)} />
+          {frase.texto}
+        </p>
+      ) : null}
+      <div className="-mx-4 overflow-x-auto">
+        <table className="w-full text-base">
+          <thead className="text-sm text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="py-2 pl-4 text-left font-medium">Semana</th>
+              <th className="px-3 py-2 text-right font-medium">Oportunidades</th>
+              <th className="hidden px-3 py-2 text-right font-medium sm:table-cell">Reservas</th>
+              <th className="px-3 py-2 text-left font-medium sm:w-[34%]">Conversão</th>
+              <th className="hidden py-2 pl-3 pr-4 text-right font-medium md:table-cell">
+                Faturamento
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {semanas.map((s, i) => (
+              <tr key={s.inicio} className={cn("border-b border-border/60", i === 0 && "bg-card")}>
+                <td className="py-4 pl-4 pr-2">
+                  <span className="block font-semibold text-foreground">
+                    {i === 0
+                      ? "Esta semana"
+                      : i === 1
+                        ? "Semana passada"
+                        : `${ddmm(s.inicio)}–${ddmm(s.fim)}`}
+                  </span>
+                  {i < 2 ? (
+                    <span className="text-sm text-muted-foreground">
+                      {ddmm(s.inicio)}–{ddmm(s.fim)}
+                      {s.parcial ? `, ${s.dias} ${s.dias === 1 ? "dia" : "dias"} até hoje` : ""}
+                    </span>
+                  ) : null}
+                </td>
+                <td className="px-3 py-4 text-right tabular-nums text-foreground">
+                  {s.oportunidades.toLocaleString("pt-BR")}
+                  <span className="block text-sm text-muted-foreground">
+                    {(s.oportunidades / s.dias).toLocaleString("pt-BR", {
+                      maximumFractionDigits: 0,
+                    })}{" "}
+                    por dia
+                  </span>
+                </td>
+                <td className="hidden px-3 py-4 text-right tabular-nums text-foreground sm:table-cell">
+                  {s.reservas.toLocaleString("pt-BR")}
+                </td>
+                <td className="px-3 py-4">
+                  <div className="flex items-center gap-3">
+                    <span className="w-14 shrink-0 text-right font-semibold tabular-nums text-foreground">
+                      {pct(s.conversao)}
+                    </span>
+                    <span
+                      aria-hidden
+                      className="hidden h-2.5 flex-1 rounded-full bg-muted sm:block"
+                    >
+                      <span
+                        className={cn(
+                          "block h-full rounded-full",
+                          i === 0 ? "bg-[var(--brand-vivid)]" : "bg-muted-foreground/50",
+                        )}
+                        style={{ width: `${(s.conversao / maior) * 100}%` }}
+                      />
+                    </span>
+                  </div>
+                </td>
+                <td className="hidden py-4 pl-3 pr-4 text-right tabular-nums text-foreground md:table-cell">
+                  {brl(s.faturamento)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

@@ -26,7 +26,7 @@ type Vendedor = Pick<
   | "discountGoal"
 >;
 
-/** Abaixo de 85% da meta a comissão cai para a faixa mais baixa. */
+/** Projeção abaixo de 85% da meta: longe o bastante para não ser só a oscilação do mês. */
 export const FAIXA_META = 0.85;
 /** Com poucas reservas, o desconto médio balança demais. */
 const MIN_RESERVAS_DESCONTO = 10;
@@ -87,7 +87,7 @@ export function avisosComercial({
           tipo: "ritmo",
           quem: v.name,
           texto: `neste ritmo, fecha ${ritmo.mes} em ${pct(projecao / v.revenueGoal)} da meta`,
-          detalhe: `Projeção de ${brl(projecao)} para a meta de ${brl(v.revenueGoal)}. Para chegar lá: ${brl((v.revenueGoal - v.faturamento) / restam)} por dia. Abaixo de 85% da meta, a comissão fica na faixa mais baixa.`,
+          detalhe: `Projeção de ${brl(projecao)} para a meta de ${brl(v.revenueGoal)}. Para chegar lá: ${brl((v.revenueGoal - v.faturamento) / restam)} por dia.`,
           emJogo: v.revenueGoal - projecao,
         });
       }
