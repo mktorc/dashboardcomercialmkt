@@ -264,8 +264,8 @@ describe("computeComercial", () => {
       "Thalita Lima",
     ]);
     expect(view.kpis.faturamento).toBe(501);
-    expect(view.dailyRevenueBySeller[1]?.["Thalita Lima"]).toBe(321);
-    expect(view.rows.map((row) => row.name)).toContain("Thalita Lima");
+    expect(view.dailyRevenueBySeller[1]?.["Thalita"]).toBe(321);
+    expect(view.rows.map((row) => row.name)).toContain("Thalita");
     expect(view.rows.map((row) => row.name)).not.toContain("Ana Souza");
   });
 

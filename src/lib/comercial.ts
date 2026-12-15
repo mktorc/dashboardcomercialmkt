@@ -861,7 +861,7 @@ export function computeComercial(
   const names = new Map<string, string>();
   const nameOf = (n: string | null) => {
     const k = sellerKey(n);
-    if (!names.has(k)) names.set(k, n?.trim() || UNASSIGNED_LABEL);
+    if (!names.has(k)) names.set(k, n?.trim().split(/\s+/)[0] || UNASSIGNED_LABEL);
     return k;
   };
   const confirmed = d.reservations.filter((r) => r.status === "confirmed");
@@ -984,7 +984,7 @@ export function computeComercial(
   ];
   OPERATIONAL_SELLERS.forEach((key) => {
     if (rows.has(key)) return;
-    const known = knownNames.find((n) => n && sellerKey(n) === key)?.trim();
+    const known = knownNames.find((n) => n && sellerKey(n) === key)?.trim().split(/\s+/)[0];
     names.set(key, known ?? key.charAt(0).toUpperCase() + key.slice(1));
     touch(key);
   });

@@ -241,14 +241,14 @@ export function ComercialPage({
     .filter((o) => o.total_tasks === 0 && o.seller_name?.trim())
     .forEach((o) => {
       const k = sellerKey(o.seller_name);
-      const row = noTaskMap.get(k) ?? { name: o.seller_name!.trim(), noTask: 0 };
+      const row = noTaskMap.get(k) ?? { name: o.seller_name!.trim().split(/\s+/)[0]!, noTask: 0 };
       row.noTask++;
       noTaskMap.set(k, row);
     });
   const noTaskList = activeOpps
     .filter((o) => o.total_tasks === 0 && o.seller_name?.trim())
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .map((o) => ({ ...o, owner: o.seller_name!.trim() }));
+    .map((o) => ({ ...o, owner: o.seller_name!.trim().split(/\s+/)[0]! }));
   // Atrasadas: recalculadas das tarefas por oportunidade (data + hora de Brasília, como o filtro
   // "tarefas vencidas" do ClickMassa). O countDelayed gravado é só reserva: envelhece quando o
   // vendedor remarca tarefas.
@@ -264,7 +264,7 @@ export function ComercialPage({
     .filter((o) => o.seller_name?.trim() && overdueCount(o) > 0)
     .map((o) => ({
       ...o,
-      owner: o.seller_name!.trim(),
+      owner: o.seller_name!.trim().split(/\s+/)[0]!,
       overdueTasks: overdueCount(o),
     }))
     .sort((a, b) => b.overdueTasks - a.overdueTasks || a.created_at.localeCompare(b.created_at));
