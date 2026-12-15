@@ -198,8 +198,11 @@ export function MereceAtencao({ avisos }: { avisos: AvisoComercial[] }) {
 const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 /** Esta semana contra as anteriores: a conversão diz se a semana está boa ou ruim. */
-export function SemanaASemana({ semanas }: { semanas: Semana[] }) {
-  if (!semanas.length) return null;
+export function SemanaASemana({ grupos }: { grupos: { nome: string; semanas: Semana[] }[] }) {
+  const [escolhido, setEscolhido] = useState(0);
+  const grupo = grupos[escolhido] ?? grupos[0];
+  if (!grupo?.semanas.length) return null;
+  const { semanas } = grupo;
   const v = vereditoSemana(semanas);
   const maior = Math.max(...semanas.map((s) => s.conversao), 0.0001);
   const frase = v
@@ -230,12 +233,34 @@ export function SemanaASemana({ semanas }: { semanas: Semana[] }) {
       >
         Semana a semana
       </Titulo>
+      <div role="group" aria-label="Ver semanas de" className="mb-5 flex flex-wrap gap-2">
+        {grupos.map((g, i) => (
+          <button
+            key={g.nome}
+            type="button"
+            aria-pressed={i === escolhido}
+            onClick={() => setEscolhido(i)}
+            className={cn(
+              "rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors",
+              i === escolhido
+                ? "border-transparent bg-[var(--brand-vivid)] text-black"
+                : "border-border text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {g.nome}
+          </button>
+        ))}
+      </div>
       {frase ? (
         <p className="mb-6 flex max-w-[80ch] items-start gap-2.5 text-lg font-semibold text-foreground">
           <frase.Icone aria-hidden className={cn("mt-1 size-5 shrink-0", frase.cor)} />
           {frase.texto}
         </p>
-      ) : null}
+      ) : (
+        <p className="mb-6 text-sm text-muted-foreground">
+          Menos de 30 oportunidades nesta semana: ainda sem veredito.
+        </p>
+      )}
       <div className="-mx-4 overflow-x-auto">
         <table className="w-full text-base">
           <thead className="text-sm text-muted-foreground">

@@ -325,18 +325,29 @@ export function ComercialPage({
       yearAgoDiscount: antes[i]?.descontoPct,
     }));
   }, [hist, histOrigins, hoje]);
-  // Últimas 6 semanas, da mesma base do histórico (equipe operacional, sem agências).
-  const semanas = useMemo(
-    () =>
-      hist && histOrigins
-        ? semanasComercial(
-            keepNonAgencyOpps(hist.opportunities, histOrigins),
-            hist.reservations,
+  // Últimas 6 semanas, da mesma base do histórico (equipe operacional, sem agências): equipe e cada vendedor.
+  const semanas = useMemo(() => {
+    if (!hist || !histOrigins) return [];
+    const opps = keepNonAgencyOpps(hist.opportunities, histOrigins);
+    const nomes = new Map<string, string>();
+    [...opps, ...hist.reservations].forEach((r) => {
+      const k = sellerKey(r.seller_name);
+      if (k && !nomes.has(k)) nomes.set(k, (r.seller_name ?? "").trim().split(/\s+/)[0]!);
+    });
+    return [
+      { nome: "Equipe", semanas: semanasComercial(opps, hist.reservations, hoje) },
+      ...[...nomes]
+        .sort((a, b) => a[1].localeCompare(b[1], "pt-BR"))
+        .map(([k, nome]) => ({
+          nome,
+          semanas: semanasComercial(
+            opps.filter((o) => sellerKey(o.seller_name) === k),
+            hist.reservations.filter((r) => sellerKey(r.seller_name) === k),
             hoje,
-          )
-        : [],
-    [hist, histOrigins, hoje],
-  );
+          ),
+        })),
+    ];
+  }, [hist, histOrigins, hoje]);
   const ocupacaoHistorico = (occHist?.months ?? [])
     .filter((m) => m.month >= inicioMesAntes(hoje, 11).slice(0, 7) && m.month <= hoje.slice(0, 7))
     .map((m) => ({
@@ -659,7 +670,7 @@ export function ComercialPage({
                 operacional ? undefined : (
                   <>
                     <MereceAtencao avisos={avisos} />
-                    <SemanaASemana semanas={semanas} />
+                    <SemanaASemana grupos={semanas} />
                   </>
                 )
               }

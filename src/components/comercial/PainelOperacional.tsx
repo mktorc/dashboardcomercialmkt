@@ -536,7 +536,7 @@ function Placar({
                 k="faturamento"
                 label="Vendido na meta individual"
                 help={
-                  "Barra: quanto da meta individual já foi vendido.\nMarca branca: quanto deveria estar vendido até a data final do período."
+                  "Barra: quanto da meta individual já foi vendido.\nFaixa clara: onde fecha o mês se mantiver o ritmo de hoje.\nMarca branca: quanto deveria estar vendido até a data final do período."
                 }
                 sort={sort}
                 onSort={setSort}
@@ -559,6 +559,7 @@ function Placar({
               const atras =
                 ritmo !== null && att !== null ? r.faturamento - r.revenueGoal * ritmo : null;
               const desc = r.reservas ? goalDeltaPp(r.descontoPct, r.discountGoal) : null;
+              const proj = fator !== null && att !== null ? r.faturamento * fator : null;
               return (
                 <Fragment key={r.key}>
                   <tr
@@ -581,9 +582,16 @@ function Placar({
                       {att !== null ? (
                         <>
                           <div className="relative mt-2 h-2.5 rounded-full bg-muted">
+                            {proj !== null ? (
+                              <div
+                                aria-hidden
+                                className="absolute inset-y-0 left-0 rounded-full bg-foreground/15"
+                                style={{ width: `${Math.min(100, (proj / r.revenueGoal) * 100)}%` }}
+                              />
+                            ) : null}
                             <div
                               className={cn(
-                                "h-full rounded-full",
+                                "relative h-full rounded-full",
                                 atras !== null && atras < 0
                                   ? "bg-warning"
                                   : "bg-[var(--brand-vivid)]",
@@ -609,6 +617,20 @@ function Placar({
                             ) : (
                               <span />
                             )}
+                            {proj !== null ? (
+                              <span className="text-muted-foreground">
+                                Fecha o mês em{" "}
+                                <b
+                                  className={cn(
+                                    "font-semibold tabular-nums",
+                                    proj >= r.revenueGoal ? "text-success" : "text-foreground",
+                                  )}
+                                >
+                                  ~{brl(proj)}
+                                </b>{" "}
+                                ({pct(proj / r.revenueGoal)})
+                              </span>
+                            ) : null}
                             {atras !== null ? (
                               <Contra bom={atras >= 0}>
                                 {brl(Math.abs(atras))} {atras >= 0 ? "à frente" : "atrás"} do ritmo
@@ -695,6 +717,13 @@ function Placar({
   );
 }
 
+const FAIXAS = [
+  { taxa: 0.0125, rotulo: "até 85%" },
+  { taxa: 0.014, rotulo: "85% da meta" },
+  { taxa: 0.0155, rotulo: "100% da meta" },
+  { taxa: 0.0175, rotulo: "+ meta geral" },
+];
+
 function Detalhe({
   linha: r,
   equipe,
@@ -743,34 +772,64 @@ function Detalhe({
             }
           />
         </h3>
-        <p className="mt-1 text-2xl font-semibold text-foreground">
-          {brl(c.commission)}{" "}
-          <span className="text-base font-normal text-muted-foreground">
-            {dolar
-              ? `${(c.commission * dolar).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}, com o dólar a R$ ${dolar.toFixed(2).replace(".", ",")}`
-              : "cotação do dólar indisponível"}
-          </span>
-        </p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Faixa atual: {taxa(c.rate)}.
-          {r.revenueGoal <= 0 ? " Sem meta individual cadastrada." : null}
-        </p>
-        {p ? (
-          <div className="mt-4 border-t border-border pt-3">
-            <p className="text-sm text-muted-foreground">Neste ritmo, fecha o mês com</p>
-            <p className="text-xl font-semibold text-foreground">
-              ~{brl(p.commission)}{" "}
-              {reais(p.commission) ? (
-                <span className="text-base font-normal text-muted-foreground">
-                  ~{reais(p.commission)}
-                </span>
-              ) : null}
+        <div className={cn("mt-3 grid gap-4", p && "grid-cols-2")}>
+          <div>
+            <p className="text-sm text-muted-foreground">Até hoje</p>
+            <p className="text-2xl font-semibold tabular-nums text-foreground">
+              {brl(c.commission)}
             </p>
-            <p className="text-sm text-muted-foreground">
-              Vendendo ~{brl(r.faturamento * fator!)} na faixa de {taxa(p.rate)}.
+            <p className="text-sm tabular-nums text-muted-foreground">
+              {reais(c.commission) ?? "dólar indisponível"}
             </p>
           </div>
-        ) : null}
+          {p ? (
+            <div className="border-l-2 border-primary pl-4">
+              <p className="text-sm text-muted-foreground">Fim do mês, neste ritmo</p>
+              <p className="text-2xl font-bold tabular-nums text-primary">~{brl(p.commission)}</p>
+              <p className="text-sm tabular-nums text-muted-foreground">
+                {reais(p.commission) ? `~${reais(p.commission)} · ` : ""}vendendo ~
+                {brl(r.faturamento * fator!)}
+              </p>
+            </div>
+          ) : null}
+        </div>
+        {r.revenueGoal > 0 ? (
+          <ol className="mt-4 grid grid-cols-4 gap-1" aria-label="Faixas de comissão">
+            {FAIXAS.map((f) => {
+              const atual = c.rate === f.taxa;
+              const proj = p?.rate === f.taxa;
+              return (
+                <li key={f.taxa} className="text-center">
+                  <div
+                    className={cn(
+                      "h-1.5 rounded-full",
+                      proj ? "bg-primary" : atual ? "bg-foreground/60" : "bg-muted",
+                    )}
+                  />
+                  <p
+                    className={cn(
+                      "mt-1 text-sm tabular-nums",
+                      atual || proj ? "font-semibold text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {taxa(f.taxa)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {atual && proj
+                      ? "hoje e no fim"
+                      : atual
+                        ? "hoje"
+                        : proj
+                          ? "no fim do mês"
+                          : f.rotulo}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">Sem meta individual cadastrada.</p>
+        )}
       </div>
       <div>
         <h3 className="text-base font-semibold text-foreground">Tarefas do período</h3>
