@@ -210,6 +210,8 @@ export type Database = {
           odometer_at_purchase: number | null;
           purchase_date: string | null;
           depreciation_months: number | null;
+          vin: string | null;
+          odometer: number | null;
           plate: string | null;
           label: string | null;
           vehicle_class_id: number | null;
@@ -227,6 +229,8 @@ export type Database = {
           odometer_at_purchase?: number | null;
           purchase_date?: string | null;
           depreciation_months?: number | null;
+          vin?: string | null;
+          odometer?: number | null;
           plate?: string | null;
           label?: string | null;
           vehicle_class_id?: number | null;
@@ -244,6 +248,8 @@ export type Database = {
           odometer_at_purchase?: number | null;
           purchase_date?: string | null;
           depreciation_months?: number | null;
+          vin?: string | null;
+          odometer?: number | null;
           plate?: string | null;
           label?: string | null;
           vehicle_class_id?: number | null;
