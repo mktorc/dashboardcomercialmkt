@@ -608,7 +608,7 @@ function Placar({
                     )}
                   >
                     <td className="whitespace-nowrap py-4 pl-4 pr-2 text-base font-semibold text-foreground sm:text-lg">
-                      {r.name}
+                      {r.name.split(" ")[0]}
                     </td>
                     <td className="px-3 py-4">
                       <div className="flex flex-wrap items-baseline justify-between gap-x-3">
