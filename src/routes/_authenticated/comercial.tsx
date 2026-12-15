@@ -14,7 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Maximize2, ArrowLeft, Target, CircleHelp, Calculator } from "lucide-react";
+import { Maximize2, ArrowLeft, Target, CircleHelp, Calculator, ExternalLink } from "lucide-react";
 
 import { guardPage } from "@/lib/roles";
 import { SyncButton } from "@/components/dashboard/SyncButton";
@@ -65,6 +65,7 @@ import {
   type COpp,
 } from "@/lib/comercial";
 import { fetchOccupancy } from "@/lib/occupancy";
+import { cn } from "@/lib/utils";
 import {
   OCCUPANCY_GOAL,
   expectedRevenueByDate,
@@ -736,98 +737,24 @@ export function ComercialPage({
           )}
         </div>
       </main>
-      <Dialog open={noSellerOpen} onOpenChange={setNoSellerOpen}>
-        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>
-              Oportunidades sem vendedor ({noSellerOpportunities.length.toLocaleString("pt-BR")})
-            </DialogTitle>
-          </DialogHeader>
-          <table className="w-full text-sm">
-            <thead className="text-xs text-muted-foreground">
-              <tr>
-                <th className="py-2 text-left">Criado em</th>
-                <th className="py-2 text-left">Contato</th>
-                <th className="py-2 text-left">Etapa</th>
-              </tr>
-            </thead>
-            <tbody>
-              {noSellerOpportunities.slice(0, 500).map((o, i) => (
-                <tr key={o.opportunity_id + i} className="border-t border-border">
-                  <td className="py-2">{new Date(o.created_at).toLocaleDateString("pt-BR")}</td>
-                  <td className="py-2 text-foreground">{o.name ?? "—"}</td>
-                  <td className="py-2">{o.stage_name ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {noSellerOpportunities.length > 500 ? (
-            <p className="text-xs text-muted-foreground">Mostrando as 500 mais recentes.</p>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-      <Dialog open={noTaskOpen} onOpenChange={setNoTaskOpen}>
-        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Oportunidades sem tarefa ({noTaskList.length})</DialogTitle>
-          </DialogHeader>
-          <table className="w-full text-sm">
-            <thead className="text-xs text-muted-foreground">
-              <tr>
-                <th className="py-2 text-left">Criado em</th>
-                <th className="py-2 text-left">Contato</th>
-                <th className="py-2 text-left">Etapa</th>
-                <th className="py-2 text-left">Responsável</th>
-              </tr>
-            </thead>
-            <tbody>
-              {noTaskList.slice(0, 500).map((l, i) => (
-                <tr key={(l.lead_id ?? "") + i} className="border-t border-border">
-                  <td className="py-2">{new Date(l.created_at).toLocaleDateString("pt-BR")}</td>
-                  <td className="py-2 text-foreground">{l.name ?? "—"}</td>
-                  <td className="py-2">{l.stage_name ?? "—"}</td>
-                  <td className="py-2">{l.owner}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {noTaskList.length > 500 ? (
-            <p className="text-xs text-muted-foreground">Mostrando os 500 mais recentes.</p>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-      <Dialog open={overdueOpen} onOpenChange={setOverdueOpen}>
-        <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Oportunidades com tarefa em atraso ({overdueTotal})</DialogTitle>
-          </DialogHeader>
-          <table className="w-full text-sm">
-            <thead className="text-xs text-muted-foreground">
-              <tr>
-                <th className="py-2 text-left">Criado em</th>
-                <th className="py-2 text-left">Contato</th>
-                <th className="py-2 text-left">Etapa</th>
-                <th className="py-2 text-left">Responsável</th>
-                <th className="py-2 text-right">Atrasadas</th>
-              </tr>
-            </thead>
-            <tbody>
-              {overdueList.slice(0, 500).map((l, i) => (
-                <tr key={(l.lead_id ?? "") + i} className="border-t border-border">
-                  <td className="py-2">{new Date(l.created_at).toLocaleDateString("pt-BR")}</td>
-                  <td className="py-2 text-foreground">{l.name ?? "—"}</td>
-                  <td className="py-2">{l.stage_name ?? "—"}</td>
-                  <td className="py-2">{l.owner}</td>
-                  <td className="py-2 text-right">{l.overdueTasks}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {overdueList.length > 500 ? (
-            <p className="text-xs text-muted-foreground">Mostrando os 500 mais recentes.</p>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      <ListaOportunidades
+        aberta={noSellerOpen}
+        fechar={setNoSellerOpen}
+        titulo="Oportunidades sem vendedor"
+        linhas={noSellerOpportunities.map((o) => ({ ...o, owner: null }))}
+      />
+      <ListaOportunidades
+        aberta={noTaskOpen}
+        fechar={setNoTaskOpen}
+        titulo="Oportunidades sem tarefa"
+        linhas={noTaskList}
+      />
+      <ListaOportunidades
+        aberta={overdueOpen}
+        fechar={setOverdueOpen}
+        titulo="Oportunidades com tarefa em atraso"
+        linhas={overdueList}
+      />
     </div>
   );
 }
@@ -1296,5 +1223,128 @@ function RevenueBreakdownChart({
         </div>
       )}
     />
+  );
+}
+
+// Painel web do ClickMassa (hash router). Não há link direto da oportunidade: o perfil do
+// contato lista as oportunidades dele.
+const CLICKMASSA_APP = "https://enterprise-374n.clickmassa.com.br/#";
+const linkContato = (leadId: string | null) =>
+  leadId?.startsWith("cm-") ? `${CLICKMASSA_APP}/contact/${leadId.slice(3)}/perfil` : null;
+
+type LinhaLista = {
+  opportunity_id: string;
+  lead_id: string | null;
+  name: string | null;
+  stage_name: string | null;
+  created_at: string;
+  owner: string | null;
+  overdueTasks?: number;
+};
+
+function ListaOportunidades({
+  aberta,
+  fechar,
+  titulo,
+  linhas,
+}: {
+  aberta: boolean;
+  fechar: (v: boolean) => void;
+  titulo: string;
+  linhas: LinhaLista[];
+}) {
+  const [dono, setDono] = useState<string | null>(null);
+  const donos = [...new Set(linhas.map((l) => l.owner).filter((o): o is string => !!o))].sort(
+    (a, b) => a.localeCompare(b, "pt-BR"),
+  );
+  const vistas = dono ? linhas.filter((l) => l.owner === dono) : linhas;
+  const comAtraso = linhas.some((l) => l.overdueTasks !== undefined);
+  return (
+    <Dialog
+      open={aberta}
+      onOpenChange={(v) => {
+        fechar(v);
+        if (!v) setDono(null);
+      }}
+    >
+      <DialogContent className="max-h-[85vh] max-w-4xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>
+            {titulo} ({vistas.length.toLocaleString("pt-BR")})
+          </DialogTitle>
+        </DialogHeader>
+        {donos.length > 1 ? (
+          <div role="group" aria-label="Filtrar por responsável" className="flex flex-wrap gap-2">
+            {[null, ...donos].map((d) => (
+              <button
+                key={d ?? "todos"}
+                type="button"
+                aria-pressed={dono === d}
+                onClick={() => setDono(d)}
+                className={cn(
+                  "rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors",
+                  dono === d
+                    ? "border-transparent bg-[var(--brand-vivid)] text-black"
+                    : "border-border text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {d ?? "Todos"}
+                {d ? ` (${linhas.filter((l) => l.owner === d).length})` : ""}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="-mx-2 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted-foreground">
+              <tr className="border-b border-border">
+                <th className="px-2 py-2 text-left font-medium">Contato</th>
+                <th className="px-2 py-2 text-left font-medium">Etapa</th>
+                {donos.length ? (
+                  <th className="px-2 py-2 text-left font-medium">Responsável</th>
+                ) : null}
+                <th className="px-2 py-2 text-right font-medium">Criada em</th>
+                {comAtraso ? <th className="px-2 py-2 text-right font-medium">Atrasadas</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {vistas.slice(0, 500).map((l, i) => {
+                const url = linkContato(l.lead_id);
+                return (
+                  <tr key={l.opportunity_id + i} className="border-b border-border/60">
+                    <td className="px-2 py-2.5">
+                      {url ? (
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:text-link hover:underline"
+                        >
+                          {l.name ?? "Sem nome"}
+                          <ExternalLink aria-hidden className="size-3.5 text-muted-foreground" />
+                        </a>
+                      ) : (
+                        <span className="font-medium text-foreground">{l.name ?? "—"}</span>
+                      )}
+                    </td>
+                    <td className="px-2 py-2.5 text-muted-foreground">{l.stage_name ?? "—"}</td>
+                    {donos.length ? <td className="px-2 py-2.5">{l.owner ?? "—"}</td> : null}
+                    <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums text-muted-foreground">
+                      {new Date(l.created_at).toLocaleDateString("pt-BR")}
+                    </td>
+                    {comAtraso ? (
+                      <td className="px-2 py-2.5 text-right tabular-nums">{l.overdueTasks}</td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {vistas.length > 500 ? (
+          <p className="text-xs text-muted-foreground">Mostrando as 500 primeiras.</p>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }
