@@ -357,12 +357,12 @@ describe("computeComercial", () => {
     expect(view.kpis.leadsNoTaskVar).toBe(50);
   });
 
-  it("mantém as datas equivalentes ao mover a janela para o mês anterior", () => {
-    expect(getPreviousPeriod("2026-10-01", "2026-10-09")).toEqual({
-      prevFrom: "2026-09-01",
-      prevTo: "2026-09-09",
+  it("compara com o período imediatamente anterior, com o mesmo número de dias", () => {
+    expect(getPreviousPeriod("2026-12-01", "2026-12-15")).toEqual({
+      prevFrom: "2026-11-16",
+      prevTo: "2026-11-30",
     });
-    expect(getPreviousPeriod("2026-03-31", "2026-03-31")).toEqual({
+    expect(getPreviousPeriod("2026-03-01", "2026-03-01")).toEqual({
       prevFrom: "2026-02-28",
       prevTo: "2026-02-28",
     });

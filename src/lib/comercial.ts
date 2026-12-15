@@ -166,19 +166,13 @@ const oppInRange = (iso: string, from: string, to: string) => {
 const oppMonth = (iso: string) =>
   new Date(Date.parse(iso) - BRT_OFFSET_MS).toISOString().slice(0, 7);
 
-// Calcula o período homólogo no mês anterior mantendo a mesma janela de dias
+/** Período imediatamente anterior, com o mesmo número de dias (ex.: 16–30/11 → 01–15/11), como no Marketing. */
 export function getPreviousPeriod(from: string, to: string) {
-  const previousMonthDate = (value: string) => {
-    const [year, month, day] = value.split("-").map(Number);
-    const date = new Date(Date.UTC(year!, month! - 2, 1));
-    const lastDay = new Date(
-      Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
-    ).getUTCDate();
-    date.setUTCDate(Math.min(day!, lastDay));
-    return date.toISOString().slice(0, 10);
-  };
-
-  return { prevFrom: previousMonthDate(from), prevTo: previousMonthDate(to) };
+  const DAY = 86_400_000;
+  const f = Date.parse(`${from}T00:00:00Z`);
+  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - f) / DAY) + 1;
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return { prevFrom: iso(f - days * DAY), prevTo: iso(f - DAY) };
 }
 
 /** Últimos 13 meses (YYYY-MM), terminando no mês atual: em nov/2026 começa em nov/2025. */

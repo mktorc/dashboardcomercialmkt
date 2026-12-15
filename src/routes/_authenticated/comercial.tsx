@@ -7,6 +7,8 @@ import {
   CartesianGrid,
   Legend,
   LabelList,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -21,6 +23,7 @@ import {
   axis,
   CHART_PRIMARY,
   CHART_SECONDARY,
+  colorByName,
   legendProps,
   tooltipStyle,
   usdAxis,
@@ -101,7 +104,7 @@ export function ComercialPage({
   const showGoals = tab === "metas";
   const operacional = active === "comercial-operacional";
 
-  const { data, error } = useQuery({
+  const { data, isLoading, error } = useQuery({
     queryKey: ["comercial", from, to],
     queryFn: () => fetchComercial(from, to),
   });
@@ -166,6 +169,10 @@ export function ComercialPage({
     enabled: active === "comercial" || active === "comercial-operacional",
   });
   const k = view?.kpis;
+  const sellerColor = colorByName([
+    ...(view?.dailyOpportunityKeys ?? []),
+    ...(view?.dailyRevenueKeys ?? []),
+  ]);
   const cardGoals = revenueAndTicketGoals(teamData?.goals ?? [], from, to);
   const revenuePace = expectedRevenueByDate(teamData?.goals ?? [], from, to);
 
@@ -560,6 +567,25 @@ export function ComercialPage({
             >
               {operacional ? null : (
                 <>
+                  <SellerLineChart
+                    solto
+                    title="Oportunidades por vendedor por dia"
+                    data={view?.dailyOpportunitiesBySeller ?? []}
+                    series={view?.dailyOpportunityKeys ?? []}
+                    colorOf={sellerColor}
+                    loading={isLoading && !error}
+                    failed={!!error}
+                  />
+                  <SellerLineChart
+                    solto
+                    title="Valor fechado por vendedor por dia"
+                    data={view?.dailyRevenueBySeller ?? []}
+                    series={view?.dailyRevenueKeys ?? []}
+                    colorOf={sellerColor}
+                    loading={isLoading && !error}
+                    failed={!!error}
+                    currency
+                  />
                   <ContraAnoPassado linhas={anoPassado} />
                   <MonthlyBarChart
                     solto
@@ -851,6 +877,150 @@ const CHART_HELP: Record<string, string> = {
   "Faturamento mensal por componente (Time Comercial)":
     "Faturamento dos últimos 13 meses separado em Rack Rate, Taxas Diversas e Cobranças Adicionais.",
 };
+
+function SellerLineChart({
+  title,
+  subtitle = "Cada linha representa um vendedor por dia no período selecionado.",
+  data,
+  dataKey = "dia",
+  series,
+  colorOf,
+  loading = false,
+  failed = false,
+  currency = false,
+  expandable = true,
+  solto = false,
+}: {
+  solto?: boolean;
+  title: string;
+  subtitle?: string;
+  data: Record<string, string | number>[];
+  dataKey?: string;
+  series: string[];
+  colorOf: (name: string) => string;
+  loading?: boolean;
+  failed?: boolean;
+  currency?: boolean;
+  expandable?: boolean;
+}) {
+  const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(() => new Set());
+  const toggleSeries = (name: string) =>
+    setHiddenSeries((current) => {
+      const next = new Set(current);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+
+  const seriesTotals = series.map((name) => ({
+    name,
+    total: data.reduce((sum, row) => sum + (Number(row[name]) || 0), 0),
+  }));
+  const grandTotal = seriesTotals.reduce((sum, item) => sum + item.total, 0);
+  const fmtTotal = (v: number) => (currency ? brl(v) : v.toLocaleString("pt-BR"));
+  const lineCalc = seriesTotals.length
+    ? `Soma dos dias do período por vendedor:\n${seriesTotals.map((item) => `${item.name}: ${fmtTotal(item.total)}`).join("\n")}\nTotal: ${fmtTotal(grandTotal)}`
+    : undefined;
+  return (
+    <ExpandableChartPanel
+      solto={solto}
+      title={title}
+      subtitle={subtitle}
+      calc={lineCalc}
+      expandable={expandable}
+      render={(expanded) =>
+        data.length && series.length ? (
+          <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : 348, minHeight: 0 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={data} margin={{ top: 8, right: 24, left: 0, bottom: 8 }}>
+                <CartesianGrid stroke="var(--border)" />
+                <XAxis dataKey={dataKey} {...axis} minTickGap={8} />
+                <YAxis
+                  {...axis}
+                  allowDecimals={!currency}
+                  tickFormatter={(value: number) =>
+                    currency ? usdAxis(value) : value.toLocaleString("pt-BR")
+                  }
+                />
+                <Tooltip
+                  content={({ active, payload, label }) => {
+                    if (!active || !payload?.length) return null;
+                    const fmt = (value: number) =>
+                      currency ? brl(value) : value.toLocaleString("pt-BR");
+                    const items = [...payload].sort(
+                      (a, b) => Number(b.value ?? 0) - Number(a.value ?? 0),
+                    );
+                    const total = items.reduce((sum, item) => sum + Number(item.value ?? 0), 0);
+                    return (
+                      <div style={tooltipStyle} className="px-3 py-2 text-sm">
+                        <p className="mb-1 font-semibold text-foreground">{label}</p>
+                        {items.map((item) => (
+                          <p key={String(item.name)} className="flex items-center gap-1.5">
+                            <span
+                              className="size-2 rounded-full"
+                              style={{ background: item.color }}
+                              aria-hidden
+                            />
+                            {item.name}: {fmt(Number(item.value ?? 0))}
+                          </p>
+                        ))}
+                        <p className="mt-1 border-t border-border pt-1 font-semibold text-foreground">
+                          Total: {fmt(total)}
+                        </p>
+                      </div>
+                    );
+                  }}
+                />
+                <Legend
+                  content={({ payload }) => (
+                    <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 pt-2">
+                      {payload?.map((entry) => {
+                        const name = String(entry.value ?? "");
+                        const hidden = hiddenSeries.has(name);
+                        return (
+                          <button
+                            key={name}
+                            type="button"
+                            aria-label={`${hidden ? "Exibir" : "Ocultar"} ${name}`}
+                            aria-pressed={!hidden}
+                            className={`inline-flex min-h-6 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground ${hidden ? "opacity-50" : ""}`}
+                            onClick={() => toggleSeries(name)}
+                          >
+                            <span className="h-0.5 w-4" style={{ background: colorOf(name) }} />
+                            <span className={hidden ? "line-through" : ""}>{name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                />
+                {series.map((name) => (
+                  <Line
+                    isAnimationActive={false}
+                    key={name}
+                    type="linear"
+                    // Dia sem registro é zero: sem isso a linha some e o dia isolado não aparece.
+                    dataKey={(row: Record<string, string | number>) => Number(row[name] ?? 0)}
+                    name={name}
+                    stroke={colorOf(name)}
+                    strokeWidth={2}
+                    dot={false}
+                    activeDot={{ r: 4 }}
+                    hide={hiddenSeries.has(name)}
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div className="mt-4 flex h-64 items-center justify-center text-sm text-muted-foreground">
+            {failed ? FALHOU : loading ? "Carregando..." : "Nenhum dado no período."}
+          </div>
+        )
+      }
+    />
+  );
+}
 
 function ExpandableChartPanel({
   title,

@@ -1,6 +1,14 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Check, ChevronDown, CircleHelp, TriangleAlert } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  TriangleAlert,
+} from "lucide-react";
 import {
   Area,
   CartesianGrid,
@@ -18,13 +26,37 @@ import { SortHeader, sortRows, type SortState } from "@/components/dashboard/Sor
 import { axis, CHART_PRIMARY, tooltipStyle, usdAxis } from "@/components/dashboard/chart-theme";
 import { Skeleton } from "@/components/ui/skeleton";
 import { brl, pct } from "@/lib/analytics";
-import type { SellerRow } from "@/lib/comercial";
+import { getPreviousPeriod, type SellerRow } from "@/lib/comercial";
 import { commissionFor, formatPp, goalDeltaPp } from "@/lib/commercial-goals";
 import { diasRestantes, nomeDoMes, resumoMeta } from "@/lib/resumo-meta";
 import { cn } from "@/lib/utils";
 
 const n = (v: number) => v.toLocaleString("pt-BR");
 const sinal = (v: number) => `${v >= 0 ? "+" : "−"}${brl(Math.abs(v))}`;
+const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+/** "vs. 16/11–30/11": o período imediatamente anterior, com os mesmos dias. */
+const rotuloAnterior = (from: string, to: string) => {
+  const { prevFrom, prevTo } = getPreviousPeriod(from, to);
+  return `vs. ${prevFrom === prevTo ? ddmm(prevFrom) : `${ddmm(prevFrom)}–${ddmm(prevTo)}`}`;
+};
+const fmtVar = (v: number, pp = false) =>
+  `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${pp ? " p.p." : "%"}`;
+
+/** Variação contra o período anterior; a seta acompanha a cor. */
+function VsAnterior({ v, pp = false, rotulo }: { v: number; pp?: boolean; rotulo: string }) {
+  const Seta = v >= 0 ? ArrowUp : ArrowDown;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 whitespace-nowrap text-sm",
+        v >= 0 ? "text-success" : "text-destructive",
+      )}
+    >
+      <Seta aria-hidden className="size-3.5" />
+      {fmtVar(v, pp)} <span className="text-muted-foreground">{rotulo}</span>
+    </span>
+  );
+}
 
 export type LinhaVendedor = SellerRow & { emAberto: number; atrasadas: number };
 type Metas = { revenue: number; ticket: number; discount: number; conversion: number };
@@ -60,6 +92,9 @@ export function PainelOperacional({
         reservas: number;
         oportunidades: number;
         oportunidadesVar: number;
+        faturamentoVar: number;
+        ticketVar: number;
+        conversaoDiffPp: number;
         ticket: number;
         descontoPct: number;
         conversao: number;
@@ -99,6 +134,8 @@ export function PainelOperacional({
       {kpis && resumo ? (
         <>
           <Pista
+            variacao={kpis.faturamentoVar}
+            rotulo={rotuloAnterior(from, to)}
             to={to}
             resumo={resumo}
             vendido={kpis.faturamento}
@@ -112,7 +149,12 @@ export function PainelOperacional({
             </section>
             <section className="lg:col-span-5">
               <Titulo nota="Média da equipe no período.">Qualidade da venda</Titulo>
-              <Indicadores kpis={kpis} metas={metas} dias={diasEntre(from, to)} />
+              <Indicadores
+                kpis={kpis}
+                metas={metas}
+                dias={diasEntre(from, to)}
+                rotulo={rotuloAnterior(from, to)}
+              />
             </section>
           </div>
           <Placar
@@ -156,7 +198,11 @@ function Pista({
   meta,
   ritmo,
   to,
+  variacao,
+  rotulo,
 }: {
+  variacao: number;
+  rotulo: string;
   to: string;
   resumo: ReturnType<typeof resumoMeta>;
   vendido: number;
@@ -176,6 +222,14 @@ function Pista({
         {resumo.detalhe ? (
           <p className="mt-3 max-w-[70ch] text-base sm:text-lg">{resumo.detalhe}</p>
         ) : null}
+        <p className="mt-2 flex items-center gap-1.5 text-base font-medium">
+          {variacao >= 0 ? (
+            <ArrowUp aria-hidden className="size-4" />
+          ) : (
+            <ArrowDown aria-hidden className="size-4" />
+          )}
+          Faturamento {fmtVar(variacao)} {rotulo}
+        </p>
         {resumo.projecao !== null ? (
           <div className="mt-6 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-white/25 pt-4">
             <p className="text-sm font-medium">Neste ritmo, {nomeDoMes(to)} fecha em</p>
@@ -315,11 +369,15 @@ function Indicadores({
   kpis,
   metas,
   dias,
+  rotulo,
 }: {
+  rotulo: string;
   kpis: {
     reservas: number;
     oportunidades: number;
     oportunidadesVar: number;
+    ticketVar: number;
+    conversaoDiffPp: number;
     ticket: number;
     descontoPct: number;
     conversao: number;
@@ -335,6 +393,7 @@ function Indicadores({
       valor: pct(kpis.conversao),
       meta: metas.conversion > 0 ? `meta ${pct(metas.conversion)}` : "sem meta",
       contra: conv === null ? null : <Contra bom={conv >= 0}>{formatPp(conv)}</Contra>,
+      vs: <VsAnterior v={kpis.conversaoDiffPp} pp rotulo={rotulo} />,
       ajuda: `Reservas ÷ oportunidades criadas no período.\n${n(kpis.reservas)} ÷ ${n(kpis.oportunidades)} = ${pct(kpis.conversao)}`,
     },
     {
@@ -346,6 +405,7 @@ function Indicadores({
           <Contra bom={kpis.ticket >= metas.ticket}>{sinal(kpis.ticket - metas.ticket)}</Contra>
         ) : null,
       ajuda: "Faturamento ÷ número de reservas do período.",
+      vs: <VsAnterior v={kpis.ticketVar} rotulo={rotulo} />,
     },
     {
       nome: "Desconto médio",
@@ -353,18 +413,14 @@ function Indicadores({
       meta: metas.discount > 0 ? `limite ${pct(metas.discount)}` : "sem limite",
       contra: desc === null ? null : <Contra bom={desc <= 0}>{formatPp(desc)}</Contra>,
       ajuda: "Desconto ÷ (valor cobrado + desconto) nas reservas do período. Quanto menor, melhor.",
+      vs: null,
     },
     {
       nome: "Oportunidades",
       valor: n(kpis.oportunidades),
       meta: `${n(Math.round(kpis.oportunidades / dias))} por dia`,
-      contra: (
-        <span className="text-sm text-muted-foreground">
-          {kpis.oportunidadesVar >= 0 ? "+" : ""}
-          {kpis.oportunidadesVar.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% vs. mês
-          anterior
-        </span>
-      ),
+      contra: null,
+      vs: <VsAnterior v={kpis.oportunidadesVar} rotulo={rotulo} />,
       ajuda: "Oportunidades criadas no ClickMassa no período, sem as de agência de viagem.",
     },
   ];
@@ -383,7 +439,8 @@ function Indicadores({
             <span className="block text-3xl font-semibold leading-none text-foreground">
               {i.valor}
             </span>
-            <span className="mt-1.5 block">{i.contra}</span>
+            {i.contra ? <span className="mt-1.5 block">{i.contra}</span> : null}
+            {i.vs ? <span className="mt-1 block">{i.vs}</span> : null}
           </dd>
         </div>
       ))}
