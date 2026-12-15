@@ -20,7 +20,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { brl, pct } from "@/lib/analytics";
 import type { SellerRow } from "@/lib/comercial";
 import { commissionFor, formatPp, goalDeltaPp } from "@/lib/commercial-goals";
-import { nomeDoMes, resumoMeta } from "@/lib/resumo-meta";
+import { diasRestantes, nomeDoMes, resumoMeta } from "@/lib/resumo-meta";
 import { cn } from "@/lib/utils";
 
 const n = (v: number) => v.toLocaleString("pt-BR");
@@ -98,7 +98,13 @@ export function PainelOperacional({
     <div className="space-y-14">
       {kpis && resumo ? (
         <>
-          <Pista resumo={resumo} vendido={kpis.faturamento} meta={metas.revenue} ritmo={ritmo} />
+          <Pista
+            to={to}
+            resumo={resumo}
+            vendido={kpis.faturamento}
+            meta={metas.revenue}
+            ritmo={ritmo}
+          />
           <div className="grid gap-x-12 gap-y-10 lg:grid-cols-12">
             <section className="min-w-0 lg:col-span-7">
               <Titulo nota="Soma das reservas criadas, dia a dia.">Faturamento acumulado</Titulo>
@@ -110,6 +116,7 @@ export function PainelOperacional({
             </section>
           </div>
           <Placar
+            diasRest={resumo.comparavel ? diasRestantes(to, hoje) : 0}
             linhas={vendedores}
             equipe={metas.revenue > 0 ? kpis.faturamento / metas.revenue : 0}
             ritmo={resumo.comparavel && metas.revenue > 0 ? ritmo / metas.revenue : null}
@@ -148,7 +155,9 @@ function Pista({
   vendido,
   meta,
   ritmo,
+  to,
 }: {
+  to: string;
   resumo: ReturnType<typeof resumoMeta>;
   vendido: number;
   meta: number;
@@ -166,6 +175,14 @@ function Pista({
         </h2>
         {resumo.detalhe ? (
           <p className="mt-3 max-w-[70ch] text-base sm:text-lg">{resumo.detalhe}</p>
+        ) : null}
+        {resumo.projecao !== null ? (
+          <p className="mt-2 max-w-[70ch] text-base font-semibold sm:text-lg">
+            Neste ritmo, {nomeDoMes(to)} fecha em cerca de {brl(resumo.projecao)}
+            {resumo.projecao >= meta
+              ? ", acima da meta."
+              : `, ${brl(meta - resumo.projecao)} abaixo da meta.`}
+          </p>
         ) : null}
         {resumo.comparavel ? (
           <>
@@ -418,7 +435,9 @@ function Placar({
   linhas,
   equipe,
   ritmo,
+  diasRest,
 }: {
+  diasRest: number;
   linhas: LinhaVendedor[];
   equipe: number;
   /** Parte da meta que já deveria estar vendida (0 a 1); nulo quando o recorte não se compara. */
@@ -508,6 +527,11 @@ function Placar({
                               />
                             ) : null}
                           </div>
+                          {diasRest > 0 && att < 1 ? (
+                            <span className="mt-2 block text-sm text-muted-foreground">
+                              Para a meta: {brl((r.revenueGoal - r.faturamento) / diasRest)} por dia
+                            </span>
+                          ) : null}
                           {atras !== null ? (
                             <span className="mt-2 block">
                               <Contra bom={atras >= 0}>
