@@ -72,7 +72,9 @@ async function fetchPendingToOpen(from: string, to: string) {
     supabase
       .from("reservation_status_history")
       .select("reservation_id, changed_at")
-      .eq("from_status", "pending")
+      // from_status nulo = reserva que o sync já viu confirmada (pending durou menos que o intervalo);
+      // antes de 04/11 os nulos são a carga inicial do histórico, não confirmações.
+      .or("from_status.eq.pending,and(from_status.is.null,changed_at.gte.2026-11-04)")
       .eq("to_status", "confirmed")
       .gte("changed_at", start)
       .lte("changed_at", end)
