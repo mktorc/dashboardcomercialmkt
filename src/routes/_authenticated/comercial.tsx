@@ -297,7 +297,7 @@ export function ComercialPage({
   const porMes = (
     props: Omit<Parameters<typeof MonthlyBarChart>[0], "data">,
     dados: object[] = monthlyKpis,
-  ) => (dados.length > 1 ? <MonthlyBarChart solto data={dados} {...props} /> : undefined);
+  ) => (dados.length ? <MonthlyBarChart solto data={dados} {...props} /> : undefined);
   const anoPassado: LinhaAnoPassado[] = [
     {
       nome: "Faturamento",

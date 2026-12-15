@@ -12,13 +12,13 @@ export type LinhaAnoPassado = {
   modo?: "percent" | "pp";
   /** Cair é bom (desconto). */
   invert?: boolean;
-  /** Mês a mês; só existe quando o período tem mais de um mês. */
+  /** Mês a mês, aberto ao clicar no indicador. */
   grafico?: ReactNode;
 };
 
 /** O que só o gestor vê: o período contra o mesmo período do ano passado, num placar só. */
 export function ContraAnoPassado({ linhas }: { linhas: LinhaAnoPassado[] }) {
-  const [aberta, setAberta] = useState<string | null>(null);
+  const [aberta, setAberta] = useState<string | null>(linhas[0]?.nome ?? null);
   const grafico = linhas.find((l) => l.nome === aberta)?.grafico;
   const mesAMes = linhas.some((l) => l.grafico);
   return (
