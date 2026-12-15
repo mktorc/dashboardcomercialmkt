@@ -646,26 +646,26 @@ function Placar({
                             ) : (
                               <span />
                             )}
-                            {proj !== null ? (
-                              <span className="text-muted-foreground">
-                                Fecha o mês em{" "}
-                                <b
-                                  className={cn(
-                                    "font-semibold tabular-nums",
-                                    proj >= r.revenueGoal ? "text-success" : "text-foreground",
-                                  )}
-                                >
-                                  ~{brl(proj)}
-                                </b>{" "}
-                                ({pct(proj / r.revenueGoal)})
-                              </span>
-                            ) : null}
                             {atras !== null ? (
                               <Contra bom={atras >= 0}>
                                 {brl(Math.abs(atras))} {atras >= 0 ? "à frente" : "atrás"} do ritmo
                               </Contra>
                             ) : null}
                           </div>
+                          {proj !== null ? (
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              Neste ritmo, fecha o mês em{" "}
+                              <b
+                                className={cn(
+                                  "font-semibold tabular-nums",
+                                  proj >= r.revenueGoal ? "text-success" : "text-foreground",
+                                )}
+                              >
+                                ~{brl(proj)}
+                              </b>{" "}
+                              ({pct(proj / r.revenueGoal)} da meta)
+                            </p>
+                          ) : null}
                         </>
                       ) : null}
                     </td>

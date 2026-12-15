@@ -688,17 +688,11 @@ export function ComercialPage({
                 semVendedor: () => setNoSellerOpen(true),
               }}
               falhou={!!error}
-              avisos={
-                operacional ? undefined : (
-                  <>
-                    <MereceAtencao avisos={avisos} />
-                    <SemanaASemana grupos={semanas} />
-                  </>
-                )
-              }
+              avisos={operacional ? undefined : <MereceAtencao avisos={avisos} />}
             >
               {operacional ? null : (
                 <>
+                  <SemanaASemana grupos={semanas} />
                   <SellerLineChart
                     solto
                     title="Oportunidades por vendedor por dia"
