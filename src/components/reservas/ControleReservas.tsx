@@ -511,7 +511,7 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
                 Reservas que viraram open por dia
               </h2>
               <p className="text-xs text-muted-foreground">
-                Uma barra por dia do período. O dia é o da sincronização que detectou a mudança.
+                Uma barra por dia do período. O dia é o da confirmação no HQ.
                 Clique em uma barra para listar as reservas do dia.
               </p>
             </div>
