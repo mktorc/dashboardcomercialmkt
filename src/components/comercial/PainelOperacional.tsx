@@ -85,10 +85,13 @@ export function PainelOperacional({
   abrir,
   falhou,
   avisos,
+  acoesVendedores,
   children,
 }: {
   /** Gerencial: o que merece atenção, logo abaixo da placa. */
   avisos?: ReactNode;
+  /** Controles ao lado do título Vendedores (Gerencial). */
+  acoesVendedores?: ReactNode;
   /** Ausente enquanto carrega. */
   kpis:
     | {
@@ -163,6 +166,7 @@ export function PainelOperacional({
             </section>
           </div>
           <Placar
+            acoes={acoesVendedores}
             comResposta={vendedores.some((v) => v.respostaTotal !== undefined)}
             diasRest={resumo.comparavel ? diasRestantes(to, hoje) : 0}
             linhas={vendedores}
@@ -521,7 +525,9 @@ function Placar({
   diasRest,
   fator,
   comResposta,
+  acoes,
 }: {
+  acoes?: ReactNode;
   comResposta: boolean;
   diasRest: number;
   /** Quanto o mês fecha em relação ao vendido até hoje, no ritmo atual; nulo fora do mês corrente. */
@@ -536,7 +542,10 @@ function Placar({
   const { data: dolar } = useUsdBrl();
   return (
     <section>
-      <Titulo nota="Clique em um vendedor para ver tarefas e comissão.">Vendedores</Titulo>
+      <div className="flex flex-wrap items-start justify-between gap-x-6">
+        <Titulo nota="Clique em um vendedor para ver tarefas e comissão.">Vendedores</Titulo>
+        {acoes}
+      </div>
       <div className="-mx-4 overflow-x-auto">
         <table className="w-full text-base md:min-w-[920px]">
           <thead className="hidden text-sm text-muted-foreground md:table-header-group">
@@ -720,8 +729,8 @@ function Placar({
                           "—"
                         )}
                         {r.respostaTotal ? (
-                          <span className="block text-sm text-muted-foreground">
-                            {n(r.respostaAcima ?? 0)} de {n(r.respostaTotal)} acima de 15 min
+                          <span className="block whitespace-nowrap text-sm text-muted-foreground">
+                            {n(r.respostaAcima ?? 0)} de {n(r.respostaTotal)} acima
                           </span>
                         ) : null}
                       </td>

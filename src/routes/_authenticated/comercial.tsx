@@ -67,6 +67,7 @@ import {
 } from "@/lib/comercial";
 import { fetchOccupancy } from "@/lib/occupancy";
 import { cn } from "@/lib/utils";
+import { Switch } from "@/components/ui/switch";
 import {
   OCCUPANCY_GOAL,
   expectedRevenueByDate,
@@ -199,9 +200,13 @@ export function ComercialPage({
     staleTime: 60 * 60 * 1000,
   });
   // Só o tempo dentro do expediente de cada vendedor (Fila de Leads) conta como espera.
+  const [foraExpediente, setForaExpediente] = useState(false);
   const respostas = useMemo(
-    () => (respostasRaw ? resumirRespostas(respostasRaw, Date.now(), expedientes) : null),
-    [respostasRaw, expedientes],
+    () =>
+      respostasRaw
+        ? resumirRespostas(respostasRaw, Date.now(), foraExpediente ? undefined : expedientes)
+        : null,
+    [respostasRaw, expedientes, foraExpediente],
   );
   const { data: hist } = useQuery({
     queryKey: ["comercial", "historico", hoje],
@@ -698,6 +703,14 @@ export function ComercialPage({
               }}
               falhou={!!error}
               avisos={operacional ? undefined : <MereceAtencao avisos={avisos} />}
+              acoesVendedores={
+                respostas ? (
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
+                    <Switch checked={foraExpediente} onCheckedChange={setForaExpediente} />
+                    1ª resposta: contar fora do expediente
+                  </label>
+                ) : undefined
+              }
             >
               {operacional ? null : (
                 <>
