@@ -177,12 +177,20 @@ function Pista({
           <p className="mt-3 max-w-[70ch] text-base sm:text-lg">{resumo.detalhe}</p>
         ) : null}
         {resumo.projecao !== null ? (
-          <p className="mt-2 max-w-[70ch] text-base font-semibold sm:text-lg">
-            Neste ritmo, {nomeDoMes(to)} fecha em cerca de {brl(resumo.projecao)}
-            {resumo.projecao >= meta
-              ? ", acima da meta."
-              : `, ${brl(meta - resumo.projecao)} abaixo da meta.`}
-          </p>
+          <div className="mt-6 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-white/25 pt-4">
+            <p className="text-sm font-medium">Neste ritmo, {nomeDoMes(to)} fecha em</p>
+            <p className="text-2xl font-bold tabular-nums sm:text-3xl">~{brl(resumo.projecao)}</p>
+            <p className="inline-flex items-center gap-1.5 text-sm font-semibold">
+              {resumo.projecao >= meta ? (
+                <Check aria-hidden className="size-4" />
+              ) : (
+                <TriangleAlert aria-hidden className="size-4" />
+              )}
+              {resumo.projecao >= meta
+                ? "acima da meta"
+                : `${brl(meta - resumo.projecao)} abaixo da meta`}
+            </p>
+          </div>
         ) : null}
         {resumo.comparavel ? (
           <>
@@ -527,18 +535,23 @@ function Placar({
                               />
                             ) : null}
                           </div>
-                          {diasRest > 0 && att < 1 ? (
-                            <span className="mt-2 block text-sm text-muted-foreground">
-                              Para a meta: {brl((r.revenueGoal - r.faturamento) / diasRest)} por dia
-                            </span>
-                          ) : null}
-                          {atras !== null ? (
-                            <span className="mt-2 block">
+                          <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
+                            {diasRest > 0 && att < 1 ? (
+                              <span className="text-muted-foreground">
+                                Meta do dia:{" "}
+                                <b className="font-semibold tabular-nums text-foreground">
+                                  {brl((r.revenueGoal - r.faturamento) / diasRest)}
+                                </b>
+                              </span>
+                            ) : (
+                              <span />
+                            )}
+                            {atras !== null ? (
                               <Contra bom={atras >= 0}>
                                 {brl(Math.abs(atras))} {atras >= 0 ? "à frente" : "atrás"} do ritmo
                               </Contra>
-                            </span>
-                          ) : null}
+                            ) : null}
+                          </div>
                         </>
                       ) : null}
                     </td>
