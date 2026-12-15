@@ -607,7 +607,7 @@ function Placar({
                       expandido && "border-transparent bg-card",
                     )}
                   >
-                    <td className="py-4 pl-4 pr-2 text-base font-semibold text-foreground sm:text-lg">
+                    <td className="whitespace-nowrap py-4 pl-4 pr-2 text-base font-semibold text-foreground sm:text-lg">
                       {r.name}
                     </td>
                     <td className="px-3 py-4">
@@ -663,7 +663,7 @@ function Placar({
                           </div>
                           {proj !== null ? (
                             <p className="mt-1 text-sm text-muted-foreground">
-                              Neste ritmo, fecha o mês em{" "}
+                              Neste ritmo, fecha em{" "}
                               <b
                                 className={cn(
                                   "font-semibold tabular-nums",
@@ -672,7 +672,7 @@ function Placar({
                               >
                                 ~{brl(proj)}
                               </b>{" "}
-                              ({pct(proj / r.revenueGoal)} da meta)
+                              · {pct(proj / r.revenueGoal)} da meta
                             </p>
                           ) : null}
                         </>
@@ -729,7 +729,14 @@ function Placar({
                           "—"
                         )}
                         {r.respostaTotal ? (
-                          <span className="block whitespace-nowrap text-sm text-muted-foreground">
+                          <span
+                            className={cn(
+                              "block whitespace-nowrap text-sm",
+                              (r.respostaAcima ?? 0) * 3 >= r.respostaTotal
+                                ? "text-warning"
+                                : "text-muted-foreground",
+                            )}
+                          >
                             {n(r.respostaAcima ?? 0)} de {n(r.respostaTotal)} acima
                           </span>
                         ) : null}
@@ -780,9 +787,11 @@ function Placar({
 }
 
 const minutos = (m: number) =>
-  m < 60
-    ? `${Math.round(m)} min`
-    : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`;
+  m < 1
+    ? "< 1 min"
+    : m < 60
+      ? `${Math.round(m)} min`
+      : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, "0")}`;
 
 const FAIXAS = [
   { taxa: 0.0125, rotulo: "até 85%" },
@@ -850,9 +859,11 @@ function Detalhe({
             </p>
           </div>
           {p ? (
-            <div className="border-l-2 border-primary pl-4">
+            <div className="border-l border-border pl-6">
               <p className="text-sm text-muted-foreground">Fim do mês, neste ritmo</p>
-              <p className="text-2xl font-bold tabular-nums text-primary">~{brl(p.commission)}</p>
+              <p className="text-2xl font-bold tabular-nums text-[var(--brand-vivid)]">
+                ~{brl(p.commission)}
+              </p>
               <p className="text-sm tabular-nums text-muted-foreground">
                 {reais(p.commission) ? `~${reais(p.commission)} · ` : ""}vendendo ~
                 {brl(r.faturamento * fator!)}
@@ -870,7 +881,7 @@ function Detalhe({
                   <div
                     className={cn(
                       "h-1.5 rounded-full",
-                      proj ? "bg-primary" : atual ? "bg-foreground/60" : "bg-muted",
+                      proj ? "bg-[var(--brand-vivid)]" : atual ? "bg-foreground/60" : "bg-muted",
                     )}
                   />
                   <p

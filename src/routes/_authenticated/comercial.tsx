@@ -67,7 +67,7 @@ import {
 } from "@/lib/comercial";
 import { fetchOccupancy } from "@/lib/occupancy";
 import { cn } from "@/lib/utils";
-import { Switch } from "@/components/ui/switch";
+import { Segmented } from "@/components/dashboard/Segmented";
 import {
   OCCUPANCY_GOAL,
   expectedRevenueByDate,
@@ -705,10 +705,18 @@ export function ComercialPage({
               avisos={operacional ? undefined : <MereceAtencao avisos={avisos} />}
               acoesVendedores={
                 respostas ? (
-                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
-                    <Switch checked={foraExpediente} onCheckedChange={setForaExpediente} />
-                    1ª resposta: contar fora do expediente
-                  </label>
+                  <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                    <span>1ª resposta</span>
+                    <Segmented
+                      label="Como contar a 1ª resposta"
+                      value={foraExpediente ? "corrido" : "expediente"}
+                      onChange={(v) => setForaExpediente(v === "corrido")}
+                      options={[
+                        { value: "expediente", label: "Só expediente" },
+                        { value: "corrido", label: "Tempo corrido" },
+                      ]}
+                    />
+                  </div>
                 ) : undefined
               }
             >
