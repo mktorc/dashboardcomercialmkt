@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- respostas de tabelas fora dos tipos gerados do Supabase; tipar exige regenerar types.ts */
 import { supabase } from "@/integrations/supabase/client";
 import { fetchAll } from "@/lib/fetch-all";
+import type { Horarios } from "@/lib/fila-horario";
 import { fetchKommoLeads, kommoAsOpportunity } from "@/lib/kommo-leads";
 import {
   averageDiscount,
@@ -1272,6 +1273,29 @@ export async function saveGoals(goals: Goal[]) {
   if (error) throw error;
 }
 
+const BRT_MS = 3 * 3_600_000;
+const hm = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
+/**
+ * Minutos entre dois instantes que caem dentro do expediente (horário de Brasília).
+ * shortcut: fuso fixo UTC−3 (sem horário de verão desde 2019); se voltar, usar Intl por dia.
+ */
+export function minutosNoExpediente(ini: number, fim: number, h: Horarios): number {
+  if (fim <= ini) return 0;
+  let total = 0;
+  const dia0 = Math.floor((ini - BRT_MS) / 86_400_000);
+  const dia1 = Math.floor((fim - BRT_MS) / 86_400_000);
+  for (let d = dia0; d <= dia1; d++) {
+    const j = h[String(new Date(d * 86_400_000).getUTCDay())];
+    if (!j) continue;
+    const base = d * 86_400_000 + BRT_MS;
+    const a = Math.max(ini, base + hm(j.ini) * 60_000);
+    const b = Math.min(fim, base + hm(j.fim) * 60_000);
+    if (b > a) total += (b - a) / 60_000;
+  }
+  return total;
+}
+
 export type RespostaVendedor = { mediana: number; total: number; acima: number };
 /** Acima disso a 1ª resposta conta como demorada (no aviso e na coluna). */
 export const LIMITE_RESPOSTA_MIN = 15;
@@ -1281,14 +1305,28 @@ export const LIMITE_RESPOSTA_MIN = 15;
  * passaram do limite, contando os ainda sem resposta há mais que isso.
  */
 export function resumirRespostas(
-  linhas: { seller_name: string | null; cliente_at: string; segundos: number | null }[],
+  linhas: {
+    seller_name: string | null;
+    cliente_at: string;
+    resposta_at?: string | null;
+    segundos: number | null;
+  }[],
   agora: number,
+  /** Expediente de cada vendedor (chave do vendedor); sem ele, conta o tempo corrido. */
+  expediente: Map<string, Horarios> = new Map(),
 ) {
   const por = new Map<string, { tempos: number[]; acima: number; total: number }>();
   for (const l of linhas) {
     const k = sellerKey(l.seller_name);
-    const minutos =
-      l.segundos != null ? l.segundos / 60 : (agora - Date.parse(l.cliente_at)) / 60_000;
+    const ini = Date.parse(l.cliente_at);
+    const fim =
+      l.segundos != null
+        ? l.resposta_at
+          ? Date.parse(l.resposta_at)
+          : ini + l.segundos * 1000
+        : agora;
+    const h = expediente.get(k);
+    const minutos = h ? minutosNoExpediente(ini, fim, h) : (fim - ini) / 60_000;
     const v = por.get(k) ?? { tempos: [], acima: 0, total: 0 };
     v.total++;
     if (l.segundos != null) v.tempos.push(minutos);
@@ -1311,7 +1349,7 @@ export async function fetchPrimeiraResposta(from: string, to: string) {
   const { data, error } = await fetchAll((a, b) =>
     supabase
       .from("crm_primeira_resposta")
-      .select("seller_name,cliente_at,segundos")
+      .select("seller_name,cliente_at,resposta_at,segundos")
       .gte("cliente_at", `${from}T03:00:00Z`)
       .lt("cliente_at", fim)
       .order("ticket_id")
@@ -1319,5 +1357,25 @@ export async function fetchPrimeiraResposta(from: string, to: string) {
   );
   // Tabela ainda não criada: painel segue sem a coluna.
   if (error) return null;
-  return data as { seller_name: string | null; cliente_at: string; segundos: number | null }[];
+  return data as {
+    seller_name: string | null;
+    cliente_at: string;
+    resposta_at: string | null;
+    segundos: number | null;
+  }[];
+}
+
+/** Expediente de cada vendedor na Fila de Leads, pela chave do vendedor. Sem acesso, vazio. */
+export async function fetchExpedientes(): Promise<Map<string, Horarios>> {
+  const { data } = await supabase.auth.getSession();
+  const r = await fetch("/api/fila/vendedores/", {
+    headers: { authorization: `Bearer ${data.session?.access_token ?? ""}` },
+  }).catch(() => null);
+  const json = (await r?.json().catch(() => null)) as {
+    vendedores?: { nome: string; usar_horario?: boolean; horarios?: Horarios | null }[];
+  } | null;
+  const out = new Map<string, Horarios>();
+  for (const v of json?.vendedores ?? [])
+    if (v.usar_horario && v.horarios) out.set(sellerKey(v.nome), v.horarios);
+  return out;
 }

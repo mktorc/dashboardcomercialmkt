@@ -568,7 +568,7 @@ function Placar({
                   k="respostaMin"
                   label="1ª resposta"
                   help={
-                    "Mediana do tempo entre a 1ª mensagem do cliente e a 1ª resposta do vendedor, nos atendimentos do período.\nEmbaixo: quantos passaram de 15 minutos, contando os ainda sem resposta."
+                    "Mediana do tempo entre a 1ª mensagem do cliente e a 1ª resposta do vendedor, nos atendimentos do período. Só conta o tempo dentro do expediente do vendedor na Fila de Leads (fora dele, o relógio fica parado).\nEmbaixo: quantos passaram de 15 minutos, contando os ainda sem resposta."
                   }
                   className={SO_DESKTOP}
                   sort={sort}

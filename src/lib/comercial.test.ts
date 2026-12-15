@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  minutosNoExpediente,
   resumirRespostas,
   computeComercial,
   computeMonthlyCommercial,
@@ -532,5 +533,36 @@ describe("resumirRespostas", () => {
       agora,
     ).get("mauro");
     expect(r).toEqual({ mediana: 10, total: 5, acima: 2 });
+  });
+});
+
+describe("minutosNoExpediente", () => {
+  const seg = { "1": { ini: "08:00", fim: "16:30" }, "2": { ini: "08:00", fim: "16:30" } };
+  it("lead às 23h de segunda respondido às 08:10 de terça conta 10 min", () => {
+    // 15/12/2026 é terça. 23h BRT de segunda = 02:00Z de terça.
+    expect(
+      minutosNoExpediente(
+        Date.parse("2026-12-15T02:00:00Z"),
+        Date.parse("2026-12-15T11:10:00Z"),
+        seg,
+      ),
+    ).toBe(10);
+  });
+  it("dentro do expediente conta o tempo corrido; fim de semana não conta", () => {
+    expect(
+      minutosNoExpediente(
+        Date.parse("2026-12-14T12:00:00Z"),
+        Date.parse("2026-12-14T12:07:00Z"),
+        seg,
+      ),
+    ).toBe(7);
+    // sábado 12/12 10h → domingo 13/12 10h: zero
+    expect(
+      minutosNoExpediente(
+        Date.parse("2026-12-12T13:00:00Z"),
+        Date.parse("2026-12-13T13:00:00Z"),
+        seg,
+      ),
+    ).toBe(0);
   });
 });

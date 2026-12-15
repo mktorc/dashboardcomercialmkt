@@ -61,6 +61,7 @@ import {
   keepNonAgencyOpps,
   sellerKey,
   fetchPrimeiraResposta,
+  fetchExpedientes,
   resumirRespostas,
   type COpp,
 } from "@/lib/comercial";
@@ -191,9 +192,16 @@ export function ComercialPage({
     enabled: !operacional,
     staleTime: 10 * 60 * 1000,
   });
+  const { data: expedientes } = useQuery({
+    queryKey: ["fila", "expedientes"],
+    queryFn: fetchExpedientes,
+    enabled: !operacional,
+    staleTime: 60 * 60 * 1000,
+  });
+  // Só o tempo dentro do expediente de cada vendedor (Fila de Leads) conta como espera.
   const respostas = useMemo(
-    () => (respostasRaw ? resumirRespostas(respostasRaw, Date.now()) : null),
-    [respostasRaw],
+    () => (respostasRaw ? resumirRespostas(respostasRaw, Date.now(), expedientes) : null),
+    [respostasRaw, expedientes],
   );
   const { data: hist } = useQuery({
     queryKey: ["comercial", "historico", hoje],
