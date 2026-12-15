@@ -54,7 +54,7 @@ function onboardingDoFunil(cards: Card[]): Onboarding[] {
   const porReserva = new Map<string, Onboarding>();
   for (const c of cards) {
     // "#8036", "RA 7963", "RA #8037" ou o número no começo ("7781 Samuel"); 4-5 dígitos para não pegar telefone.
-    const id = c.name?.match(/(?:#|\bRA\b|^)\s*#?\s*(\d{4,5})\b/i)?.[1];
+    const id = c.name?.match(/(?:#|\bRA\b|^)\s*#?\s*(\d{4,5})(?!\d)/i)?.[1];
     if (!id) continue;
     const realizado = !ETAPAS_SEM_ONBOARDING.has((c.stage_name ?? "").trim().toUpperCase());
     if (porReserva.get(id)?.realizado && !realizado) continue;
@@ -202,7 +202,24 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
           .range(a, b),
       );
       if (res.error) throw res.error;
-      return onboardingDoFunil(res.data as Card[]);
+      // Cards sem o número no nome, ligados à reserva pelo telefone do cliente (sql-para-gravar/onboarding_por_telefone.sql).
+      const porTelefone = await fetchAll((a, b) =>
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (supabase as unknown as { from: (t: string) => any })
+          .from("crm_cards_por_telefone")
+          .select("reservation_id, stage_name, seller_name")
+          .order("updated_at")
+          .range(a, b),
+      );
+      if (porTelefone.error) throw porTelefone.error;
+      const ligados = (
+        porTelefone.data as { reservation_id: string; stage_name: string; seller_name: string }[]
+      ).map((c) => ({
+        name: `#${c.reservation_id}`,
+        stage_name: c.stage_name,
+        seller_name: c.seller_name,
+      }));
+      return onboardingDoFunil([...(res.data as Card[]), ...ligados]);
     },
   });
   const onboardingById = useMemo(
