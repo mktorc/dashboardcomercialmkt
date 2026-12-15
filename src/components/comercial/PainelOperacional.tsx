@@ -160,6 +160,11 @@ export function PainelOperacional({
             linhas={vendedores}
             equipe={metas.revenue > 0 ? kpis.faturamento / metas.revenue : 0}
             ritmo={resumo.comparavel && metas.revenue > 0 ? ritmo / metas.revenue : null}
+            fator={
+              resumo.projecao !== null && kpis.faturamento > 0
+                ? resumo.projecao / kpis.faturamento
+                : null
+            }
           />
         </>
       ) : null}
@@ -499,8 +504,11 @@ function Placar({
   equipe,
   ritmo,
   diasRest,
+  fator,
 }: {
   diasRest: number;
+  /** Quanto o mês fecha em relação ao vendido até hoje, no ritmo atual; nulo fora do mês corrente. */
+  fator: number | null;
   linhas: LinhaVendedor[];
   equipe: number;
   /** Parte da meta que já deveria estar vendida (0 a 1); nulo quando o recorte não se compara. */
@@ -666,7 +674,7 @@ function Placar({
                   {expandido ? (
                     <tr className="border-b border-border/60 bg-card">
                       <td colSpan={8} className="px-4 pb-6 pt-2">
-                        <Detalhe linha={r} equipe={equipe} dolar={dolar} />
+                        <Detalhe linha={r} equipe={equipe} dolar={dolar} fator={fator} />
                       </td>
                     </tr>
                   ) : null}
@@ -691,12 +699,19 @@ function Detalhe({
   linha: r,
   equipe,
   dolar,
+  fator,
 }: {
   linha: LinhaVendedor;
   equipe: number;
   dolar: number | undefined;
+  fator: number | null;
 }) {
   const c = commissionFor(r.faturamento, r.revenueGoal, equipe);
+  // Mesmo ritmo para o vendedor e para a equipe (a faixa de 1,75% depende da meta geral).
+  const p =
+    fator !== null ? commissionFor(r.faturamento * fator, r.revenueGoal, equipe * fator) : null;
+  const reais = (v: number) =>
+    dolar ? (v * dolar).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : null;
   const taxa = (v: number) =>
     `${(v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
   return (
@@ -737,15 +752,25 @@ function Detalhe({
           </span>
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Faixa atual: {taxa(c.rate)}.{" "}
-          {r.revenueGoal <= 0
-            ? "Sem meta individual cadastrada."
-            : c.next
-              ? `Faltam ${brl(c.next.missing)} em vendas para chegar a ${Math.round(c.next.pct * 100)}% da meta e subir para ${taxa(c.next.rate)}.`
-              : equipe >= 1
-                ? "Nível máximo atingido."
-                : "Falta a equipe bater a meta geral para liberar 1,75%."}
+          Faixa atual: {taxa(c.rate)}.
+          {r.revenueGoal <= 0 ? " Sem meta individual cadastrada." : null}
         </p>
+        {p ? (
+          <div className="mt-4 border-t border-border pt-3">
+            <p className="text-sm text-muted-foreground">Neste ritmo, fecha o mês com</p>
+            <p className="text-xl font-semibold text-foreground">
+              ~{brl(p.commission)}{" "}
+              {reais(p.commission) ? (
+                <span className="text-base font-normal text-muted-foreground">
+                  ~{reais(p.commission)}
+                </span>
+              ) : null}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Vendendo ~{brl(r.faturamento * fator!)} na faixa de {taxa(p.rate)}.
+            </p>
+          </div>
+        ) : null}
       </div>
       <div>
         <h3 className="text-base font-semibold text-foreground">Tarefas do período</h3>
