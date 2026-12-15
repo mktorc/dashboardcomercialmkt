@@ -709,9 +709,9 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
         </Card>
 
         <p className="text-xs text-muted-foreground">
-          O histórico começa na data em que o controle foi ativado e a hora é a da sincronização com
-          o HQ, não a do pagamento. Se uma reserva avançar mais de um status entre duas
-          sincronizações, ela aparece só como pending → confirmed.
+          O histórico começa na data em que o controle foi ativado (04/11). O HQ avisa o painel na
+          hora em que a reserva muda, então a data é a da confirmação no HQ, não a do pagamento.
+          Reservas que o painel já recebeu confirmadas, sem passar por pending, também entram.
         </p>
       </main>
     </div>
