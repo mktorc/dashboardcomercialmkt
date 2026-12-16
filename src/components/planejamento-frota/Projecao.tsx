@@ -8,6 +8,7 @@ import { axis, tooltipStyle, usdAxis } from "@/components/dashboard/chart-theme"
 import { cn } from "@/lib/utils";
 import {
   ANO_PLANO,
+  ANOS,
   CENARIOS,
   chave,
   faturamentoComFrota,
@@ -23,9 +24,16 @@ import {
   usd,
   usdCurto,
   usdSinal,
+  tom,
   type Calculo,
 } from "./comum";
 import { Recolher } from "./pecas";
+
+const COR_ANO: Record<number, string> = {
+  2024: tom(38),
+  2025: tom(68),
+  2026: "var(--brand-vivid)",
+};
 
 const EXPLICA: Record<Cenario, string> = {
   pior: "cada mês igual ao pior dos últimos 3 anos",
@@ -95,7 +103,21 @@ export function Projecao({
   const difAno = (c: Cenario) => linhas.reduce((s, l) => s + l.dif(c), 0);
   const mes = (c: Cenario, i: number) => linhas.reduce((s, l) => s + l.com[c][i]!, 0);
   const mudou = Object.keys(carros).length > 0;
-  const dados = MESES.map((m, i) => ({ m, v: mes(cen, i) }));
+  // Cada barra empilhada pelo ano de onde o mês veio (o ano escolhido varia por categoria).
+  const dados = MESES.map((m, i) => {
+    const d: Record<string, number | string> = { m };
+    for (const l of linhas) {
+      const ano = calc.refs.get(l.cat)![cen][i]!.ano;
+      if (ano != null) d[ano] = ((d[ano] as number) ?? 0) + l.com[cen][i]!;
+    }
+    return d;
+  });
+  /** Ano que mais pesa no mês (as categorias podem vir de anos diferentes; a barra mostra a mistura). */
+  const anoMes = (i: number) =>
+    ANOS.reduce<number | null>(
+      (m, a) => (((dados[i]![a] as number) ?? 0) > ((m && (dados[i]![m] as number)) || 0) ? a : m),
+      null,
+    );
 
   return (
     <div className="space-y-14">
@@ -168,14 +190,64 @@ export function Projecao({
           ))}
         </div>
 
-        <h3 className="mb-2 mt-8 text-sm font-medium text-foreground">
-          Mês a mês · {NOMES[cen].toLowerCase()}
-        </h3>
-        <div className="h-64">
+        <div className="mb-2 mt-8 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-sm font-medium text-foreground">
+            Mês a mês · {NOMES[cen].toLowerCase()}
+            <span className="block text-xs font-normal text-muted-foreground">
+              {cen === "ultimo"
+                ? "Embaixo de cada mês, o ano mais recente que tem dado"
+                : `Cor = ano que foi o ${cen === "pior" ? "pior" : "melhor"} daquele mês em cada categoria; embaixo, o que mais pesa`}
+            </span>
+          </h3>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            {ANOS.map((a) => (
+              <span key={a} className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="size-2.5 rounded-sm"
+                  style={{ background: COR_ANO[a] }}
+                />
+                {a}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="h-72">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dados} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="m" {...axis} tickLine={false} axisLine={false} />
+              <XAxis
+                dataKey="m"
+                {...axis}
+                tickLine={false}
+                axisLine={false}
+                interval={0}
+                height={44}
+                tick={({ x, y, index }: { x: number; y: number; index: number }) => {
+                  const a = anoMes(index);
+                  return (
+                    <g transform={`translate(${x},${y})`}>
+                      <text
+                        dy={12}
+                        textAnchor="middle"
+                        fill="var(--muted-foreground)"
+                        fontSize={12}
+                      >
+                        {MESES[index]}
+                      </text>
+                      <text
+                        dy={30}
+                        textAnchor="middle"
+                        fontSize={12}
+                        fontWeight={600}
+                        fill={a ? "var(--foreground)" : "var(--muted-foreground)"}
+                      >
+                        {a ?? "—"}
+                      </text>
+                    </g>
+                  );
+                }}
+              />
               <YAxis
                 {...axis}
                 tickLine={false}
@@ -187,14 +259,19 @@ export function Projecao({
                 cursor={{ fill: "var(--secondary)", opacity: 0.4 }}
                 contentStyle={tooltipStyle}
                 itemStyle={{ color: "var(--popover-foreground)" }}
-                formatter={(v: number) => [usd(v), "Faturamento"]}
+                formatter={(v: number, ano: string) => [usd(v), `Meses de ${ano}`]}
               />
-              <Bar
-                dataKey="v"
-                fill={COR_CENARIO[cen]}
-                radius={[4, 4, 0, 0]}
-                isAnimationActive={false}
-              />
+              {ANOS.map((a, k) => (
+                <Bar
+                  key={a}
+                  dataKey={String(a)}
+                  name={String(a)}
+                  stackId="f"
+                  fill={COR_ANO[a]}
+                  radius={k === ANOS.length - 1 ? [4, 4, 0, 0] : 0}
+                  isAnimationActive={false}
+                />
+              ))}
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -292,6 +369,27 @@ export function Projecao({
                     </span>
                   </p>
                 </div>
+                <ol
+                  aria-label={`Ano de referência de cada mês em ${l.cat}`}
+                  className="mt-3 grid max-w-xl grid-cols-12 gap-1"
+                >
+                  {ref.map(({ ano }, i) => (
+                    <li
+                      key={i}
+                      title={
+                        ano ? `${MESES_LONGOS[i]}: ${ano}` : `${MESES_LONGOS[i]}: sem histórico`
+                      }
+                      className="rounded-md py-1 text-center text-[11px] leading-tight tabular-nums"
+                      style={{
+                        background: ano ? COR_ANO[ano] : "var(--secondary)",
+                        color: ano && ano >= 2025 ? "var(--background)" : "var(--foreground)",
+                      }}
+                    >
+                      <span className="block opacity-80">{MESES[i]![0]}</span>
+                      <span className="block font-semibold">{ano ? `’${ano % 100}` : "—"}</span>
+                    </li>
+                  ))}
+                </ol>
                 <Recolher rotulo="Mudar mês a mês" className="mt-1">
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 xl:grid-cols-12">
                     {MESES.map((m, i) => {
