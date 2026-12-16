@@ -70,7 +70,7 @@ const EXPLICA: Record<Cenario, string> = {
 const AJUDA =
   "Para cada categoria e mês: carros × quanto um carro faturou naquele mês no ano de referência (diária média × dias alugados). " +
   "Pior e melhor são escolhidos mês a mês entre 2024, 2025 e 2026. Carro a mais rende só nos dias em que a categoria lotou, " +
-  "a não ser que você escolha “Igual à média da frota”.";
+  "a não ser que você escolha a conta “Otimista”.";
 
 /** Faturamento de 2027 por categoria com a frota que o usuário escolher (padrão: a de hoje). */
 export function Projecao({
@@ -185,6 +185,13 @@ export function Projecao({
       return n;
     });
   };
+
+  const alvoMes = (i: number) => (meta ? metaMes(i) : mes(cen, i));
+  const ticket = (i: number) => (media?.[i] ? media[i]!.ticket * (1 + precoPct / 100) : 0);
+  const resMes = (i: number) => (ticket(i) ? alvoMes(i) / ticket(i) : 0);
+  const diariasMes = (i: number) => resMes(i) * (media?.[i]?.dias ?? 0);
+  const soma = (f: (i: number) => number) => MESES.reduce((s, _, i) => s + f(i), 0);
+  const cobre = meta ? totalAno(cen) / meta : 0;
 
   const baixar = () => {
     const linhasCsv = [
@@ -460,53 +467,10 @@ export function Projecao({
 
           <section aria-label="Simule a frota">
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <Titulo nota="Comece pela frota de hoje e mude os carros de cada categoria. Os quadradinhos mostram de que ano veio cada mês (o pior/melhor ano muda de categoria para categoria). Diária mais cara vende um pouco menos: cada 10% a mais perde 4% das diárias.">
+              <Titulo nota="Comece pela frota de hoje e mude os carros de cada categoria. Os quadradinhos mostram de que ano veio cada mês (o pior/melhor ano muda de categoria para categoria).">
                 Simule a frota
               </Titulo>
               <div className="mb-5 flex flex-wrap items-center gap-4 text-sm">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-muted-foreground">Carro a mais fatura</span>
-                  <Segmented
-                    label="Quanto fatura o carro a mais"
-                    value={linear ? "media" : "lotou"}
-                    onChange={(v) => setLinear(v === "media")}
-                    options={[
-                      { value: "lotou", label: "Só nos dias em que lotou" },
-                      { value: "media", label: "Igual à média da frota" },
-                    ]}
-                  />
-                </span>
-                <span className="flex items-center gap-2">
-                  <span className="text-muted-foreground">Diária</span>
-                  <span className="inline-flex items-center rounded-lg border border-input">
-                    <button
-                      type="button"
-                      aria-label="Baixar a diária 5%"
-                      onClick={() => setPrecoPct((p) => Math.max(-50, p - 5))}
-                      className="grid size-10 place-items-center rounded-l-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Minus aria-hidden className="size-4" />
-                    </button>
-                    <span
-                      aria-live="polite"
-                      className={cn(
-                        "w-14 text-center font-semibold tabular-nums",
-                        precoPct ? "text-foreground" : "text-muted-foreground",
-                      )}
-                    >
-                      {precoPct > 0 ? "+" : ""}
-                      {precoPct}%
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Subir a diária 5%"
-                      onClick={() => setPrecoPct((p) => Math.min(50, p + 5))}
-                      className="grid size-10 place-items-center rounded-r-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Plus aria-hidden className="size-4" />
-                    </button>
-                  </span>
-                </span>
                 {mudou || precoPct ? (
                   <button
                     type="button"
@@ -519,6 +483,64 @@ export function Projecao({
                     <Undo2 aria-hidden className="size-4" /> Voltar ao de hoje
                   </button>
                 ) : null}
+              </div>
+            </div>
+
+            <div className="mb-6 grid gap-4 md:grid-cols-2">
+              <div className="rounded-xl bg-secondary/40 p-4">
+                <p className="text-sm font-medium text-foreground">Carro novo: quanto ele aluga?</p>
+                <div className="mt-2">
+                  <Segmented
+                    label="Quanto o carro novo aluga"
+                    value={linear ? "media" : "lotou"}
+                    onChange={(v) => setLinear(v === "media")}
+                    options={[
+                      { value: "lotou", label: "Pé no chão" },
+                      { value: "media", label: "Otimista" },
+                    ]}
+                  />
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {linear
+                    ? "Otimista: cada carro novo aluga tanto quanto um carro da frota de hoje (supõe que sempre vai ter cliente para ele)."
+                    : "Pé no chão: o carro novo só aluga nos dias em que a frota toda estava alugada e faltou carro. Nos outros dias ele ficaria parado. Tirar carro funciona igual: só perde nos dias em que ele faria falta."}
+                </p>
+              </div>
+              <div className="rounded-xl bg-secondary/40 p-4">
+                <p className="text-sm font-medium text-foreground">E se mudar o preço da diária?</p>
+                <div className="mt-2 inline-flex items-center rounded-lg border border-input bg-background">
+                  <button
+                    type="button"
+                    aria-label="Baixar a diária 5%"
+                    onClick={() => setPrecoPct((p) => Math.max(-50, p - 5))}
+                    className="grid size-10 place-items-center rounded-l-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Minus aria-hidden className="size-4" />
+                  </button>
+                  <span
+                    aria-live="polite"
+                    className={cn(
+                      "w-16 text-center font-semibold tabular-nums",
+                      precoPct ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {precoPct > 0 ? "+" : ""}
+                    {precoPct}%
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Subir a diária 5%"
+                    onClick={() => setPrecoPct((p) => Math.min(50, p + 5))}
+                    className="grid size-10 place-items-center rounded-r-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus aria-hidden className="size-4" />
+                  </button>
+                </div>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {precoPct
+                    ? `Diária ${precoPct > 0 ? "+" : ""}${precoPct}%: cada diária vale ${precoPct > 0 ? "mais" : "menos"}, mas vende ${Math.abs(Math.round(precoPct * SIM_PADRAO.elasticidade * 10) / 10)}% ${precoPct > 0 ? "menos" : "mais"} diárias (cliente foge do preço alto).`
+                    : "Suba ou baixe a diária de todas as categorias. Preço mais alto fatura mais por diária, mas vende um pouco menos: a cada 10% mais caro, 4% menos diárias."}
+                </p>
               </div>
             </div>
 
@@ -617,191 +639,274 @@ export function Projecao({
           </section>
         </>
       ) : (
-        <section aria-label={`Meta de ${ANO_PLANO}`}>
-          <Titulo
-            nota={
-              com
-                ? "Quanto o time precisa vender (reservas criadas em 2027, pelo rack rate). A tela mostra quantos carros faltam e quantas reservas e diárias vender por mês."
-                : "Quanto precisa entrar no caixa (retiradas de 2027, pelo total price). A tela mostra quantos carros faltam e quanto ainda falta reservar por mês."
-            }
-          >
-            {com ? "Meta de faturamento comercial" : "Meta de faturamento de caixa"} {ANO_PLANO}
-          </Titulo>
-          <div className="flex flex-wrap items-start gap-x-10 gap-y-6">
-            <label className="block">
-              <span className="mb-1 block text-xs text-muted-foreground">
-                {com ? "Meta de vendas do ano (rack rate)" : "Meta de caixa do ano (total price)"}
-              </span>
-              <span className="inline-flex h-11 items-center rounded-lg border border-input px-3 focus-within:ring-2 focus-within:ring-ring">
-                <span className="text-muted-foreground">US$</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  placeholder={Math.round(totalAno(cen)).toLocaleString("pt-BR")}
-                  value={meta ? meta.toLocaleString("pt-BR") : ""}
-                  onChange={(e) => setMetas((m) => ({ ...m, [lente]: e.target.value }))}
-                  className="w-36 bg-transparent pl-2 text-lg font-semibold tabular-nums focus-visible:outline-none"
-                />
-              </span>
-            </label>
+        <section aria-label={`Meta de ${ANO_PLANO}`} className="space-y-8">
+          {/* A meta e quanto a previsão cobre */}
+          <div className="rounded-2xl border border-border p-6">
+            <div className="flex flex-wrap items-end justify-between gap-6">
+              <label className="block">
+                <span className="block text-sm font-medium text-foreground">
+                  {com ? "Meta de vendas de" : "Meta de caixa de"} {ANO_PLANO}
+                </span>
+                <span className="mb-2 block text-xs text-muted-foreground">
+                  {com
+                    ? "Reservas criadas no ano, pelo rack rate"
+                    : "Retiradas do ano, pelo total price"}
+                </span>
+                <span className="inline-flex items-baseline gap-2 border-b-2 border-input pb-1 focus-within:border-[var(--brand-vivid)]">
+                  <span className="text-xl text-muted-foreground">US$</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="digite a meta"
+                    value={meta ? meta.toLocaleString("pt-BR") : ""}
+                    onChange={(e) => setMetas((m) => ({ ...m, [lente]: e.target.value }))}
+                    className="w-56 bg-transparent text-4xl font-bold tabular-nums text-foreground placeholder:text-2xl placeholder:font-normal placeholder:text-muted-foreground/60 focus-visible:outline-none"
+                  />
+                </span>
+              </label>
+              <p className="text-right text-sm text-muted-foreground">
+                Previsão com a frota de hoje · {NOMES[cen].toLowerCase()}
+                <span className="block text-2xl font-semibold tabular-nums text-foreground">
+                  {usdCurto(totalAno(cen))}
+                </span>
+              </p>
+            </div>
             {meta ? (
-              <div className="max-w-xl text-sm">
+              <div className="mt-6">
+                <div
+                  role="img"
+                  aria-label={`A previsão cobre ${Math.round(cobre * 100)}% da meta`}
+                  className="relative h-3 overflow-hidden rounded-full bg-secondary"
+                >
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.min(100, cobre * 100)}%`,
+                      background: COR_CENARIO[cen],
+                    }}
+                  />
+                </div>
+                <p className="mt-2 text-sm text-foreground">
+                  {cobre >= 1 ? (
+                    <>
+                      A previsão <strong>passa a meta</strong> em {usdCurto(totalAno(cen) - meta)} (
+                      {Math.round(cobre * 100)}%).
+                    </>
+                  ) : (
+                    <>
+                      A previsão cobre <strong>{Math.round(cobre * 100)}% da meta</strong>. Faltam{" "}
+                      <strong>{usdCurto(meta - totalAno(cen))}</strong>.
+                    </>
+                  )}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-4 text-sm text-muted-foreground">
+                Digite a meta para ver quanto falta, quantos carros comprar e o que
+                {com ? " o time precisa vender" : " precisa entrar"} em cada mês.
+              </p>
+            )}
+          </div>
+
+          {/* As respostas */}
+          {meta ? (
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="rounded-2xl bg-secondary/40 p-5">
+                <p className="text-sm font-medium text-muted-foreground">
+                  Carros a mais para bater
+                </p>
                 {meta <= totalAno(cen) ? (
-                  <p className="text-foreground">
-                    Com essa frota, o <strong>{NOMES[cen].toLowerCase()}</strong> já chega a{" "}
-                    {usdCurto(totalAno(cen))}: passa a meta em{" "}
-                    <strong>{usdCurto(totalAno(cen) - meta)}</strong>. Não precisa de carro a mais.
-                  </p>
+                  <p className="mt-2 text-2xl font-bold text-foreground">Nenhum</p>
                 ) : paraMeta ? (
                   <>
-                    <p className="text-foreground">
-                      Faltam <strong>{usdCurto(meta - totalAno(cen))}</strong> no{" "}
-                      {NOMES[cen].toLowerCase()}. Para chegar lá:{" "}
-                      <strong>
-                        +{paraMeta.carros} carro{paraMeta.carros > 1 ? "s" : ""} desde janeiro
-                      </strong>
-                      {uniforme ? "" : " (sobre a frota de hoje)"}:
+                    <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">
+                      +{paraMeta.carros} carro{paraMeta.carros > 1 ? "s" : ""}
+                      <span className="ml-2 text-sm font-normal text-muted-foreground">
+                        desde janeiro{uniforme ? "" : ", sobre a frota de hoje"}
+                      </span>
                     </p>
-                    <ul className="mt-2 flex flex-wrap gap-2">
+                    <ul className="mt-3 flex flex-wrap gap-2">
                       {Object.entries(paraMeta.porCat)
                         .sort((a, b) => b[1] - a[1])
                         .map(([c, k]) => (
                           <li
                             key={c}
-                            className="rounded-full bg-secondary px-3 py-1 font-medium tabular-nums text-foreground"
+                            className="rounded-full bg-background px-3 py-1 text-sm font-medium tabular-nums text-foreground"
                           >
                             +{k} {c}
                           </li>
                         ))}
                     </ul>
-                    <Button size="sm" variant="outline" className="mt-3 h-9" onClick={aplicarMeta}>
-                      Pôr na simulação
+                    <Button size="sm" className="mt-4 h-9" onClick={aplicarMeta}>
+                      Ver na simulação
                     </Button>
                   </>
                 ) : (
-                  <p className="text-foreground">
-                    Faltam <strong>{usdCurto(meta - totalAno(cen))}</strong> e só carro a mais não
-                    chega lá: os carros extras quase não rodariam. Teste subir o preço ou escolha
-                    “Igual à média da frota” na simulação.
-                  </p>
+                  <>
+                    <p className="mt-2 text-lg font-semibold text-foreground">
+                      Só comprando carro não chega
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Pelo histórico, a frota de hoje quase nunca lotou: carro novo ficaria parado.
+                      Para chegar lá é preciso vender mais (preço, marketing) ou usar a conta
+                      otimista na simulação.
+                    </p>
+                  </>
                 )}
               </div>
-            ) : null}
-          </div>
-
-          <h3 className="mb-1 mt-10 text-sm font-medium text-foreground">
-            {com ? "Meta comercial" : "Caixa"} mês a mês · {NOMES[cen].toLowerCase()}
-          </h3>
-          <p className="mb-3 text-xs text-muted-foreground">
-            {meta ? "A meta dividida pelos meses no formato do cenário" : "O faturamento previsto"}
-            {com
-              ? ", convertido em reservas e diárias pelo valor e duração médios das reservas criadas em cada mês no último ano fechado."
-              : ", com o que já está reservado para retirar em cada mês."}
-          </p>
-          {media ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-sm tabular-nums">
-                <thead>
-                  <tr className="border-b border-border text-xs text-muted-foreground">
-                    <th className="py-2 pr-3 text-left font-medium">Mês</th>
-                    <th className="px-3 py-2 text-right font-medium">Faturamento</th>
-                    {com ? <th className="px-3 py-2 text-right font-medium">Reservas</th> : null}
-                    {com ? <th className="px-3 py-2 text-right font-medium">Diárias</th> : null}
-                    {com ? (
-                      <th className="px-3 py-2 text-right font-medium">Diária média</th>
-                    ) : null}
-                    <th className="px-3 py-2 text-right font-medium">
-                      {com ? "Já vendido" : "Já reservado"}
-                    </th>
-                    <th className="py-2 pl-3 text-right font-medium">
-                      {com ? "Falta vender" : "Falta reservar"}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {MESES_LONGOS.map((m, i) => {
-                    const alvo = meta ? metaMes(i) : mes(cen, i);
-                    const r = media[i];
-                    const tk = r ? r.ticket * (1 + precoPct / 100) : 0;
-                    const res = tk ? alvo / tk : null;
-                    return (
-                      <tr key={m}>
-                        <td className="py-2 pr-3 capitalize text-foreground">{m}</td>
-                        <td className="px-3 py-2 text-right font-medium text-foreground">
-                          {usd(alvo)}
-                        </td>
-                        {com ? (
-                          <>
-                            <td className="px-3 py-2 text-right">
-                              {res == null ? "—" : Math.round(res).toLocaleString("pt-BR")}
-                            </td>
-                            <td className="px-3 py-2 text-right">
-                              {res == null
-                                ? "—"
-                                : Math.round(res * r!.dias).toLocaleString("pt-BR")}
-                            </td>
-                            <td className="px-3 py-2 text-right">{tk ? usd(tk / r!.dias) : "—"}</td>
-                          </>
-                        ) : null}
-                        <td className="px-3 py-2 text-right">{usd(calc.real[i]!)}</td>
-                        <td className="py-2 pl-3 text-right">
-                          {usd(Math.max(0, alvo - calc.real[i]!))}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 border-border font-semibold text-foreground">
-                    <td className="py-2 pr-3">Ano</td>
-                    <td className="px-3 py-2 text-right">{usd(meta || totalAno(cen))}</td>
-                    {com ? (
-                      <>
-                        <td className="px-3 py-2 text-right">
-                          {Math.round(
-                            MESES.reduce((s, _, i) => {
-                              const r = media[i];
-                              return r
-                                ? s +
-                                    (meta ? metaMes(i) : mes(cen, i)) /
-                                      (r.ticket * (1 + precoPct / 100))
-                                : s;
-                            }, 0),
-                          ).toLocaleString("pt-BR")}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {Math.round(
-                            MESES.reduce((s, _, i) => {
-                              const r = media[i];
-                              return r
-                                ? s +
-                                    ((meta ? metaMes(i) : mes(cen, i)) /
-                                      (r.ticket * (1 + precoPct / 100))) *
-                                      r.dias
-                                : s;
-                            }, 0),
-                          ).toLocaleString("pt-BR")}
-                        </td>
-                        <td className="px-3 py-2" />
-                      </>
-                    ) : null}
-                    <td className="px-3 py-2 text-right">{usd(reservadoAno)}</td>
-                    <td className="py-2 pl-3 text-right">
-                      {usd(
-                        MESES.reduce(
-                          (s, _, i) =>
-                            s + Math.max(0, (meta ? metaMes(i) : mes(cen, i)) - calc.real[i]!),
-                          0,
-                        ),
-                      )}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
+              <div className="rounded-2xl bg-secondary/40 p-5">
+                {com ? (
+                  <>
+                    <p className="text-sm font-medium text-muted-foreground">
+                      O time precisa vender no ano
+                    </p>
+                    <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">
+                      {Math.round(soma(resMes)).toLocaleString("pt-BR")} reservas
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      cerca de {Math.round(soma(resMes) / 12).toLocaleString("pt-BR")} por mês ·{" "}
+                      {Math.round(soma(diariasMes)).toLocaleString("pt-BR")} diárias no ano
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm font-medium text-muted-foreground">
+                      Já reservado para {ANO_PLANO}
+                    </p>
+                    <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">
+                      {usdCurto(reservadoAno)}
+                      <span className="ml-2 text-sm font-normal text-muted-foreground">
+                        {Math.round((reservadoAno / meta) * 100)}% da meta
+                      </span>
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Falta reservar {usdCurto(Math.max(0, meta - reservadoAno))} até o fim do ano.
+                    </p>
+                  </>
+                )}
+              </div>
             </div>
-          ) : (
-            <Skeleton role="status" aria-label="Carregando reservas" className="h-40 rounded-xl" />
-          )}
+          ) : null}
+
+          {/* Mês a mês */}
+          <div>
+            <h3 className="text-base font-semibold text-foreground">
+              {com ? "O que vender em cada mês" : "O que precisa entrar em cada mês"}
+            </h3>
+            <p className="mb-4 text-xs text-muted-foreground">
+              {meta
+                ? "A meta dividida pelos meses no mesmo formato do cenário (meses fortes pedem mais)."
+                : "Sem meta digitada: mostra a previsão."}
+              {com
+                ? " Reservas e diárias pelo valor e pela duração médios das reservas de cada mês no último ano."
+                : ""}
+            </p>
+            {media ? (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-sm tabular-nums">
+                  <thead>
+                    <tr className="border-b border-border text-xs text-muted-foreground">
+                      <th className="py-2 pr-3 text-left font-medium">Mês</th>
+                      <th className="px-3 py-2 text-right font-medium">
+                        {meta ? "Meta do mês" : "Previsão"}
+                      </th>
+                      {com ? (
+                        <>
+                          <th className="px-3 py-2 text-right font-medium">Reservas</th>
+                          <th className="px-3 py-2 text-right font-medium">Diárias</th>
+                          <th className="py-2 pl-3 text-right font-medium">Diária média</th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="w-1/3 px-3 py-2 text-left font-medium">Já reservado</th>
+                          <th className="py-2 pl-3 text-right font-medium">Falta reservar</th>
+                        </>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {MESES_LONGOS.map((m, i) => {
+                      const alvo = alvoMes(i);
+                      const r = media[i];
+                      const fe = alvo ? Math.min(1, calc.real[i]! / alvo) : 0;
+                      return (
+                        <tr key={m}>
+                          <td className="py-2.5 pr-3 capitalize text-foreground">{m}</td>
+                          <td className="px-3 py-2.5 text-right font-semibold text-foreground">
+                            {usd(alvo)}
+                          </td>
+                          {com ? (
+                            <>
+                              <td className="px-3 py-2.5 text-right">
+                                {r ? Math.round(resMes(i)).toLocaleString("pt-BR") : "—"}
+                              </td>
+                              <td className="px-3 py-2.5 text-right">
+                                {r ? Math.round(diariasMes(i)).toLocaleString("pt-BR") : "—"}
+                              </td>
+                              <td className="py-2.5 pl-3 text-right">
+                                {r ? usd((r.ticket * (1 + precoPct / 100)) / r.dias) : "—"}
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="px-3 py-2.5">
+                                <span className="flex items-center gap-2">
+                                  <span className="h-2 flex-1 overflow-hidden rounded-full bg-secondary">
+                                    <span
+                                      className="block h-full rounded-full bg-foreground/55"
+                                      style={{ width: `${fe * 100}%` }}
+                                    />
+                                  </span>
+                                  <span className="w-20 text-right text-xs text-muted-foreground">
+                                    {usdCurto(calc.real[i]!)}
+                                  </span>
+                                </span>
+                              </td>
+                              <td className="py-2.5 pl-3 text-right">
+                                {usd(Math.max(0, alvo - calc.real[i]!))}
+                              </td>
+                            </>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot>
+                    <tr className="border-t-2 border-border font-semibold text-foreground">
+                      <td className="py-2.5 pr-3">Ano</td>
+                      <td className="px-3 py-2.5 text-right">{usd(soma(alvoMes))}</td>
+                      {com ? (
+                        <>
+                          <td className="px-3 py-2.5 text-right">
+                            {Math.round(soma(resMes)).toLocaleString("pt-BR")}
+                          </td>
+                          <td className="px-3 py-2.5 text-right">
+                            {Math.round(soma(diariasMes)).toLocaleString("pt-BR")}
+                          </td>
+                          <td />
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-3 py-2.5 text-right text-xs text-muted-foreground">
+                            {usdCurto(reservadoAno)}
+                          </td>
+                          <td className="py-2.5 pl-3 text-right">
+                            {usd(soma((i) => Math.max(0, alvoMes(i) - calc.real[i]!)))}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            ) : (
+              <Skeleton
+                role="status"
+                aria-label="Carregando reservas"
+                className="h-40 rounded-xl"
+              />
+            )}
+          </div>
         </section>
       )}
     </div>
