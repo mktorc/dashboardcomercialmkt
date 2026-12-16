@@ -43,7 +43,7 @@ const EXPLICA: Record<Cenario, string> = {
 const AJUDA =
   "Para cada categoria e mês: carros × quanto um carro faturou naquele mês no ano de referência (diária média × dias alugados). " +
   "Pior e melhor são escolhidos mês a mês entre 2024, 2025 e 2026. Carro a mais rende só nos dias em que a categoria lotou, " +
-  "a não ser que você marque “Cada carro rende a média”.";
+  "a não ser que você escolha “Igual à média da frota”.";
 
 /** Faturamento de 2027 por categoria com a frota que o usuário escolher (padrão: a de hoje). */
 export function Projecao({
@@ -103,21 +103,7 @@ export function Projecao({
   const difAno = (c: Cenario) => linhas.reduce((s, l) => s + l.dif(c), 0);
   const mes = (c: Cenario, i: number) => linhas.reduce((s, l) => s + l.com[c][i]!, 0);
   const mudou = Object.keys(carros).length > 0;
-  // Cada barra empilhada pelo ano de onde o mês veio (o ano escolhido varia por categoria).
-  const dados = MESES.map((m, i) => {
-    const d: Record<string, number | string> = { m };
-    for (const l of linhas) {
-      const ano = calc.refs.get(l.cat)![cen][i]!.ano;
-      if (ano != null) d[ano] = ((d[ano] as number) ?? 0) + l.com[cen][i]!;
-    }
-    return d;
-  });
-  /** Ano que mais pesa no mês (as categorias podem vir de anos diferentes; a barra mostra a mistura). */
-  const anoMes = (i: number) =>
-    ANOS.reduce<number | null>(
-      (m, a) => (((dados[i]![a] as number) ?? 0) > ((m && (dados[i]![m] as number)) || 0) ? a : m),
-      null,
-    );
+  const dados = MESES.map((m, i) => ({ m, v: mes(cen, i) }));
 
   return (
     <div className="space-y-14">
@@ -190,64 +176,14 @@ export function Projecao({
           ))}
         </div>
 
-        <div className="mb-2 mt-8 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-sm font-medium text-foreground">
-            Mês a mês · {NOMES[cen].toLowerCase()}
-            <span className="block text-xs font-normal text-muted-foreground">
-              {cen === "ultimo"
-                ? "Embaixo de cada mês, o ano mais recente que tem dado"
-                : `Cor = ano que foi o ${cen === "pior" ? "pior" : "melhor"} daquele mês em cada categoria; embaixo, o que mais pesa`}
-            </span>
-          </h3>
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            {ANOS.map((a) => (
-              <span key={a} className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden
-                  className="size-2.5 rounded-sm"
-                  style={{ background: COR_ANO[a] }}
-                />
-                {a}
-              </span>
-            ))}
-          </div>
-        </div>
-        <div className="h-72">
+        <h3 className="mb-2 mt-8 text-sm font-medium text-foreground">
+          Mês a mês · {NOMES[cen].toLowerCase()}
+        </h3>
+        <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dados} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis
-                dataKey="m"
-                {...axis}
-                tickLine={false}
-                axisLine={false}
-                interval={0}
-                height={44}
-                tick={({ x, y, index }: { x: number; y: number; index: number }) => {
-                  const a = anoMes(index);
-                  return (
-                    <g transform={`translate(${x},${y})`}>
-                      <text
-                        dy={12}
-                        textAnchor="middle"
-                        fill="var(--muted-foreground)"
-                        fontSize={12}
-                      >
-                        {MESES[index]}
-                      </text>
-                      <text
-                        dy={30}
-                        textAnchor="middle"
-                        fontSize={12}
-                        fontWeight={600}
-                        fill={a ? "var(--foreground)" : "var(--muted-foreground)"}
-                      >
-                        {a ?? "—"}
-                      </text>
-                    </g>
-                  );
-                }}
-              />
+              <XAxis dataKey="m" {...axis} tickLine={false} axisLine={false} />
               <YAxis
                 {...axis}
                 tickLine={false}
@@ -259,19 +195,14 @@ export function Projecao({
                 cursor={{ fill: "var(--secondary)", opacity: 0.4 }}
                 contentStyle={tooltipStyle}
                 itemStyle={{ color: "var(--popover-foreground)" }}
-                formatter={(v: number, ano: string) => [usd(v), `Meses de ${ano}`]}
+                formatter={(v: number) => [usd(v), "Faturamento"]}
               />
-              {ANOS.map((a, k) => (
-                <Bar
-                  key={a}
-                  dataKey={String(a)}
-                  name={String(a)}
-                  stackId="f"
-                  fill={COR_ANO[a]}
-                  radius={k === ANOS.length - 1 ? [4, 4, 0, 0] : 0}
-                  isAnimationActive={false}
-                />
-              ))}
+              <Bar
+                dataKey="v"
+                fill={COR_CENARIO[cen]}
+                radius={[4, 4, 0, 0]}
+                isAnimationActive={false}
+              />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -316,19 +247,22 @@ export function Projecao({
       {/* 2. A simulação */}
       <section aria-label="Simule a frota">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <Titulo nota="Comece pela frota de hoje. Mude os carros de cada categoria e veja o faturamento mudar acima.">
+          <Titulo nota="Comece pela frota de hoje e mude os carros de cada categoria. Os quadradinhos mostram de que ano veio cada mês (o pior/melhor ano muda de categoria para categoria).">
             Simule a frota
           </Titulo>
           <div className="mb-5 flex flex-wrap items-center gap-4 text-sm">
-            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-foreground">
-              <input
-                type="checkbox"
-                checked={linear}
-                onChange={(e) => setLinear(e.target.checked)}
-                className="size-4 accent-[var(--brand-vivid)]"
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="text-muted-foreground">Carro a mais fatura</span>
+              <Segmented
+                label="Quanto fatura o carro a mais"
+                value={linear ? "media" : "lotou"}
+                onChange={(v) => setLinear(v === "media")}
+                options={[
+                  { value: "lotou", label: "Só nos dias em que lotou" },
+                  { value: "media", label: "Igual à média da frota" },
+                ]}
               />
-              Cada carro rende a média
-            </label>
+            </span>
             {mudou ? (
               <button
                 type="button"
