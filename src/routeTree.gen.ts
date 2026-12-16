@@ -71,6 +71,7 @@ import { Route as ApiPublicSyncHqrentalsRouteImport } from './routes/api/public/
 import { Route as ApiPublicSyncHqrentalsBackfillRouteImport } from './routes/api/public/sync/hqrentals-backfill'
 import { Route as ApiPublicSyncMetaAdsRouteImport } from './routes/api/public/sync/meta-ads'
 import { Route as ApiPublicWebhooksClickmassaRouteImport } from './routes/api/public/webhooks/clickmassa'
+import { Route as ApiPublicWebhooksClickmassaConversasRouteImport } from './routes/api/public/webhooks/clickmassa-conversas'
 import { Route as ApiPublicWebhooksHqrentalsRouteImport } from './routes/api/public/webhooks/hqrentals'
 
 const IndexRoute = IndexRouteImport.update({
@@ -401,6 +402,12 @@ const ApiPublicWebhooksClickmassaRoute =
     path: '/api/public/webhooks/clickmassa',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWebhooksClickmassaConversasRoute =
+  ApiPublicWebhooksClickmassaConversasRouteImport.update({
+    id: '/api/public/webhooks/clickmassa-conversas',
+    path: '/api/public/webhooks/clickmassa-conversas',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicWebhooksHqrentalsRoute =
   ApiPublicWebhooksHqrentalsRouteImport.update({
     id: '/api/public/webhooks/hqrentals',
@@ -467,6 +474,7 @@ export interface FileRoutesByFullPath {
   '/api/public/sync/hqrentals-backfill': typeof ApiPublicSyncHqrentalsBackfillRoute
   '/api/public/sync/meta-ads': typeof ApiPublicSyncMetaAdsRoute
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
+  '/api/public/webhooks/clickmassa-conversas': typeof ApiPublicWebhooksClickmassaConversasRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/base-conhecimento/$area/': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
   '/api/fila/plantoes/': typeof ApiFilaPlantoesIndexRoute
@@ -530,6 +538,7 @@ export interface FileRoutesByTo {
   '/api/public/sync/hqrentals-backfill': typeof ApiPublicSyncHqrentalsBackfillRoute
   '/api/public/sync/meta-ads': typeof ApiPublicSyncMetaAdsRoute
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
+  '/api/public/webhooks/clickmassa-conversas': typeof ApiPublicWebhooksClickmassaConversasRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/base-conhecimento/$area': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
   '/api/fila/plantoes': typeof ApiFilaPlantoesIndexRoute
@@ -596,6 +605,7 @@ export interface FileRoutesById {
   '/api/public/sync/hqrentals-backfill': typeof ApiPublicSyncHqrentalsBackfillRoute
   '/api/public/sync/meta-ads': typeof ApiPublicSyncMetaAdsRoute
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
+  '/api/public/webhooks/clickmassa-conversas': typeof ApiPublicWebhooksClickmassaConversasRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/_authenticated/base-conhecimento/$area/': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
   '/api/fila/plantoes/': typeof ApiFilaPlantoesIndexRoute
@@ -662,6 +672,7 @@ export interface FileRouteTypes {
     | '/api/public/sync/hqrentals-backfill'
     | '/api/public/sync/meta-ads'
     | '/api/public/webhooks/clickmassa'
+    | '/api/public/webhooks/clickmassa-conversas'
     | '/api/public/webhooks/hqrentals'
     | '/base-conhecimento/$area/'
     | '/api/fila/plantoes/'
@@ -725,6 +736,7 @@ export interface FileRouteTypes {
     | '/api/public/sync/hqrentals-backfill'
     | '/api/public/sync/meta-ads'
     | '/api/public/webhooks/clickmassa'
+    | '/api/public/webhooks/clickmassa-conversas'
     | '/api/public/webhooks/hqrentals'
     | '/base-conhecimento/$area'
     | '/api/fila/plantoes'
@@ -790,6 +802,7 @@ export interface FileRouteTypes {
     | '/api/public/sync/hqrentals-backfill'
     | '/api/public/sync/meta-ads'
     | '/api/public/webhooks/clickmassa'
+    | '/api/public/webhooks/clickmassa-conversas'
     | '/api/public/webhooks/hqrentals'
     | '/_authenticated/base-conhecimento/$area/'
     | '/api/fila/plantoes/'
@@ -839,6 +852,7 @@ export interface RootRouteChildren {
   ApiPublicSyncHqrentalsBackfillRoute: typeof ApiPublicSyncHqrentalsBackfillRoute
   ApiPublicSyncMetaAdsRoute: typeof ApiPublicSyncMetaAdsRoute
   ApiPublicWebhooksClickmassaRoute: typeof ApiPublicWebhooksClickmassaRoute
+  ApiPublicWebhooksClickmassaConversasRoute: typeof ApiPublicWebhooksClickmassaConversasRoute
   ApiPublicWebhooksHqrentalsRoute: typeof ApiPublicWebhooksHqrentalsRoute
   ApiFilaPlantoesIndexRoute: typeof ApiFilaPlantoesIndexRoute
   ApiFilaVendedoresIndexRoute: typeof ApiFilaVendedoresIndexRoute
@@ -1280,6 +1294,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksClickmassaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/webhooks/clickmassa-conversas': {
+      id: '/api/public/webhooks/clickmassa-conversas'
+      path: '/api/public/webhooks/clickmassa-conversas'
+      fullPath: '/api/public/webhooks/clickmassa-conversas'
+      preLoaderRoute: typeof ApiPublicWebhooksClickmassaConversasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/webhooks/hqrentals': {
       id: '/api/public/webhooks/hqrentals'
       path: '/api/public/webhooks/hqrentals'
@@ -1401,6 +1422,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicSyncHqrentalsBackfillRoute: ApiPublicSyncHqrentalsBackfillRoute,
   ApiPublicSyncMetaAdsRoute: ApiPublicSyncMetaAdsRoute,
   ApiPublicWebhooksClickmassaRoute: ApiPublicWebhooksClickmassaRoute,
+  ApiPublicWebhooksClickmassaConversasRoute:
+    ApiPublicWebhooksClickmassaConversasRoute,
   ApiPublicWebhooksHqrentalsRoute: ApiPublicWebhooksHqrentalsRoute,
   ApiFilaPlantoesIndexRoute: ApiFilaPlantoesIndexRoute,
   ApiFilaVendedoresIndexRoute: ApiFilaVendedoresIndexRoute,
