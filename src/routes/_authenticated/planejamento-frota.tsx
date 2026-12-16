@@ -20,6 +20,8 @@ import {
   frotaAtual,
   historico,
   realizado,
+  catPlano,
+  unirCategorias,
   type Modo,
   type ReservaCriada,
 } from "@/lib/planejamento-frota";
@@ -83,7 +85,7 @@ function PlanejamentoFrota() {
       const { data, error } = await fetchAll((a, b) =>
         supabase
           .from("reservations")
-          .select("created_at,pick_up_at,car_category,rack_rate,total_amount")
+          .select("created_at,pick_up_at,car_category,rack_rate,total_amount,rental_days")
           .eq("status", "confirmed")
           // Criadas OU retiradas desde 2024 (Projeção usa o total price por retirada).
           .or(`created_at.gte.${ANOS[0]}-01-01,pick_up_at.gte.${ANOS[0]}-01-01`)
@@ -91,7 +93,10 @@ function PlanejamentoFrota() {
           .range(a, b),
       );
       if (error) throw error;
-      return data as ReservaCriada[];
+      return (data as ReservaCriada[]).map((r) => ({
+        ...r,
+        car_category: catPlano(r.car_category),
+      }));
     },
   });
   const carros = useQuery({
@@ -103,12 +108,14 @@ function PlanejamentoFrota() {
         .select("class_label,purchase_price,plate,label")
         .is("exit_date", null);
       if (error) throw error;
-      return data as {
-        class_label: string | null;
-        purchase_price: number | null;
-        plate: string | null;
-        label: string | null;
-      }[];
+      return (
+        data as {
+          class_label: string | null;
+          purchase_price: number | null;
+          plate: string | null;
+          label: string | null;
+        }[]
+      ).map((v) => ({ ...v, class_label: catPlano(v.class_label) }));
     },
   });
   const premissas = useQuery({
@@ -184,7 +191,11 @@ function PlanejamentoFrota() {
     onError: (e) => toast.error(`Não apagou: ${(e as Error).message}`),
   });
 
-  const payload = pace.data?.payload;
+  // SUV Executive 7 e 8 lugares: uma categoria só em todo o módulo.
+  const payload = useMemo(
+    () => (pace.data?.payload ? unirCategorias(pace.data.payload) : undefined),
+    [pace.data],
+  );
   // A decisão (e o Simulador) usa sempre o faturamento por retirada: é quando o carro está na rua.
   // Por criação existe só para a Análise comparar.
   const montar = (m: Modo, rs: ReservaCriada[], total = false): Calculo | null => {
@@ -197,7 +208,7 @@ function PlanejamentoFrota() {
       frota,
       cats,
       refs: new Map(cats.map((c) => [c, cenarios(h, c, m, payload.hoje)])),
-      real: realizado(payload.linhas, m, rs, cats),
+      real: realizado(payload.linhas, m, rs, cats, total),
       alertas: alertasFalta(payload.linhas, payload.hoje).filter((a) => cats.includes(a.cat)),
       modo: m,
     };
@@ -355,6 +366,7 @@ function PlanejamentoFrota() {
           <Projecao
             rack={calc}
             criacao={proj?.criacao ?? null}
+            reservas={reservas.data ?? null}
             total={proj?.total ?? null}
             erro={!!reservas.error}
           />

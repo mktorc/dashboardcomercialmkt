@@ -8,7 +8,55 @@
  *  - Mês ainda não fechado: por retirada entra com o que já está reservado; por criação fica de fora (a metade do mês puxaria o pior).
  *  - Carro a mais/a menos "ajustado pela ocupação": usa os dias do mês de referência em que a categoria esgotou (ver fracoes()).
  */
-import { histFleet, type PaceRow } from "./occupancy-pace";
+import { histFleet, type PacePayload, type PaceRow } from "./occupancy-pace";
+
+/** SUV Executive 7 e 8 lugares são o mesmo carro (pedido do usuário em 16/12/2026): no planejamento viram uma categoria só. */
+const UNIR: Record<string, string> = {
+  "SUV Executive 7 Seats": "SUV Executive",
+  "SUV Executive 8 Seats": "SUV Executive",
+};
+export const catPlano = <T extends string | null>(c: T): T => ((c && UNIR[c]) ?? c) as T;
+
+/** O ritmo publicado com as categorias unidas: linhas do mesmo dia somadas (frota, diárias, preços, trechos). */
+export function unirCategorias(p: PacePayload): PacePayload {
+  const categorias = [...new Set(p.categorias.map(catPlano))];
+  const linhas = new Map<string, PaceRow>();
+  for (const r of p.linhas) {
+    const c = catPlano(r.c);
+    const k = `${r.d}|${c}`;
+    const o = linhas.get(k);
+    if (!o) {
+      linhas.set(k, { ...r, c });
+      continue;
+    }
+    // m segue a ordem de a: sem m de um lado, completa com 0 (diária sem preço).
+    const m = o.m || r.m ? [...(o.m ?? o.a.map(() => 0)), ...(r.m ?? r.a.map(() => 0))] : undefined;
+    linhas.set(k, {
+      d: r.d,
+      c,
+      f: o.f + r.f,
+      ...(o.g != null || r.g != null ? { g: histFleet(o) + histFleet(r) } : {}),
+      a: [...o.a, ...r.a],
+      ...(o.x || r.x ? { x: [...(o.x ?? []), ...(r.x ?? [])] } : {}),
+      ...(m ? { m } : {}),
+      ...(o.v != null || r.v != null ? { v: (o.v ?? 0) + (r.v ?? 0) } : {}),
+      ...(o.p != null || r.p != null ? { p: (o.p ?? 0) + (r.p ?? 0) } : {}),
+    });
+  }
+  return {
+    ...p,
+    categorias,
+    linhas: [...linhas.values()],
+    ...(p.t
+      ? {
+          t: p.t.map(
+            ([i, a, b]) =>
+              [categorias.indexOf(catPlano(p.categorias[i]!)), a, b] as [number, number, number],
+          ),
+        }
+      : {}),
+  };
+}
 
 export const ANOS = [2024, 2025, 2026] as const;
 export const ANO_PLANO = 2027;
@@ -40,6 +88,7 @@ export type ReservaCriada = {
   car_category: string | null;
   rack_rate: number | null;
   total_amount?: number | null;
+  rental_days?: number | null;
 };
 
 /** Frota (carro-dia), diárias e receita rodada de cada mês pelas linhas do ritmo; receita do modo (retirada ou criação). */
@@ -307,6 +356,8 @@ export function faturamentoComFrota(
   frota: number,
   carros: number[],
   linear: boolean,
+  precoPct = 0,
+  elasticidade = 0,
 ): Record<Cenario, number[]> {
   const out = { pior: [], ultimo: [], melhor: [] } as Record<Cenario, number[]>;
   carros.forEach((n, i) => {
@@ -318,8 +369,8 @@ export function faturamentoComFrota(
       { extra: n - frota, entrada: i + 1 },
       {
         linear,
-        precoPct: 0,
-        elasticidade: 0,
+        precoPct,
+        elasticidade,
       },
     );
     for (const c of CENARIOS) out[c].push(p.meses[c][i]!);
@@ -514,10 +565,16 @@ export function realizado(
   modo: Modo,
   reservas: ReservaCriada[],
   cats: string[],
+  /** Por retirada com o total price das reservas (mês da retirada) no lugar do rack rodado. */
+  total = false,
 ) {
   const out = Array(12).fill(0) as number[];
   const ok = new Set(cats);
-  if (modo === "retirada") {
+  if (modo === "retirada" && total) {
+    for (const r of reservas)
+      if (r.pick_up_at?.startsWith(`${ANO_PLANO}-`) && r.car_category && ok.has(r.car_category))
+        out[+r.pick_up_at.slice(5, 7) - 1]! += r.total_amount ?? 0;
+  } else if (modo === "retirada") {
     for (const r of linhas)
       if (r.d.startsWith(`${ANO_PLANO}-`) && ok.has(r.c)) out[+r.d.slice(5, 7) - 1]! += somaM(r);
   } else
@@ -679,4 +736,39 @@ export function decidir(
     while (-d.carros < max && perda(d.cat, -d.carros, "melhor") < d.custoManter) d.carros--;
   }
   return out;
+}
+
+export type ReservaMedia = { ano: number; ticket: number; dias: number };
+
+/**
+ * Valor e dias médios de uma reserva em cada mês (0–11), do ano fechado mais recente que tem reserva naquele mês: é o que
+ * converte faturamento em meta comercial (reservas = faturamento ÷ valor médio; diárias = reservas × dias médios).
+ * Criação: rack rate pela data de criação; retirada: rack ou total price pela data de retirada.
+ */
+export function reservaMedia(
+  reservas: ReservaCriada[],
+  modo: Modo,
+  total: boolean,
+  cats: string[],
+  hoje: string,
+): (ReservaMedia | null)[] {
+  const mesAberto = hoje.slice(0, 7);
+  const ok = new Set(cats);
+  const acc = new Map<string, { n: number; v: number; d: number }>();
+  for (const r of reservas) {
+    const k = (modo === "criacao" ? r.created_at : r.pick_up_at)?.slice(0, 7);
+    if (!k || k >= mesAberto || !r.car_category || !ok.has(r.car_category)) continue;
+    const a = acc.get(k) ?? { n: 0, v: 0, d: 0 };
+    a.n++;
+    a.v += (total ? r.total_amount : r.rack_rate) ?? 0;
+    a.d += r.rental_days ?? 0;
+    acc.set(k, a);
+  }
+  return Array.from({ length: 12 }, (_, i) => {
+    for (const ano of [...ANOS].reverse()) {
+      const a = acc.get(chave(ano, i + 1));
+      if (a && a.n && a.d) return { ano, ticket: a.v / a.n, dias: a.d / a.n };
+    }
+    return null;
+  });
 }

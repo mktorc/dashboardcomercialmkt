@@ -12,6 +12,9 @@ import {
   resumoAno,
   distribuir,
   faturamentoComFrota,
+  unirCategorias,
+  reservaMedia,
+  realizado,
   frotaAtual,
   historico,
   lerMes,
@@ -51,6 +54,70 @@ describe("planejamento de frota", () => {
     expect(ref.ultimo[0]).toEqual({ pv: pv(100), ano: 2026 });
     expect(ref.melhor[0]).toEqual({ pv: pv(150), ano: 2025 });
     expect(ref.pior[1]!.pv).toBeNull();
+  });
+
+  test("SUV Executive 7 e 8 lugares viram uma categoria: frota e diárias somadas no mesmo dia", () => {
+    const p = unirCategorias({
+      hoje: "2026-01-01",
+      categorias: ["SUV Executive 7 Seats", "SUV Executive 8 Seats", "SUV"],
+      linhas: [
+        ...jan(2026, 100, 1, "SUV Executive 7 Seats", 2),
+        ...jan(2026, 200, 2, "SUV Executive 8 Seats", 3),
+      ],
+    } as never);
+    expect(p.categorias).toEqual(["SUV Executive", "SUV"]);
+    expect(p.linhas).toHaveLength(31);
+    expect(p.linhas[0]).toMatchObject({
+      c: "SUV Executive",
+      f: 5,
+      a: [1, 1, 1],
+      m: [100, 200, 200],
+    });
+  });
+
+  test("reserva média do mês: ano fechado mais recente; mês aberto fica de fora", () => {
+    const r = (pick: string, v: number, d: number) => ({
+      created_at: "2024-01-01",
+      pick_up_at: pick,
+      car_category: "SUV",
+      rack_rate: v,
+      total_amount: v * 2,
+      rental_days: d,
+    });
+    const m = reservaMedia(
+      [
+        r("2025-01-05", 100, 2),
+        r("2026-01-05", 300, 3),
+        r("2026-01-20", 500, 5),
+        r("2026-12-02", 9, 1),
+      ],
+      "retirada",
+      true,
+      ["SUV"],
+      "2026-12-16",
+    );
+    expect(m[0]).toEqual({ ano: 2026, ticket: 800, dias: 4 });
+    expect(m[11]).toBeNull();
+  });
+
+  test("já garantido por retirada com total price: reservas retiradas no ano do plano", () => {
+    const rs = [
+      {
+        created_at: "2026-11-01",
+        pick_up_at: "2027-02-03",
+        car_category: "SUV",
+        rack_rate: 1,
+        total_amount: 500,
+      },
+      {
+        created_at: "2026-11-01",
+        pick_up_at: "2026-12-03",
+        car_category: "SUV",
+        rack_rate: 1,
+        total_amount: 900,
+      },
+    ];
+    expect(realizado([], "retirada", rs, ["SUV"], true)[1]).toBe(500);
   });
 
   test("projeção com frota escolhida: 5 ou 10 carros em janeiro, linear; total price por retirada", () => {

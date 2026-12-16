@@ -1,6 +1,16 @@
 import { useMemo, useState } from "react";
-import { Minus, Plus, Undo2 } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Download, Minus, Plus, Undo2 } from "lucide-react";
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/dashboard/Segmented";
 import { Titulo } from "@/components/dashboard/painel";
@@ -10,16 +20,20 @@ import {
   ANO_PLANO,
   ANOS,
   CENARIOS,
+  carrosParaMeta,
   chave,
   faturamentoComFrota,
   lerMes,
+  reservaMedia,
   type Cenario,
+  type ReservaCriada,
 } from "@/lib/planejamento-frota";
 import {
   COR_CENARIO,
   MESES,
   MESES_LONGOS,
   NOMES,
+  SIM_PADRAO,
   num,
   usd,
   usdCurto,
@@ -50,11 +64,13 @@ export function Projecao({
   rack,
   criacao,
   total,
+  reservas,
   erro,
 }: {
   rack: Calculo;
   criacao: Calculo | null;
   total: Calculo | null;
+  reservas: ReservaCriada[] | null;
   erro: boolean;
 }) {
   const [data, setData] = useState<"retirada" | "criacao">("retirada");
@@ -62,6 +78,11 @@ export function Projecao({
   const [cen, setCen] = useState<Cenario>("ultimo");
   const [linear, setLinear] = useState(false);
   const [carros, setCarros] = useState<Record<string, number[]>>({});
+  const [metaTxt, setMetaTxt] = useState("");
+  const [precoPct, setPrecoPct] = useState(0);
+  const meta = num(metaTxt.replace(/\D/g, ""));
+  // Mesma elasticidade do Simulador: cada 10% mais caro vende 4% menos diárias.
+  const pr = { linear, precoPct, elasticidade: SIM_PADRAO.elasticidade };
   const calc = data === "criacao" ? criacao : valor === "total" ? total : rack;
 
   const hoje = (cat: string) => rack.frota.get(cat) ?? 0;
@@ -76,8 +97,14 @@ export function Projecao({
     () =>
       (calc?.cats ?? []).map((cat) => {
         const args = [calc!.h, cat, calc!.refs.get(cat)!, calc!.frota.get(cat) ?? 0] as const;
-        const com = faturamentoComFrota(...args, frotaDe(cat), linear);
-        const base = faturamentoComFrota(...args, Array(12).fill(hoje(cat)), linear);
+        const com = faturamentoComFrota(...args, frotaDe(cat), linear, precoPct, pr.elasticidade);
+        const base = faturamentoComFrota(
+          ...args,
+          Array(12).fill(hoje(cat)),
+          linear,
+          precoPct,
+          pr.elasticidade,
+        );
         const soma = (xs: number[]) => xs.reduce((s, x) => s + x, 0);
         return {
           cat,
@@ -87,7 +114,20 @@ export function Projecao({
         };
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [calc, carros, linear],
+    [calc, carros, linear, precoPct],
+  );
+  const media = useMemo(
+    () =>
+      calc && reservas
+        ? reservaMedia(
+            reservas,
+            data,
+            data === "retirada" && valor === "total",
+            calc.cats,
+            new Date().toISOString().slice(0, 10),
+          )
+        : null,
+    [calc, reservas, data, valor],
   );
 
   if (!calc)
@@ -103,13 +143,99 @@ export function Projecao({
   const difAno = (c: Cenario) => linhas.reduce((s, l) => s + l.dif(c), 0);
   const mes = (c: Cenario, i: number) => linhas.reduce((s, l) => s + l.com[c][i]!, 0);
   const mudou = Object.keys(carros).length > 0;
-  const dados = MESES.map((m, i) => ({ m, v: mes(cen, i) }));
+  const metaMes = (i: number) => (meta && totalAno(cen) ? (meta * mes(cen, i)) / totalAno(cen) : 0);
+  const dados = MESES.map((m, i) => ({
+    m,
+    reservado: Math.min(calc.real[i]!, mes(cen, i)),
+    falta: Math.max(0, mes(cen, i) - calc.real[i]!),
+    meta: meta ? metaMes(i) : undefined,
+  }));
+  const reservadoAno = calc.real.reduce((s, x) => s + x, 0);
+
+  // Carros para a meta: a partir da frota simulada (se cada categoria tem o mesmo número o ano todo), senão da de hoje.
+  const uniforme = linhas.every((l) => frotaDe(l.cat).every((x, _, f) => x === f[0]));
+  const paraMeta =
+    meta > totalAno(cen)
+      ? carrosParaMeta(
+          { h: calc.h, cats: calc.cats, refs: calc.refs, frota: calc.frota, precos: new Map() },
+          pr,
+          cen,
+          meta,
+          uniforme ? Object.fromEntries(calc.cats.map((c) => [c, frotaDe(c)[0]! - hoje(c)])) : {},
+          uniforme ? totalAno(cen) : totalAno(cen) - difAno(cen),
+        )
+      : null;
+  const aplicarMeta = () => {
+    if (!paraMeta) return;
+    setCarros((s) => {
+      const n = { ...s };
+      for (const [c, k] of Object.entries(paraMeta.porCat))
+        n[c] = Array(12).fill((uniforme ? frotaDe(c)[0]! : hoje(c)) + k);
+      return n;
+    });
+  };
+
+  const baixar = () => {
+    const linhasCsv = [
+      ["Categoria", "Mês", "Carros", ...CENARIOS.map((c) => `Faturamento ${NOMES[c]}`)],
+      ...linhas.flatMap((l) =>
+        MESES_LONGOS.map((m, i) => [
+          l.cat,
+          m,
+          frotaDe(l.cat)[i],
+          ...CENARIOS.map((c) => Math.round(l.com[c][i]!)),
+        ]),
+      ),
+      ...MESES_LONGOS.map((m, i) => [
+        "Total",
+        m,
+        "",
+        ...CENARIOS.map((c) => Math.round(mes(c, i))),
+      ]),
+      ["Total", "Ano", "", ...CENARIOS.map((c) => Math.round(totalAno(c)))],
+      [],
+      [
+        "Meta comercial",
+        "Mês",
+        "Faturamento alvo",
+        "Reservas",
+        "Diárias",
+        "Diária média",
+        "Já reservado",
+      ],
+      ...MESES_LONGOS.map((m, i) => {
+        const alvo = meta ? metaMes(i) : mes(cen, i);
+        const r = media?.[i];
+        const tk = r ? r.ticket * (1 + precoPct / 100) : 0;
+        return [
+          NOMES[cen],
+          m,
+          Math.round(alvo),
+          tk ? Math.round(alvo / tk) : "",
+          tk ? Math.round((alvo / tk) * r!.dias) : "",
+          tk ? Math.round(tk / r!.dias) : "",
+          Math.round(calc.real[i]!),
+        ];
+      }),
+    ];
+    const csv = "\ufeff" + linhasCsv.map((l) => l.join(";")).join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `projecao-faturamento-${ANO_PLANO}-${data}${data === "retirada" ? `-${valor}` : ""}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
 
   return (
     <div className="space-y-14">
       {/* 1. A resposta */}
       <section aria-label={`Faturamento previsto em ${ANO_PLANO}`}>
-        <Titulo ajuda={AJUDA}>Quanto vamos faturar em {ANO_PLANO}</Titulo>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <Titulo ajuda={AJUDA}>Quanto vamos faturar em {ANO_PLANO}</Titulo>
+          <Button variant="outline" size="sm" className="h-9" onClick={baixar}>
+            <Download aria-hidden className="mr-1.5 size-4" /> Baixar planilha
+          </Button>
+        </div>
         <div className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-muted-foreground">Contar pela data de</span>
@@ -171,17 +297,44 @@ export function Projecao({
                   {usdSinal(difAno(c))} com a frota simulada
                 </span>
               ) : null}
+              {meta ? (
+                <span className="block text-sm font-medium tabular-nums text-foreground/80">
+                  {totalAno(c) >= meta
+                    ? `passa a meta em ${usdCurto(totalAno(c) - meta)}`
+                    : `faltam ${usdCurto(meta - totalAno(c))} para a meta`}
+                </span>
+              ) : null}
               <span className="mt-1 block text-xs text-muted-foreground">{EXPLICA[c]}</span>
             </button>
           ))}
         </div>
 
-        <h3 className="mb-2 mt-8 text-sm font-medium text-foreground">
-          Mês a mês · {NOMES[cen].toLowerCase()}
-        </h3>
+        <div className="mb-2 mt-8 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-sm font-medium text-foreground">
+            Mês a mês · {NOMES[cen].toLowerCase()}
+            {reservadoAno > 0 ? (
+              <span className="block text-xs font-normal text-muted-foreground">
+                {usdCurto(reservadoAno)} já reservados para {ANO_PLANO} (
+                {Math.round((reservadoAno / Math.max(1, totalAno(cen))) * 100)}% do previsto)
+              </span>
+            ) : null}
+          </h3>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+            <Legenda cor="var(--foreground)" opaco>
+              Já reservado
+            </Legenda>
+            <Legenda cor={COR_CENARIO[cen]}>Falta vender</Legenda>
+            {meta ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span aria-hidden className="h-0 w-4 border-t-2 border-dashed border-foreground" />
+                Meta
+              </span>
+            ) : null}
+          </div>
+        </div>
         <div className="h-64">
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={dados} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <ComposedChart data={dados} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
               <XAxis dataKey="m" {...axis} tickLine={false} axisLine={false} />
               <YAxis
@@ -195,15 +348,36 @@ export function Projecao({
                 cursor={{ fill: "var(--secondary)", opacity: 0.4 }}
                 contentStyle={tooltipStyle}
                 itemStyle={{ color: "var(--popover-foreground)" }}
-                formatter={(v: number) => [usd(v), "Faturamento"]}
+                formatter={(v: number, n: string) => [usd(v), n]}
               />
               <Bar
-                dataKey="v"
+                dataKey="reservado"
+                name="Já reservado"
+                stackId="f"
+                fill="var(--foreground)"
+                fillOpacity={0.55}
+                isAnimationActive={false}
+              />
+              <Bar
+                dataKey="falta"
+                name="Falta vender"
+                stackId="f"
                 fill={COR_CENARIO[cen]}
                 radius={[4, 4, 0, 0]}
                 isAnimationActive={false}
               />
-            </BarChart>
+              {meta ? (
+                <Line
+                  dataKey="meta"
+                  name="Meta"
+                  stroke="var(--foreground)"
+                  strokeDasharray="6 4"
+                  strokeWidth={2}
+                  dot={false}
+                  isAnimationActive={false}
+                />
+              ) : null}
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
         <Recolher rotulo="Ver os 3 cenários em tabela">
@@ -244,10 +418,174 @@ export function Projecao({
         </Recolher>
       </section>
 
-      {/* 2. A simulação */}
+      {/* 2. A meta */}
+      <section aria-label={`Meta de ${ANO_PLANO}`}>
+        <Titulo nota="Digite a meta de faturamento do ano: a tela mostra quantos carros faltam e quanto o Comercial precisa vender por mês.">
+          Meta de {ANO_PLANO}
+        </Titulo>
+        <div className="flex flex-wrap items-start gap-x-10 gap-y-6">
+          <label className="block">
+            <span className="mb-1 block text-xs text-muted-foreground">
+              Meta de faturamento ({data === "criacao" ? "por criação" : "por retirada"})
+            </span>
+            <span className="inline-flex h-11 items-center rounded-lg border border-input px-3 focus-within:ring-2 focus-within:ring-ring">
+              <span className="text-muted-foreground">US$</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder={Math.round(totalAno(cen)).toLocaleString("pt-BR")}
+                value={meta ? meta.toLocaleString("pt-BR") : ""}
+                onChange={(e) => setMetaTxt(e.target.value)}
+                className="w-36 bg-transparent pl-2 text-lg font-semibold tabular-nums focus-visible:outline-none"
+              />
+            </span>
+          </label>
+          {meta ? (
+            <div className="max-w-xl text-sm">
+              {meta <= totalAno(cen) ? (
+                <p className="text-foreground">
+                  Com essa frota, o <strong>{NOMES[cen].toLowerCase()}</strong> já chega a{" "}
+                  {usdCurto(totalAno(cen))}: passa a meta em{" "}
+                  <strong>{usdCurto(totalAno(cen) - meta)}</strong>. Não precisa de carro a mais.
+                </p>
+              ) : paraMeta ? (
+                <>
+                  <p className="text-foreground">
+                    Faltam <strong>{usdCurto(meta - totalAno(cen))}</strong> no{" "}
+                    {NOMES[cen].toLowerCase()}. Para chegar lá:{" "}
+                    <strong>
+                      +{paraMeta.carros} carro{paraMeta.carros > 1 ? "s" : ""} desde janeiro
+                    </strong>
+                    {uniforme ? "" : " (sobre a frota de hoje)"}:
+                  </p>
+                  <ul className="mt-2 flex flex-wrap gap-2">
+                    {Object.entries(paraMeta.porCat)
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([c, k]) => (
+                        <li
+                          key={c}
+                          className="rounded-full bg-secondary px-3 py-1 font-medium tabular-nums text-foreground"
+                        >
+                          +{k} {c}
+                        </li>
+                      ))}
+                  </ul>
+                  <Button size="sm" variant="outline" className="mt-3 h-9" onClick={aplicarMeta}>
+                    Pôr na simulação
+                  </Button>
+                </>
+              ) : (
+                <p className="text-foreground">
+                  Faltam <strong>{usdCurto(meta - totalAno(cen))}</strong> e só carro a mais não
+                  chega lá: os carros extras quase não rodariam. Teste subir o preço ou escolha
+                  “Igual à média da frota” na simulação.
+                </p>
+              )}
+            </div>
+          ) : null}
+        </div>
+
+        <h3 className="mb-1 mt-10 text-sm font-medium text-foreground">
+          Meta comercial mês a mês · {NOMES[cen].toLowerCase()}
+        </h3>
+        <p className="mb-3 text-xs text-muted-foreground">
+          {meta ? "A meta dividida pelos meses no formato do cenário" : "O faturamento previsto"}{" "}
+          convertido em reservas e diárias pelo valor e duração médios das reservas de cada mês no
+          último ano fechado.
+        </p>
+        {media ? (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[720px] text-sm tabular-nums">
+              <thead>
+                <tr className="border-b border-border text-xs text-muted-foreground">
+                  <th className="py-2 pr-3 text-left font-medium">Mês</th>
+                  <th className="px-3 py-2 text-right font-medium">Faturamento</th>
+                  <th className="px-3 py-2 text-right font-medium">Reservas</th>
+                  <th className="px-3 py-2 text-right font-medium">Diárias</th>
+                  <th className="px-3 py-2 text-right font-medium">Diária média</th>
+                  <th className="px-3 py-2 text-right font-medium">Já reservado</th>
+                  <th className="py-2 pl-3 text-right font-medium">Falta vender</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {MESES_LONGOS.map((m, i) => {
+                  const alvo = meta ? metaMes(i) : mes(cen, i);
+                  const r = media[i];
+                  const tk = r ? r.ticket * (1 + precoPct / 100) : 0;
+                  const res = tk ? alvo / tk : null;
+                  return (
+                    <tr key={m}>
+                      <td className="py-2 pr-3 capitalize text-foreground">{m}</td>
+                      <td className="px-3 py-2 text-right font-medium text-foreground">
+                        {usd(alvo)}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {res == null ? "—" : Math.round(res).toLocaleString("pt-BR")}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {res == null ? "—" : Math.round(res * r!.dias).toLocaleString("pt-BR")}
+                      </td>
+                      <td className="px-3 py-2 text-right">{tk ? usd(tk / r!.dias) : "—"}</td>
+                      <td className="px-3 py-2 text-right">{usd(calc.real[i]!)}</td>
+                      <td className="py-2 pl-3 text-right">
+                        {usd(Math.max(0, alvo - calc.real[i]!))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-border font-semibold text-foreground">
+                  <td className="py-2 pr-3">Ano</td>
+                  <td className="px-3 py-2 text-right">{usd(meta || totalAno(cen))}</td>
+                  <td className="px-3 py-2 text-right">
+                    {Math.round(
+                      MESES.reduce((s, _, i) => {
+                        const r = media[i];
+                        return r
+                          ? s +
+                              (meta ? metaMes(i) : mes(cen, i)) / (r.ticket * (1 + precoPct / 100))
+                          : s;
+                      }, 0),
+                    ).toLocaleString("pt-BR")}
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    {Math.round(
+                      MESES.reduce((s, _, i) => {
+                        const r = media[i];
+                        return r
+                          ? s +
+                              ((meta ? metaMes(i) : mes(cen, i)) /
+                                (r.ticket * (1 + precoPct / 100))) *
+                                r.dias
+                          : s;
+                      }, 0),
+                    ).toLocaleString("pt-BR")}
+                  </td>
+                  <td className="px-3 py-2" />
+                  <td className="px-3 py-2 text-right">{usd(reservadoAno)}</td>
+                  <td className="py-2 pl-3 text-right">
+                    {usd(
+                      MESES.reduce(
+                        (s, _, i) =>
+                          s + Math.max(0, (meta ? metaMes(i) : mes(cen, i)) - calc.real[i]!),
+                        0,
+                      ),
+                    )}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        ) : (
+          <Skeleton role="status" aria-label="Carregando reservas" className="h-40 rounded-xl" />
+        )}
+      </section>
+
+      {/* 3. A simulação */}
       <section aria-label="Simule a frota">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <Titulo nota="Comece pela frota de hoje e mude os carros de cada categoria. Os quadradinhos mostram de que ano veio cada mês (o pior/melhor ano muda de categoria para categoria).">
+          <Titulo nota="Comece pela frota de hoje e mude os carros de cada categoria. Os quadradinhos mostram de que ano veio cada mês (o pior/melhor ano muda de categoria para categoria). Diária mais cara vende um pouco menos: cada 10% a mais perde 4% das diárias.">
             Simule a frota
           </Titulo>
           <div className="mb-5 flex flex-wrap items-center gap-4 text-sm">
@@ -263,13 +601,47 @@ export function Projecao({
                 ]}
               />
             </span>
-            {mudou ? (
+            <span className="flex items-center gap-2">
+              <span className="text-muted-foreground">Diária</span>
+              <span className="inline-flex items-center rounded-lg border border-input">
+                <button
+                  type="button"
+                  aria-label="Baixar a diária 5%"
+                  onClick={() => setPrecoPct((p) => Math.max(-50, p - 5))}
+                  className="grid size-10 place-items-center rounded-l-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Minus aria-hidden className="size-4" />
+                </button>
+                <span
+                  aria-live="polite"
+                  className={cn(
+                    "w-14 text-center font-semibold tabular-nums",
+                    precoPct ? "text-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  {precoPct > 0 ? "+" : ""}
+                  {precoPct}%
+                </span>
+                <button
+                  type="button"
+                  aria-label="Subir a diária 5%"
+                  onClick={() => setPrecoPct((p) => Math.min(50, p + 5))}
+                  className="grid size-10 place-items-center rounded-r-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus aria-hidden className="size-4" />
+                </button>
+              </span>
+            </span>
+            {mudou || precoPct ? (
               <button
                 type="button"
-                onClick={() => setCarros({})}
+                onClick={() => {
+                  setCarros({});
+                  setPrecoPct(0);
+                }}
                 className="inline-flex min-h-11 items-center gap-1.5 font-medium text-link hover:underline"
               >
-                <Undo2 aria-hidden className="size-4" /> Voltar à frota de hoje
+                <Undo2 aria-hidden className="size-4" /> Voltar ao de hoje
               </button>
             ) : null}
           </div>
@@ -407,5 +779,18 @@ function Passo({
         <Plus aria-hidden className="size-4" />
       </button>
     </div>
+  );
+}
+
+function Legenda({ cor, opaco, children }: { cor: string; opaco?: boolean; children: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        aria-hidden
+        className="size-2.5 rounded-sm"
+        style={{ background: cor, opacity: opaco ? 0.55 : 1 }}
+      />
+      {children}
+    </span>
   );
 }
