@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { supabase as typedClient } from "@/integrations/supabase/client";
@@ -97,10 +97,15 @@ function PlanejamentoFrota() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("fleet_vehicles")
-        .select("class_label,purchase_price")
+        .select("class_label,purchase_price,plate,label")
         .is("exit_date", null);
       if (error) throw error;
-      return data as { class_label: string | null; purchase_price: number | null }[];
+      return data as {
+        class_label: string | null;
+        purchase_price: number | null;
+        plate: string | null;
+        label: string | null;
+      }[];
     },
   });
   const premissas = useQuery({
@@ -280,6 +285,7 @@ function PlanejamentoFrota() {
       </header>
 
       <main className="mx-auto max-w-[1360px] p-4 pb-20 sm:p-6">
+        <SemPreco carros={(carros.data ?? []).filter((v) => !((v.purchase_price ?? 0) > 0))} />
         {pace.error || premissas.error ? (
           <p className="rounded-xl border border-destructive/40 p-4 text-sm text-destructive">
             Não deu para carregar o planejamento. Recarregue a página; se continuar, a publicação
@@ -345,6 +351,37 @@ function PlanejamentoFrota() {
           />
         )}
       </main>
+    </div>
+  );
+}
+
+/** Carros da frota sem preço de compra no HQ: o preço médio da categoria sai só dos outros. Some sozinho quando o HQ é preenchido. */
+function SemPreco({
+  carros,
+}: {
+  carros: { class_label: string | null; plate: string | null; label: string | null }[];
+}) {
+  if (!carros.length) return null;
+  return (
+    <div
+      role="status"
+      className="mb-6 flex gap-3 rounded-xl bg-warning/10 px-4 py-3 text-sm text-foreground"
+    >
+      <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+      <div>
+        <p className="font-medium">
+          {carros.length} carro{carros.length > 1 ? "s" : ""} sem preço de compra no HQ. Preencha no
+          cadastro do veículo no HQ; o painel atualiza em até 15 minutos.
+        </p>
+        <ul className="mt-1 text-foreground/80">
+          {carros.map((c) => (
+            <li key={`${c.plate}-${c.label}`}>
+              {c.plate ?? "sem placa"} · {c.label?.split(" ")[0] ?? ""} ·{" "}
+              {c.class_label ?? "sem categoria"}
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
