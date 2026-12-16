@@ -11,6 +11,7 @@ import {
   diasEsgotados,
   resumoAno,
   distribuir,
+  faturamentoComFrota,
   frotaAtual,
   historico,
   lerMes,
@@ -50,6 +51,30 @@ describe("planejamento de frota", () => {
     expect(ref.ultimo[0]).toEqual({ pv: pv(100), ano: 2026 });
     expect(ref.melhor[0]).toEqual({ pv: pv(150), ano: 2025 });
     expect(ref.pior[1]!.pv).toBeNull();
+  });
+
+  test("projeção com frota escolhida: 5 ou 10 carros em janeiro, linear; total price por retirada", () => {
+    const cinco = faturamentoComFrota(h, "SUV", ref, 2, [5, ...Array(11).fill(2)], true);
+    expect(cinco.pior[0]).toBe(pv(50) * 5);
+    expect(faturamentoComFrota(h, "SUV", ref, 2, [10, ...Array(11).fill(2)], true).melhor[0]).toBe(
+      pv(150) * 10,
+    );
+    expect(cinco.pior[1]).toBe(0);
+    const ht = historico(
+      linhas,
+      "retirada",
+      [
+        {
+          created_at: "2024-12-01",
+          pick_up_at: "2025-01-10",
+          car_category: "SUV",
+          rack_rate: 1,
+          total_amount: 620,
+        },
+      ],
+      true,
+    );
+    expect(lerMes(ht, "SUV", 2025, 1).receita).toBe(620);
   });
 
   test("linear: carro a mais rende a média; mês de entrada depois de janeiro não conta janeiro", () => {

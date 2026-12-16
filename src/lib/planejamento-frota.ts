@@ -39,6 +39,7 @@ export type ReservaCriada = {
   created_at: string;
   car_category: string | null;
   rack_rate: number | null;
+  total_amount?: number | null;
 };
 
 /** Frota (carro-dia), diárias e receita rodada de cada mês pelas linhas do ritmo; receita do modo (retirada ou criação). */
@@ -46,6 +47,8 @@ export function historico(
   linhas: PaceRow[],
   modo: Modo,
   reservas: ReservaCriada[] = [],
+  /** Por retirada com o total price da reserva (no mês da retirada) no lugar do rack rodado. */
+  total = false,
 ): Historico {
   const h: Historico = { meses: new Map(), dias: new Map() };
   for (const r of linhas) {
@@ -56,18 +59,18 @@ export function historico(
     a.frotaDias += histFleet(r);
     a.diarias += r.a.length;
     a.receitaRodada += somaM(r);
-    if (modo === "retirada") a.receita += somaM(r);
+    if (modo === "retirada" && !total) a.receita += somaM(r);
     const dk = `${r.c}|${k}`;
     const l = h.dias.get(dk);
     if (l) l.push(r);
     else h.dias.set(dk, [r]);
   }
-  if (modo === "criacao")
+  if (modo === "criacao" || total)
     for (const r of reservas) {
-      const k = r.created_at.slice(0, 7);
+      const k = (modo === "criacao" ? r.created_at : r.pick_up_at)?.slice(0, 7);
       // Só categorias que têm frota (as do ritmo); "Mini Van"/"Extra" antigas ficam fora.
-      if (r.car_category && h.meses.get(r.car_category)?.has(k))
-        acc(h, r.car_category, k).receita += r.rack_rate ?? 0;
+      if (k && r.car_category && h.meses.get(r.car_category)?.has(k))
+        acc(h, r.car_category, k).receita += (total ? r.total_amount : r.rack_rate) ?? 0;
     }
   return h;
 }
@@ -291,6 +294,37 @@ export function projetar(
     ano[c] = meses[c].reduce((s, x) => s + x, 0);
   }
   return { cat, frota, meses, ano };
+}
+
+/**
+ * Projeção de faturamento com uma frota escolhida mês a mês (carros[0–11]): cada mês é a conta de projetar() com
+ * carros − frota de hoje a mais/a menos só naquele mês. linear = cada carro rende o faturamento/veículo cheio.
+ */
+export function faturamentoComFrota(
+  h: Historico,
+  cat: string,
+  ref: Referencia,
+  frota: number,
+  carros: number[],
+  linear: boolean,
+): Record<Cenario, number[]> {
+  const out = { pior: [], ultimo: [], melhor: [] } as Record<Cenario, number[]>;
+  carros.forEach((n, i) => {
+    const p = projetar(
+      h,
+      cat,
+      ref,
+      frota,
+      { extra: n - frota, entrada: i + 1 },
+      {
+        linear,
+        precoPct: 0,
+        elasticidade: 0,
+      },
+    );
+    for (const c of CENARIOS) out[c].push(p.meses[c][i]!);
+  });
+  return out;
 }
 
 /**

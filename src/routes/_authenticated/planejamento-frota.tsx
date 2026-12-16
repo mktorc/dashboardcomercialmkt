@@ -34,6 +34,7 @@ import { Decisao } from "@/components/planejamento-frota/Decisao";
 import { Simulador, type Salvo } from "@/components/planejamento-frota/Simulador";
 import { Analise } from "@/components/planejamento-frota/Analise";
 import { Documentacao } from "@/components/planejamento-frota/Documentacao";
+import { Projecao } from "@/components/planejamento-frota/Projecao";
 
 // Tabelas planejamento_frota_* (sql-para-gravar/) ainda não estão em types.ts.
 const supabase = typedClient as unknown as SupabaseClient;
@@ -42,6 +43,7 @@ const ABAS = [
   { id: "decisao", rotulo: "Decisão" },
   { id: "simulador", rotulo: "Simulador" },
   { id: "analise", rotulo: "Análise" },
+  { id: "projecao", rotulo: "Projeção de faturamento" },
   { id: "documentacao", rotulo: "Documentação" },
 ] as const;
 type Aba = (typeof ABAS)[number]["id"];
@@ -81,9 +83,10 @@ function PlanejamentoFrota() {
       const { data, error } = await fetchAll((a, b) =>
         supabase
           .from("reservations")
-          .select("created_at,pick_up_at,car_category,rack_rate")
+          .select("created_at,pick_up_at,car_category,rack_rate,total_amount")
           .eq("status", "confirmed")
-          .gte("created_at", `${ANOS[0]}-01-01`)
+          // Criadas OU retiradas desde 2024 (Projeção usa o total price por retirada).
+          .or(`created_at.gte.${ANOS[0]}-01-01,pick_up_at.gte.${ANOS[0]}-01-01`)
           .order("id")
           .range(a, b),
       );
@@ -184,9 +187,9 @@ function PlanejamentoFrota() {
   const payload = pace.data?.payload;
   // A decisão (e o Simulador) usa sempre o faturamento por retirada: é quando o carro está na rua.
   // Por criação existe só para a Análise comparar.
-  const montar = (m: Modo, rs: ReservaCriada[]): Calculo | null => {
+  const montar = (m: Modo, rs: ReservaCriada[], total = false): Calculo | null => {
     if (!payload) return null;
-    const h = historico(payload.linhas, m, rs);
+    const h = historico(payload.linhas, m, rs, total);
     const frota = frotaAtual(payload.linhas, payload.hoje);
     const cats = payload.categorias.filter((c) => (frota.get(c) ?? 0) > 0);
     return {
@@ -205,6 +208,19 @@ function PlanejamentoFrota() {
     () => (modo === "retirada" ? calc : reservas.data ? montar("criacao", reservas.data) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [calc, modo, reservas.data],
+  );
+
+  // Projeção: criação (rack) e retirada pelo total price; retirada pelo rack é o próprio calc.
+  const proj = useMemo(
+    () =>
+      aba === "projecao" && reservas.data
+        ? {
+            criacao: montar("criacao", reservas.data),
+            total: montar("retirada", reservas.data, true),
+          }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [aba, reservas.data, payload],
   );
 
   const ante = useMemo(
@@ -334,6 +350,13 @@ function PlanejamentoFrota() {
             salvando={salvarCenario.isPending}
             abrir={(id) => void navigate({ search: { aba: "simulador", cenario: id } })}
             apagar={(id) => apagarCenario.mutate(id)}
+          />
+        ) : aba === "projecao" ? (
+          <Projecao
+            rack={calc}
+            criacao={proj?.criacao ?? null}
+            total={proj?.total ?? null}
+            erro={!!reservas.error}
           />
         ) : aba === "documentacao" ? (
           <Documentacao calc={calc} antecedencia={ante} custos={custosDe(prem, precoMedio)} />
