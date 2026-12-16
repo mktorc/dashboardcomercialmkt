@@ -312,7 +312,9 @@ function PlanejamentoFrota() {
       </header>
 
       <main className="mx-auto max-w-[1360px] p-4 pb-20 sm:p-6">
-        <SemPreco carros={(carros.data ?? []).filter((v) => !((v.purchase_price ?? 0) > 0))} />
+        {aba === "projecao" ? null : (
+          <SemPreco carros={(carros.data ?? []).filter((v) => !((v.purchase_price ?? 0) > 0))} />
+        )}
         {pace.error || premissas.error ? (
           <p className="rounded-xl border border-destructive/40 p-4 text-sm text-destructive">
             Não deu para carregar o planejamento. Recarregue a página; se continuar, a publicação
