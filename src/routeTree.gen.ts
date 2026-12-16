@@ -23,6 +23,7 @@ import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authen
 import { Route as AuthenticatedFilaLeadsRouteImport } from './routes/_authenticated/fila-leads'
 import { Route as AuthenticatedFrotaRouteImport } from './routes/_authenticated/frota'
 import { Route as AuthenticatedOrcClubeRouteImport } from './routes/_authenticated/orc-clube'
+import { Route as AuthenticatedPlanejamentoFrotaRouteImport } from './routes/_authenticated/planejamento-frota'
 import { Route as AuthenticatedPrecificacaoRouteImport } from './routes/_authenticated/precificacao'
 import { Route as AuthenticatedSucessoClienteRouteImport } from './routes/_authenticated/sucesso-cliente'
 import { Route as AppIndexRouteImport } from './routes/app.index'
@@ -143,6 +144,12 @@ const AuthenticatedOrcClubeRoute = AuthenticatedOrcClubeRouteImport.update({
   path: '/orc-clube',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPlanejamentoFrotaRoute =
+  AuthenticatedPlanejamentoFrotaRouteImport.update({
+    id: '/planejamento-frota',
+    path: '/planejamento-frota',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPrecificacaoRoute =
   AuthenticatedPrecificacaoRouteImport.update({
     id: '/precificacao',
@@ -415,6 +422,7 @@ export interface FileRoutesByFullPath {
   '/fila-leads': typeof AuthenticatedFilaLeadsRoute
   '/frota': typeof AuthenticatedFrotaRoute
   '/orc-clube': typeof AuthenticatedOrcClubeRoute
+  '/planejamento-frota': typeof AuthenticatedPlanejamentoFrotaRoute
   '/precificacao': typeof AuthenticatedPrecificacaoRoute
   '/sucesso-cliente': typeof AuthenticatedSucessoClienteRoute
   '/oauth/consent': typeof OauthConsentRoute
@@ -478,6 +486,7 @@ export interface FileRoutesByTo {
   '/fila-leads': typeof AuthenticatedFilaLeadsRoute
   '/frota': typeof AuthenticatedFrotaRoute
   '/orc-clube': typeof AuthenticatedOrcClubeRoute
+  '/planejamento-frota': typeof AuthenticatedPlanejamentoFrotaRoute
   '/precificacao': typeof AuthenticatedPrecificacaoRoute
   '/sucesso-cliente': typeof AuthenticatedSucessoClienteRoute
   '/oauth/consent': typeof OauthConsentRoute
@@ -542,6 +551,7 @@ export interface FileRoutesById {
   '/_authenticated/fila-leads': typeof AuthenticatedFilaLeadsRoute
   '/_authenticated/frota': typeof AuthenticatedFrotaRoute
   '/_authenticated/orc-clube': typeof AuthenticatedOrcClubeRoute
+  '/_authenticated/planejamento-frota': typeof AuthenticatedPlanejamentoFrotaRoute
   '/_authenticated/precificacao': typeof AuthenticatedPrecificacaoRoute
   '/_authenticated/sucesso-cliente': typeof AuthenticatedSucessoClienteRoute
   '/oauth/consent': typeof OauthConsentRoute
@@ -607,6 +617,7 @@ export interface FileRouteTypes {
     | '/fila-leads'
     | '/frota'
     | '/orc-clube'
+    | '/planejamento-frota'
     | '/precificacao'
     | '/sucesso-cliente'
     | '/oauth/consent'
@@ -670,6 +681,7 @@ export interface FileRouteTypes {
     | '/fila-leads'
     | '/frota'
     | '/orc-clube'
+    | '/planejamento-frota'
     | '/precificacao'
     | '/sucesso-cliente'
     | '/oauth/consent'
@@ -733,6 +745,7 @@ export interface FileRouteTypes {
     | '/_authenticated/fila-leads'
     | '/_authenticated/frota'
     | '/_authenticated/orc-clube'
+    | '/_authenticated/planejamento-frota'
     | '/_authenticated/precificacao'
     | '/_authenticated/sucesso-cliente'
     | '/oauth/consent'
@@ -929,6 +942,13 @@ declare module '@tanstack/react-router' {
       path: '/orc-clube'
       fullPath: '/orc-clube'
       preLoaderRoute: typeof AuthenticatedOrcClubeRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/planejamento-frota': {
+      id: '/_authenticated/planejamento-frota'
+      path: '/planejamento-frota'
+      fullPath: '/planejamento-frota'
+      preLoaderRoute: typeof AuthenticatedPlanejamentoFrotaRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/precificacao': {
@@ -1306,6 +1326,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedFilaLeadsRoute: typeof AuthenticatedFilaLeadsRoute
   AuthenticatedFrotaRoute: typeof AuthenticatedFrotaRoute
   AuthenticatedOrcClubeRoute: typeof AuthenticatedOrcClubeRoute
+  AuthenticatedPlanejamentoFrotaRoute: typeof AuthenticatedPlanejamentoFrotaRoute
   AuthenticatedPrecificacaoRoute: typeof AuthenticatedPrecificacaoRoute
   AuthenticatedSucessoClienteRoute: typeof AuthenticatedSucessoClienteRoute
   AuthenticatedAppDashboardRoute: typeof AuthenticatedAppDashboardRoute
@@ -1320,6 +1341,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedFilaLeadsRoute: AuthenticatedFilaLeadsRoute,
   AuthenticatedFrotaRoute: AuthenticatedFrotaRoute,
   AuthenticatedOrcClubeRoute: AuthenticatedOrcClubeRoute,
+  AuthenticatedPlanejamentoFrotaRoute: AuthenticatedPlanejamentoFrotaRoute,
   AuthenticatedPrecificacaoRoute: AuthenticatedPrecificacaoRoute,
   AuthenticatedSucessoClienteRoute: AuthenticatedSucessoClienteRoute,
   AuthenticatedAppDashboardRoute: AuthenticatedAppDashboardRoute,

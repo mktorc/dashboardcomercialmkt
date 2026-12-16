@@ -111,6 +111,12 @@ const AREAS: { nome: string; modulos: Modulo[] }[] = [
         icon: LineChart,
         title: "Gestão de Precificação Dinâmica",
       },
+      {
+        page: "precificacao",
+        to: "/planejamento-frota",
+        icon: LineChart,
+        title: "Planejamento de Frota",
+      },
     ],
   },
   {
