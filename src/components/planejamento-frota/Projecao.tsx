@@ -79,6 +79,7 @@ export function Projecao({
   const [linear, setLinear] = useState(false);
   const [carros, setCarros] = useState<Record<string, number[]>>({});
   const [metaTxt, setMetaTxt] = useState("");
+  const [sub, setSub] = useState<"analise" | "meta">("analise");
   const [precoPct, setPrecoPct] = useState(0);
   const meta = num(metaTxt.replace(/\D/g, ""));
   // Mesma elasticidade do Simulador: cada 10% mais caro vende 4% menos diárias.
@@ -167,6 +168,7 @@ export function Projecao({
       : null;
   const aplicarMeta = () => {
     if (!paraMeta) return;
+    setSub("analise");
     setCarros((s) => {
       const n = { ...s };
       for (const [c, k] of Object.entries(paraMeta.porCat))
@@ -308,434 +310,458 @@ export function Projecao({
             </button>
           ))}
         </div>
-
-        <div className="mb-2 mt-8 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-sm font-medium text-foreground">
-            Mês a mês · {NOMES[cen].toLowerCase()}
-            {reservadoAno > 0 ? (
-              <span className="block text-xs font-normal text-muted-foreground">
-                {usdCurto(reservadoAno)} já reservados para {ANO_PLANO} (
-                {Math.round((reservadoAno / Math.max(1, totalAno(cen))) * 100)}% do previsto)
-              </span>
-            ) : null}
-          </h3>
-          <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-            <Legenda cor="var(--foreground)" opaco>
-              Já reservado
-            </Legenda>
-            <Legenda cor={COR_CENARIO[cen]}>Falta vender</Legenda>
-            {meta ? (
-              <span className="inline-flex items-center gap-1.5">
-                <span aria-hidden className="h-0 w-4 border-t-2 border-dashed border-foreground" />
-                Meta
-              </span>
-            ) : null}
-          </div>
-        </div>
-        <div className="h-64">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={dados} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="m" {...axis} tickLine={false} axisLine={false} />
-              <YAxis
-                {...axis}
-                tickLine={false}
-                axisLine={false}
-                width={56}
-                tickFormatter={usdAxis}
-              />
-              <Tooltip
-                cursor={{ fill: "var(--secondary)", opacity: 0.4 }}
-                contentStyle={tooltipStyle}
-                itemStyle={{ color: "var(--popover-foreground)" }}
-                formatter={(v: number, n: string) => [usd(v), n]}
-              />
-              <Bar
-                dataKey="reservado"
-                name="Já reservado"
-                stackId="f"
-                fill="var(--foreground)"
-                fillOpacity={0.55}
-                isAnimationActive={false}
-              />
-              <Bar
-                dataKey="falta"
-                name="Falta vender"
-                stackId="f"
-                fill={COR_CENARIO[cen]}
-                radius={[4, 4, 0, 0]}
-                isAnimationActive={false}
-              />
-              {meta ? (
-                <Line
-                  dataKey="meta"
-                  name="Meta"
-                  stroke="var(--foreground)"
-                  strokeDasharray="6 4"
-                  strokeWidth={2}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              ) : null}
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-        <Recolher rotulo="Ver os 3 cenários em tabela">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[480px] max-w-2xl text-sm tabular-nums">
-              <thead>
-                <tr className="border-b border-border text-xs text-muted-foreground">
-                  <th className="py-2 pr-3 text-left font-medium">Mês</th>
-                  {CENARIOS.map((c) => (
-                    <th key={c} className="px-3 py-2 text-right font-medium">
-                      {NOMES[c]}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {MESES_LONGOS.map((m, i) => (
-                  <tr key={m}>
-                    <td className="py-1.5 pr-3 capitalize text-foreground">{m}</td>
-                    {CENARIOS.map((c) => (
-                      <td key={c} className="px-3 py-1.5 text-right">
-                        {usd(mes(c, i))}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                <tr className="font-semibold text-foreground">
-                  <td className="py-2 pr-3">Ano</td>
-                  {CENARIOS.map((c) => (
-                    <td key={c} className="px-3 py-2 text-right">
-                      {usd(totalAno(c))}
-                    </td>
-                  ))}
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </Recolher>
       </section>
 
-      {/* 2. A meta */}
-      <section aria-label={`Meta de ${ANO_PLANO}`}>
-        <Titulo nota="Digite a meta de faturamento do ano: a tela mostra quantos carros faltam e quanto o Comercial precisa vender por mês.">
-          Meta de {ANO_PLANO}
-        </Titulo>
-        <div className="flex flex-wrap items-start gap-x-10 gap-y-6">
-          <label className="block">
-            <span className="mb-1 block text-xs text-muted-foreground">
-              Meta de faturamento ({data === "criacao" ? "por criação" : "por retirada"})
-            </span>
-            <span className="inline-flex h-11 items-center rounded-lg border border-input px-3 focus-within:ring-2 focus-within:ring-ring">
-              <span className="text-muted-foreground">US$</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder={Math.round(totalAno(cen)).toLocaleString("pt-BR")}
-                value={meta ? meta.toLocaleString("pt-BR") : ""}
-                onChange={(e) => setMetaTxt(e.target.value)}
-                className="w-36 bg-transparent pl-2 text-lg font-semibold tabular-nums focus-visible:outline-none"
-              />
-            </span>
-          </label>
-          {meta ? (
-            <div className="max-w-xl text-sm">
-              {meta <= totalAno(cen) ? (
-                <p className="text-foreground">
-                  Com essa frota, o <strong>{NOMES[cen].toLowerCase()}</strong> já chega a{" "}
-                  {usdCurto(totalAno(cen))}: passa a meta em{" "}
-                  <strong>{usdCurto(totalAno(cen) - meta)}</strong>. Não precisa de carro a mais.
-                </p>
-              ) : paraMeta ? (
-                <>
-                  <p className="text-foreground">
-                    Faltam <strong>{usdCurto(meta - totalAno(cen))}</strong> no{" "}
-                    {NOMES[cen].toLowerCase()}. Para chegar lá:{" "}
-                    <strong>
-                      +{paraMeta.carros} carro{paraMeta.carros > 1 ? "s" : ""} desde janeiro
-                    </strong>
-                    {uniforme ? "" : " (sobre a frota de hoje)"}:
-                  </p>
-                  <ul className="mt-2 flex flex-wrap gap-2">
-                    {Object.entries(paraMeta.porCat)
-                      .sort((a, b) => b[1] - a[1])
-                      .map(([c, k]) => (
+      <div className="flex justify-center">
+        <Segmented
+          label="Ver"
+          value={sub}
+          onChange={setSub}
+          options={[
+            { value: "analise", label: "Análise e simulação" },
+            { value: "meta", label: `Meta de ${ANO_PLANO}` },
+          ]}
+        />
+      </div>
+
+      {sub === "analise" ? (
+        <>
+          <section aria-label="Mês a mês">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-sm font-medium text-foreground">
+                Mês a mês · {NOMES[cen].toLowerCase()}
+                {reservadoAno > 0 ? (
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    {usdCurto(reservadoAno)} já reservados para {ANO_PLANO} (
+                    {Math.round((reservadoAno / Math.max(1, totalAno(cen))) * 100)}% do previsto)
+                  </span>
+                ) : null}
+              </h3>
+              <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                <Legenda cor="var(--foreground)" opaco>
+                  Já reservado
+                </Legenda>
+                <Legenda cor={COR_CENARIO[cen]}>Falta vender</Legenda>
+                {meta ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      aria-hidden
+                      className="h-0 w-4 border-t-2 border-dashed border-foreground"
+                    />
+                    Meta
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={dados} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="m" {...axis} tickLine={false} axisLine={false} />
+                  <YAxis
+                    {...axis}
+                    tickLine={false}
+                    axisLine={false}
+                    width={56}
+                    tickFormatter={usdAxis}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "var(--secondary)", opacity: 0.4 }}
+                    contentStyle={tooltipStyle}
+                    itemStyle={{ color: "var(--popover-foreground)" }}
+                    formatter={(v: number, n: string) => [usd(v), n]}
+                  />
+                  <Bar
+                    dataKey="reservado"
+                    name="Já reservado"
+                    stackId="f"
+                    fill="var(--foreground)"
+                    fillOpacity={0.55}
+                    isAnimationActive={false}
+                  />
+                  <Bar
+                    dataKey="falta"
+                    name="Falta vender"
+                    stackId="f"
+                    fill={COR_CENARIO[cen]}
+                    radius={[4, 4, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                  {meta ? (
+                    <Line
+                      dataKey="meta"
+                      name="Meta"
+                      stroke="var(--foreground)"
+                      strokeDasharray="6 4"
+                      strokeWidth={2}
+                      dot={false}
+                      isAnimationActive={false}
+                    />
+                  ) : null}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+            <Recolher rotulo="Ver os 3 cenários em tabela">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[480px] max-w-2xl text-sm tabular-nums">
+                  <thead>
+                    <tr className="border-b border-border text-xs text-muted-foreground">
+                      <th className="py-2 pr-3 text-left font-medium">Mês</th>
+                      {CENARIOS.map((c) => (
+                        <th key={c} className="px-3 py-2 text-right font-medium">
+                          {NOMES[c]}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {MESES_LONGOS.map((m, i) => (
+                      <tr key={m}>
+                        <td className="py-1.5 pr-3 capitalize text-foreground">{m}</td>
+                        {CENARIOS.map((c) => (
+                          <td key={c} className="px-3 py-1.5 text-right">
+                            {usd(mes(c, i))}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    <tr className="font-semibold text-foreground">
+                      <td className="py-2 pr-3">Ano</td>
+                      {CENARIOS.map((c) => (
+                        <td key={c} className="px-3 py-2 text-right">
+                          {usd(totalAno(c))}
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </Recolher>
+          </section>
+
+          <section aria-label="Simule a frota">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <Titulo nota="Comece pela frota de hoje e mude os carros de cada categoria. Os quadradinhos mostram de que ano veio cada mês (o pior/melhor ano muda de categoria para categoria). Diária mais cara vende um pouco menos: cada 10% a mais perde 4% das diárias.">
+                Simule a frota
+              </Titulo>
+              <div className="mb-5 flex flex-wrap items-center gap-4 text-sm">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted-foreground">Carro a mais fatura</span>
+                  <Segmented
+                    label="Quanto fatura o carro a mais"
+                    value={linear ? "media" : "lotou"}
+                    onChange={(v) => setLinear(v === "media")}
+                    options={[
+                      { value: "lotou", label: "Só nos dias em que lotou" },
+                      { value: "media", label: "Igual à média da frota" },
+                    ]}
+                  />
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="text-muted-foreground">Diária</span>
+                  <span className="inline-flex items-center rounded-lg border border-input">
+                    <button
+                      type="button"
+                      aria-label="Baixar a diária 5%"
+                      onClick={() => setPrecoPct((p) => Math.max(-50, p - 5))}
+                      className="grid size-10 place-items-center rounded-l-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Minus aria-hidden className="size-4" />
+                    </button>
+                    <span
+                      aria-live="polite"
+                      className={cn(
+                        "w-14 text-center font-semibold tabular-nums",
+                        precoPct ? "text-foreground" : "text-muted-foreground",
+                      )}
+                    >
+                      {precoPct > 0 ? "+" : ""}
+                      {precoPct}%
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Subir a diária 5%"
+                      onClick={() => setPrecoPct((p) => Math.min(50, p + 5))}
+                      className="grid size-10 place-items-center rounded-r-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Plus aria-hidden className="size-4" />
+                    </button>
+                  </span>
+                </span>
+                {mudou || precoPct ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCarros({});
+                      setPrecoPct(0);
+                    }}
+                    className="inline-flex min-h-11 items-center gap-1.5 font-medium text-link hover:underline"
+                  >
+                    <Undo2 aria-hidden className="size-4" /> Voltar ao de hoje
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <ul className="divide-y divide-border border-y border-border">
+              {linhas.map((l) => {
+                const f = frotaDe(l.cat);
+                const igual = f.every((x) => x === f[0]);
+                const ref = calc.refs.get(l.cat)![cen];
+                return (
+                  <li key={l.cat} className="py-4">
+                    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+                      <div className="min-w-[10rem] flex-1">
+                        <p className="font-semibold text-foreground">{l.cat}</p>
+                        <p className="text-xs text-muted-foreground">{hoje(l.cat)} carros hoje</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {igual ? (
+                          <Passo rotulo={l.cat} valor={f[0]!} mudar={(v) => mudar(l.cat, v)} />
+                        ) : (
+                          <span className="text-sm text-muted-foreground">varia por mês</span>
+                        )}
+                      </div>
+                      <p className="w-40 text-right tabular-nums">
+                        <span className="block text-lg font-semibold text-foreground">
+                          {usdCurto(l.ano(cen))}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {l.dif(cen) ? `${usdSinal(l.dif(cen))} vs. hoje` : "no ano"}
+                        </span>
+                      </p>
+                    </div>
+                    <ol
+                      aria-label={`Ano de referência de cada mês em ${l.cat}`}
+                      className="mt-3 grid max-w-xl grid-cols-12 gap-1"
+                    >
+                      {ref.map(({ ano }, i) => (
                         <li
-                          key={c}
-                          className="rounded-full bg-secondary px-3 py-1 font-medium tabular-nums text-foreground"
+                          key={i}
+                          title={
+                            ano ? `${MESES_LONGOS[i]}: ${ano}` : `${MESES_LONGOS[i]}: sem histórico`
+                          }
+                          className="rounded-md py-1 text-center text-[11px] leading-tight tabular-nums"
+                          style={{
+                            background: ano ? COR_ANO[ano] : "var(--secondary)",
+                            color: ano && ano >= 2025 ? "var(--background)" : "var(--foreground)",
+                          }}
                         >
-                          +{k} {c}
+                          <span className="block opacity-80">{MESES[i]![0]}</span>
+                          <span className="block font-semibold">{ano ? `’${ano % 100}` : "—"}</span>
                         </li>
                       ))}
-                  </ul>
-                  <Button size="sm" variant="outline" className="mt-3 h-9" onClick={aplicarMeta}>
-                    Pôr na simulação
-                  </Button>
-                </>
-              ) : (
-                <p className="text-foreground">
-                  Faltam <strong>{usdCurto(meta - totalAno(cen))}</strong> e só carro a mais não
-                  chega lá: os carros extras quase não rodariam. Teste subir o preço ou escolha
-                  “Igual à média da frota” na simulação.
-                </p>
-              )}
-            </div>
-          ) : null}
-        </div>
-
-        <h3 className="mb-1 mt-10 text-sm font-medium text-foreground">
-          Meta comercial mês a mês · {NOMES[cen].toLowerCase()}
-        </h3>
-        <p className="mb-3 text-xs text-muted-foreground">
-          {meta ? "A meta dividida pelos meses no formato do cenário" : "O faturamento previsto"}{" "}
-          convertido em reservas e diárias pelo valor e duração médios das reservas de cada mês no
-          último ano fechado.
-        </p>
-        {media ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-sm tabular-nums">
-              <thead>
-                <tr className="border-b border-border text-xs text-muted-foreground">
-                  <th className="py-2 pr-3 text-left font-medium">Mês</th>
-                  <th className="px-3 py-2 text-right font-medium">Faturamento</th>
-                  <th className="px-3 py-2 text-right font-medium">Reservas</th>
-                  <th className="px-3 py-2 text-right font-medium">Diárias</th>
-                  <th className="px-3 py-2 text-right font-medium">Diária média</th>
-                  <th className="px-3 py-2 text-right font-medium">Já reservado</th>
-                  <th className="py-2 pl-3 text-right font-medium">Falta vender</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {MESES_LONGOS.map((m, i) => {
-                  const alvo = meta ? metaMes(i) : mes(cen, i);
-                  const r = media[i];
-                  const tk = r ? r.ticket * (1 + precoPct / 100) : 0;
-                  const res = tk ? alvo / tk : null;
-                  return (
-                    <tr key={m}>
-                      <td className="py-2 pr-3 capitalize text-foreground">{m}</td>
-                      <td className="px-3 py-2 text-right font-medium text-foreground">
-                        {usd(alvo)}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {res == null ? "—" : Math.round(res).toLocaleString("pt-BR")}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        {res == null ? "—" : Math.round(res * r!.dias).toLocaleString("pt-BR")}
-                      </td>
-                      <td className="px-3 py-2 text-right">{tk ? usd(tk / r!.dias) : "—"}</td>
-                      <td className="px-3 py-2 text-right">{usd(calc.real[i]!)}</td>
-                      <td className="py-2 pl-3 text-right">
-                        {usd(Math.max(0, alvo - calc.real[i]!))}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-border font-semibold text-foreground">
-                  <td className="py-2 pr-3">Ano</td>
-                  <td className="px-3 py-2 text-right">{usd(meta || totalAno(cen))}</td>
-                  <td className="px-3 py-2 text-right">
-                    {Math.round(
-                      MESES.reduce((s, _, i) => {
-                        const r = media[i];
-                        return r
-                          ? s +
-                              (meta ? metaMes(i) : mes(cen, i)) / (r.ticket * (1 + precoPct / 100))
-                          : s;
-                      }, 0),
-                    ).toLocaleString("pt-BR")}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    {Math.round(
-                      MESES.reduce((s, _, i) => {
-                        const r = media[i];
-                        return r
-                          ? s +
-                              ((meta ? metaMes(i) : mes(cen, i)) /
-                                (r.ticket * (1 + precoPct / 100))) *
-                                r.dias
-                          : s;
-                      }, 0),
-                    ).toLocaleString("pt-BR")}
-                  </td>
-                  <td className="px-3 py-2" />
-                  <td className="px-3 py-2 text-right">{usd(reservadoAno)}</td>
-                  <td className="py-2 pl-3 text-right">
-                    {usd(
-                      MESES.reduce(
-                        (s, _, i) =>
-                          s + Math.max(0, (meta ? metaMes(i) : mes(cen, i)) - calc.real[i]!),
-                        0,
-                      ),
-                    )}
-                  </td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        ) : (
-          <Skeleton role="status" aria-label="Carregando reservas" className="h-40 rounded-xl" />
-        )}
-      </section>
-
-      {/* 3. A simulação */}
-      <section aria-label="Simule a frota">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <Titulo nota="Comece pela frota de hoje e mude os carros de cada categoria. Os quadradinhos mostram de que ano veio cada mês (o pior/melhor ano muda de categoria para categoria). Diária mais cara vende um pouco menos: cada 10% a mais perde 4% das diárias.">
-            Simule a frota
+                    </ol>
+                    <Recolher rotulo="Mudar mês a mês" className="mt-1">
+                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 xl:grid-cols-12">
+                        {MESES.map((m, i) => {
+                          const ano = ref[i]!.ano;
+                          const a =
+                            ano == null
+                              ? undefined
+                              : calc.h.meses.get(l.cat)?.get(chave(ano, i + 1));
+                          const ocup =
+                            ano == null ? null : lerMes(calc.h, l.cat, ano, i + 1).ocupacao;
+                          return (
+                            <label key={m} className="rounded-lg bg-secondary/40 p-2 text-xs">
+                              <span className="block font-medium text-foreground">{m}</span>
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={f[i]}
+                                aria-label={`Carros de ${l.cat} em ${MESES_LONGOS[i]}`}
+                                onChange={(e) => mudar(l.cat, num(e.target.value), i)}
+                                className="mt-1 h-8 w-full rounded-md border border-input bg-background text-center text-sm font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              />
+                              <span className="mt-1 block text-center font-medium tabular-nums text-foreground">
+                                {ano == null ? "sem histórico" : usdCurto(l.com[cen][i]!)}
+                              </span>
+                              {a?.diarias ? (
+                                <span className="block text-center text-muted-foreground">
+                                  {usd(a.receitaRodada / a.diarias)}/dia ·{" "}
+                                  {Math.round((ocup ?? 0) * 100)}% · {ano}
+                                </span>
+                              ) : null}
+                            </label>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Embaixo de cada mês: diária média, % dos dias alugados e o ano de
+                        referência.
+                      </p>
+                    </Recolher>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </>
+      ) : (
+        <section aria-label={`Meta de ${ANO_PLANO}`}>
+          <Titulo nota="Digite a meta de faturamento do ano: a tela mostra quantos carros faltam e quanto o Comercial precisa vender por mês.">
+            Meta de {ANO_PLANO}
           </Titulo>
-          <div className="mb-5 flex flex-wrap items-center gap-4 text-sm">
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="text-muted-foreground">Carro a mais fatura</span>
-              <Segmented
-                label="Quanto fatura o carro a mais"
-                value={linear ? "media" : "lotou"}
-                onChange={(v) => setLinear(v === "media")}
-                options={[
-                  { value: "lotou", label: "Só nos dias em que lotou" },
-                  { value: "media", label: "Igual à média da frota" },
-                ]}
-              />
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="text-muted-foreground">Diária</span>
-              <span className="inline-flex items-center rounded-lg border border-input">
-                <button
-                  type="button"
-                  aria-label="Baixar a diária 5%"
-                  onClick={() => setPrecoPct((p) => Math.max(-50, p - 5))}
-                  className="grid size-10 place-items-center rounded-l-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Minus aria-hidden className="size-4" />
-                </button>
-                <span
-                  aria-live="polite"
-                  className={cn(
-                    "w-14 text-center font-semibold tabular-nums",
-                    precoPct ? "text-foreground" : "text-muted-foreground",
-                  )}
-                >
-                  {precoPct > 0 ? "+" : ""}
-                  {precoPct}%
-                </span>
-                <button
-                  type="button"
-                  aria-label="Subir a diária 5%"
-                  onClick={() => setPrecoPct((p) => Math.min(50, p + 5))}
-                  className="grid size-10 place-items-center rounded-r-lg hover:bg-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Plus aria-hidden className="size-4" />
-                </button>
+          <div className="flex flex-wrap items-start gap-x-10 gap-y-6">
+            <label className="block">
+              <span className="mb-1 block text-xs text-muted-foreground">
+                Meta de faturamento ({data === "criacao" ? "por criação" : "por retirada"})
               </span>
-            </span>
-            {mudou || precoPct ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setCarros({});
-                  setPrecoPct(0);
-                }}
-                className="inline-flex min-h-11 items-center gap-1.5 font-medium text-link hover:underline"
-              >
-                <Undo2 aria-hidden className="size-4" /> Voltar ao de hoje
-              </button>
+              <span className="inline-flex h-11 items-center rounded-lg border border-input px-3 focus-within:ring-2 focus-within:ring-ring">
+                <span className="text-muted-foreground">US$</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder={Math.round(totalAno(cen)).toLocaleString("pt-BR")}
+                  value={meta ? meta.toLocaleString("pt-BR") : ""}
+                  onChange={(e) => setMetaTxt(e.target.value)}
+                  className="w-36 bg-transparent pl-2 text-lg font-semibold tabular-nums focus-visible:outline-none"
+                />
+              </span>
+            </label>
+            {meta ? (
+              <div className="max-w-xl text-sm">
+                {meta <= totalAno(cen) ? (
+                  <p className="text-foreground">
+                    Com essa frota, o <strong>{NOMES[cen].toLowerCase()}</strong> já chega a{" "}
+                    {usdCurto(totalAno(cen))}: passa a meta em{" "}
+                    <strong>{usdCurto(totalAno(cen) - meta)}</strong>. Não precisa de carro a mais.
+                  </p>
+                ) : paraMeta ? (
+                  <>
+                    <p className="text-foreground">
+                      Faltam <strong>{usdCurto(meta - totalAno(cen))}</strong> no{" "}
+                      {NOMES[cen].toLowerCase()}. Para chegar lá:{" "}
+                      <strong>
+                        +{paraMeta.carros} carro{paraMeta.carros > 1 ? "s" : ""} desde janeiro
+                      </strong>
+                      {uniforme ? "" : " (sobre a frota de hoje)"}:
+                    </p>
+                    <ul className="mt-2 flex flex-wrap gap-2">
+                      {Object.entries(paraMeta.porCat)
+                        .sort((a, b) => b[1] - a[1])
+                        .map(([c, k]) => (
+                          <li
+                            key={c}
+                            className="rounded-full bg-secondary px-3 py-1 font-medium tabular-nums text-foreground"
+                          >
+                            +{k} {c}
+                          </li>
+                        ))}
+                    </ul>
+                    <Button size="sm" variant="outline" className="mt-3 h-9" onClick={aplicarMeta}>
+                      Pôr na simulação
+                    </Button>
+                  </>
+                ) : (
+                  <p className="text-foreground">
+                    Faltam <strong>{usdCurto(meta - totalAno(cen))}</strong> e só carro a mais não
+                    chega lá: os carros extras quase não rodariam. Teste subir o preço ou escolha
+                    “Igual à média da frota” na simulação.
+                  </p>
+                )}
+              </div>
             ) : null}
           </div>
-        </div>
 
-        <ul className="divide-y divide-border border-y border-border">
-          {linhas.map((l) => {
-            const f = frotaDe(l.cat);
-            const igual = f.every((x) => x === f[0]);
-            const ref = calc.refs.get(l.cat)![cen];
-            return (
-              <li key={l.cat} className="py-4">
-                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-                  <div className="min-w-[10rem] flex-1">
-                    <p className="font-semibold text-foreground">{l.cat}</p>
-                    <p className="text-xs text-muted-foreground">{hoje(l.cat)} carros hoje</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {igual ? (
-                      <Passo rotulo={l.cat} valor={f[0]!} mudar={(v) => mudar(l.cat, v)} />
-                    ) : (
-                      <span className="text-sm text-muted-foreground">varia por mês</span>
-                    )}
-                  </div>
-                  <p className="w-40 text-right tabular-nums">
-                    <span className="block text-lg font-semibold text-foreground">
-                      {usdCurto(l.ano(cen))}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {l.dif(cen) ? `${usdSinal(l.dif(cen))} vs. hoje` : "no ano"}
-                    </span>
-                  </p>
-                </div>
-                <ol
-                  aria-label={`Ano de referência de cada mês em ${l.cat}`}
-                  className="mt-3 grid max-w-xl grid-cols-12 gap-1"
-                >
-                  {ref.map(({ ano }, i) => (
-                    <li
-                      key={i}
-                      title={
-                        ano ? `${MESES_LONGOS[i]}: ${ano}` : `${MESES_LONGOS[i]}: sem histórico`
-                      }
-                      className="rounded-md py-1 text-center text-[11px] leading-tight tabular-nums"
-                      style={{
-                        background: ano ? COR_ANO[ano] : "var(--secondary)",
-                        color: ano && ano >= 2025 ? "var(--background)" : "var(--foreground)",
-                      }}
-                    >
-                      <span className="block opacity-80">{MESES[i]![0]}</span>
-                      <span className="block font-semibold">{ano ? `’${ano % 100}` : "—"}</span>
-                    </li>
-                  ))}
-                </ol>
-                <Recolher rotulo="Mudar mês a mês" className="mt-1">
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 xl:grid-cols-12">
-                    {MESES.map((m, i) => {
-                      const ano = ref[i]!.ano;
-                      const a =
-                        ano == null ? undefined : calc.h.meses.get(l.cat)?.get(chave(ano, i + 1));
-                      const ocup = ano == null ? null : lerMes(calc.h, l.cat, ano, i + 1).ocupacao;
-                      return (
-                        <label key={m} className="rounded-lg bg-secondary/40 p-2 text-xs">
-                          <span className="block font-medium text-foreground">{m}</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={f[i]}
-                            aria-label={`Carros de ${l.cat} em ${MESES_LONGOS[i]}`}
-                            onChange={(e) => mudar(l.cat, num(e.target.value), i)}
-                            className="mt-1 h-8 w-full rounded-md border border-input bg-background text-center text-sm font-semibold tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          />
-                          <span className="mt-1 block text-center font-medium tabular-nums text-foreground">
-                            {ano == null ? "sem histórico" : usdCurto(l.com[cen][i]!)}
-                          </span>
-                          {a?.diarias ? (
-                            <span className="block text-center text-muted-foreground">
-                              {usd(a.receitaRodada / a.diarias)}/dia ·{" "}
-                              {Math.round((ocup ?? 0) * 100)}% · {ano}
-                            </span>
-                          ) : null}
-                        </label>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Embaixo de cada mês: diária média, % dos dias alugados e o ano de referência.
-                  </p>
-                </Recolher>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+          <h3 className="mb-1 mt-10 text-sm font-medium text-foreground">
+            Meta comercial mês a mês · {NOMES[cen].toLowerCase()}
+          </h3>
+          <p className="mb-3 text-xs text-muted-foreground">
+            {meta ? "A meta dividida pelos meses no formato do cenário" : "O faturamento previsto"}{" "}
+            convertido em reservas e diárias pelo valor e duração médios das reservas de cada mês no
+            último ano fechado.
+          </p>
+          {media ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-sm tabular-nums">
+                <thead>
+                  <tr className="border-b border-border text-xs text-muted-foreground">
+                    <th className="py-2 pr-3 text-left font-medium">Mês</th>
+                    <th className="px-3 py-2 text-right font-medium">Faturamento</th>
+                    <th className="px-3 py-2 text-right font-medium">Reservas</th>
+                    <th className="px-3 py-2 text-right font-medium">Diárias</th>
+                    <th className="px-3 py-2 text-right font-medium">Diária média</th>
+                    <th className="px-3 py-2 text-right font-medium">Já reservado</th>
+                    <th className="py-2 pl-3 text-right font-medium">Falta vender</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {MESES_LONGOS.map((m, i) => {
+                    const alvo = meta ? metaMes(i) : mes(cen, i);
+                    const r = media[i];
+                    const tk = r ? r.ticket * (1 + precoPct / 100) : 0;
+                    const res = tk ? alvo / tk : null;
+                    return (
+                      <tr key={m}>
+                        <td className="py-2 pr-3 capitalize text-foreground">{m}</td>
+                        <td className="px-3 py-2 text-right font-medium text-foreground">
+                          {usd(alvo)}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {res == null ? "—" : Math.round(res).toLocaleString("pt-BR")}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {res == null ? "—" : Math.round(res * r!.dias).toLocaleString("pt-BR")}
+                        </td>
+                        <td className="px-3 py-2 text-right">{tk ? usd(tk / r!.dias) : "—"}</td>
+                        <td className="px-3 py-2 text-right">{usd(calc.real[i]!)}</td>
+                        <td className="py-2 pl-3 text-right">
+                          {usd(Math.max(0, alvo - calc.real[i]!))}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-border font-semibold text-foreground">
+                    <td className="py-2 pr-3">Ano</td>
+                    <td className="px-3 py-2 text-right">{usd(meta || totalAno(cen))}</td>
+                    <td className="px-3 py-2 text-right">
+                      {Math.round(
+                        MESES.reduce((s, _, i) => {
+                          const r = media[i];
+                          return r
+                            ? s +
+                                (meta ? metaMes(i) : mes(cen, i)) /
+                                  (r.ticket * (1 + precoPct / 100))
+                            : s;
+                        }, 0),
+                      ).toLocaleString("pt-BR")}
+                    </td>
+                    <td className="px-3 py-2 text-right">
+                      {Math.round(
+                        MESES.reduce((s, _, i) => {
+                          const r = media[i];
+                          return r
+                            ? s +
+                                ((meta ? metaMes(i) : mes(cen, i)) /
+                                  (r.ticket * (1 + precoPct / 100))) *
+                                  r.dias
+                            : s;
+                        }, 0),
+                      ).toLocaleString("pt-BR")}
+                    </td>
+                    <td className="px-3 py-2" />
+                    <td className="px-3 py-2 text-right">{usd(reservadoAno)}</td>
+                    <td className="py-2 pl-3 text-right">
+                      {usd(
+                        MESES.reduce(
+                          (s, _, i) =>
+                            s + Math.max(0, (meta ? metaMes(i) : mes(cen, i)) - calc.real[i]!),
+                          0,
+                        ),
+                      )}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          ) : (
+            <Skeleton role="status" aria-label="Carregando reservas" className="h-40 rounded-xl" />
+          )}
+        </section>
+      )}
     </div>
   );
 }
