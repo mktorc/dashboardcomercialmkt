@@ -23,7 +23,9 @@ export const Route = createFileRoute("/api/public/webhooks/clickmassa-conversas"
   server: {
     handlers: {
       POST: async ({ request }) => {
-        if (!autorizado(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+        const ok = autorizado(request);
+        console.log("[webhook-conversas] chamada recebida, token ok:", ok);
+        if (!ok) return Response.json({ error: "Unauthorized" }, { status: 401 });
         let payload: Obj;
         try {
           payload = obj(JSON.parse(await request.text()));
