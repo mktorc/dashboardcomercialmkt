@@ -286,4 +286,11 @@ describe("planejamento de frota", () => {
     expect(c.ganho).toBeCloseTo(proximoCarro(h, "SUV", ref, 2, 0, ajustado, "pior"));
     expect(c.anos).toEqual([[2024, 1]]);
   });
+  test("Luxury sem histórico usa a ocupação da SUV Executive × diária de referência", () => {
+    // SUV Executive com 1 de 2 carros rodando em jan/2026 = 50% de ocupação.
+    const hx = historico(jan(2026, 400, 1, "SUV Executive"), "retirada");
+    const r = cenarios(hx, "Luxury", "retirada", "2026-12-15");
+    expect(r.ultimo[0]).toEqual({ ano: 2026, pv: 0.5 * 290 * 31 });
+    expect(r.ultimo[1]!.pv).toBeNull();
+  });
 });

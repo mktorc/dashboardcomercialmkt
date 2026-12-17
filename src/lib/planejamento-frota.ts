@@ -145,12 +145,28 @@ export function lerMes(h: Historico, cat: string, ano: number, mes: number): Mes
 /** Por mês (índice 0–11): faturamento/veículo de referência e o ano de onde veio. null = nenhum ano com frota naquele mês. */
 export type Referencia = Record<Cenario, { pv: number | null; ano: number | null }[]>;
 
+/**
+ * Categoria sem histórico próprio: faturamento/veículo = ocupação de outra categoria no mês × diária de referência × dias.
+ * Luxury (Escalade desde nov/2026): curva da SUV Executive; diária pela concorrência direta sem taxas (17/12/2026): Allycar
+ * US$ 290 fixo, Florida Rental Car US$ 275–339 (pico dez/jan) → US$ 290. Nossa Escalade rodou a ~US$ 250 em nov–dez/2026.
+ */
+// shortcut: proxy vale para todos os meses; trocar pelo histórico próprio quando a Luxury tiver 12 meses (fim de 2027).
+export const PROXY: Record<string, { curva: string; diaria: number }> = {
+  Luxury: { curva: "SUV Executive", diaria: 290 },
+};
+
 export function cenarios(h: Historico, cat: string, modo: Modo, hoje: string): Referencia {
+  const proxy = PROXY[cat];
+  const pvDe = (ano: number, mes: number) => {
+    if (!proxy) return lerMes(h, cat, ano, mes).porVeiculo;
+    const o = lerMes(h, proxy.curva, ano, mes).ocupacao;
+    return o == null ? null : o * proxy.diaria * diasNoMes(ano, mes);
+  };
   const mesAberto = hoje.slice(0, 7);
   const out: Referencia = { pior: [], ultimo: [], melhor: [] };
   for (let mes = 1; mes <= 12; mes++) {
     const vals = ANOS.filter((ano) => !(modo === "criacao" && chave(ano, mes) >= mesAberto))
-      .map((ano) => ({ ano, pv: lerMes(h, cat, ano, mes).porVeiculo }))
+      .map((ano) => ({ ano, pv: pvDe(ano, mes) }))
       .filter((v): v is { ano: (typeof ANOS)[number]; pv: number } => v.pv != null);
     const vazio = { pv: null, ano: null };
     out.pior.push(vals.length ? vals.reduce((a, b) => (b.pv < a.pv ? b : a)) : vazio);
