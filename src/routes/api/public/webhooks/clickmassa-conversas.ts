@@ -55,7 +55,8 @@ export const Route = createFileRoute("/api/public/webhooks/clickmassa-conversas"
               ticket_id: ticketId,
               contact_id: str(obj(ticket["contact"])["id"]) ?? str(payload["contactId"]),
               vendedor: str(obj(ticket["user"])["name"]),
-              payload,
+              // "config" traz o nosso segredo e um token de API do ClickMassa: não guardar.
+              payload: { ...payload, config: undefined },
               recebido_em: new Date().toISOString(),
             },
             { onConflict: "ticket_id" },
