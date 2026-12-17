@@ -14,8 +14,12 @@ const str = (v: unknown) => (v == null || String(v).trim() === "" ? null : Strin
 function autorizado(request: Request): boolean {
   const secret = process.env["CLICKMASSA_WEBHOOK_SECRET"];
   if (!secret) return false;
-  const a = Buffer.from(request.headers.get("authorization") ?? "");
-  const b = Buffer.from(`Bearer ${secret}`);
+  // Aceita o segredo com ou sem "Bearer" (o campo do ClickMassa é digitado à mão em cada canal).
+  const recebido = (request.headers.get("authorization") ?? "")
+    .replace(/^(\s*bearer\s+)+/i, "")
+    .trim();
+  const a = Buffer.from(recebido);
+  const b = Buffer.from(secret.trim());
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
@@ -24,7 +28,11 @@ export const Route = createFileRoute("/api/public/webhooks/clickmassa-conversas"
     handlers: {
       POST: async ({ request }) => {
         const ok = autorizado(request);
-        console.log("[webhook-conversas] chamada recebida, token ok:", ok);
+        console.log(
+          "[webhook-conversas] chamada recebida, token ok:",
+          ok,
+          ok ? "" : `(tamanho ${(request.headers.get("authorization") ?? "").length})`,
+        );
         if (!ok) return Response.json({ error: "Unauthorized" }, { status: 401 });
         let payload: Obj;
         try {
