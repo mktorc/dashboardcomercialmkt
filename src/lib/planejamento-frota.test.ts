@@ -13,6 +13,7 @@ import {
   distribuir,
   faturamentoComFrota,
   unirCategorias,
+  esgotado,
   reservaMedia,
   realizado,
   frotaAtual,
@@ -54,6 +55,19 @@ describe("planejamento de frota", () => {
     expect(ref.ultimo[0]).toEqual({ pv: pv(100), ano: 2026 });
     expect(ref.melhor[0]).toEqual({ pv: pv(150), ano: 2025 });
     expect(ref.pior[1]!.pv).toBeNull();
+  });
+
+  test("lotado = 90% da frota alugada", () => {
+    const dia = (alugados: number, f: number) => ({
+      d: "2026-01-01",
+      c: "SUV",
+      f,
+      a: Array(alugados).fill(1),
+    });
+    expect(esgotado(dia(9, 10))).toBe(true);
+    expect(esgotado(dia(8, 10))).toBe(false);
+    expect(esgotado(dia(2, 3))).toBe(false);
+    expect(esgotado(dia(3, 3))).toBe(true);
   });
 
   test("SUV Executive 7 e 8 lugares viram uma categoria: frota e diárias somadas no mesmo dia", () => {

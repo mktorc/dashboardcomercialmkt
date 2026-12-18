@@ -188,11 +188,14 @@ export function frotaAtual(linhas: PaceRow[], hoje: string) {
 export const decaimento = (i: number) => Math.max(0, 1 - 0.2 * (i - 1));
 
 /**
- * Esgotado = carros livres até 5% da frota, para baixo: com menos de 20 carros, nenhum livre; de 20 a 39, até 1 (carro em limpeza ou
- * manutenção não vai para cliente). "Até 1 livre" em frota pequena contava a Van 12 (3 carros) com 231 dias esgotados e 54% de ocupação.
+ * Limites de ocupação aprovados pelo usuário em 18/12/2026, pelas propostas do ClickMassa (jun–dez/2026, 1.038 com categoria e datas):
+ * perda por "Indisponibilidade de Calendário" sobe de 7% (até 50% de ocupação) para 15% a partir de 70% e 21–29% a partir de 90%;
+ * a conversão cai de ~20% para ~14% a partir de 70%. Lotado = 90%; apertado = 70%.
  */
-export const esgotado = (r: PaceRow) =>
-  histFleet(r) > 0 && histFleet(r) - r.a.length <= Math.floor(0.05 * histFleet(r));
+export const LOTADO = 0.9;
+export const APERTADO = 0.7;
+/** Dia lotado: ocupação ≥ 90% da frota da época. Só nesses dias um carro a mais teria cliente. */
+export const esgotado = (r: PaceRow) => histFleet(r) > 0 && r.a.length >= LOTADO * histFleet(r);
 
 /** Dias do mês em que a categoria esgotou. */
 export const diasEsgotados = (h: Historico, cat: string, ano: number, mes: number) =>
@@ -603,7 +606,7 @@ export function realizado(
 export type Alerta = { cat: string; mes: string; ocupacao: number; faltam: number };
 
 /** Meses à frente em que as reservas já ocupam ≥ 85% da frota de hoje: comprar/alugar carro antes de lotar. */
-export function alertasFalta(linhas: PaceRow[], hoje: string, limite = 0.85): Alerta[] {
+export function alertasFalta(linhas: PaceRow[], hoje: string, limite = APERTADO): Alerta[] {
   const acc = new Map<string, { vend: number; cap: number; pico: number }>();
   for (const r of linhas) {
     if (r.d <= hoje || !r.f) continue;

@@ -133,16 +133,18 @@ export function Documentacao({
   };
 
   const passoEsgotado = () => {
-    const livres = Math.floor(frota * 0.05);
     return (
       <>
         <Texto>
-          Dia esgotado é quando quase não sobrou carro livre. Só nesses dias um carro a mais teria
-          cliente; nos outros, já havia carro parado.
+          Dia esgotado é quando a ocupação chegou a 90% da frota. Só nesses dias um carro a mais
+          teria cliente; nos outros, já havia carro parado. Os 90% vêm das propostas do Comercial: a
+          partir daí a perda por &ldquo;Indisponibilidade de Calendário&rdquo; vai a 21–29%, três a
+          quatro vezes o normal (7% com a frota até a metade). A partir de 70% já fica apertado: a
+          conversão cai de ~20% para ~14%.
         </Texto>
         <Formula>
-          carros livres ≤ 5% da frota. Com {frota} carros:{" "}
-          {livres ? `até ${livres} livre${livres > 1 ? "s" : ""}` : "nenhum livre"}.
+          carros alugados ≥ 90% da frota. Com {frota} carros: {Math.ceil(frota * 0.9)} ou mais
+          alugados.
         </Formula>
         <Meses
           valores={conta.meses.map((m) => m?.esg ?? null)}
@@ -594,7 +596,10 @@ export function Documentacao({
               <li>
                 A queda de 20% por carro a mais: não há registro de cliente que ficou sem carro.
               </li>
-              <li>O limite de 5% da frota para dia esgotado.</li>
+              <li>
+                O limite de 90% para dia esgotado: vale para todas as categorias até cada uma ter
+                perdas por indisponibilidade suficientes para um número próprio.
+              </li>
               <li>Os custos, enquanto não vierem do financeiro.</li>
               <li>O caixa da venda pela revenda %, sem olhar idade nem quilometragem.</li>
               <li>O aviso “a decisão mudou” fica guardado em cada navegador.</li>
