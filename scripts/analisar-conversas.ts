@@ -84,12 +84,17 @@ async function analisar(transcricao: string): Promise<Analise> {
   const modelos = [process.env["GEMINI_MODEL"] || "gemini-3.5-flash-lite", "gemini-3.5-flash"];
   let res = new Response("sem modelo", { status: 503 });
   for (const model of modelos) {
-    res = await fetch(`${API}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": gemini! },
-      body,
-      signal: AbortSignal.timeout(45_000),
-    }).catch(() => new Response("timeout", { status: 503 }));
+    // 429 = limite por minuto da chave (não é por dia): espera e tenta de novo no mesmo modelo.
+    for (let t = 0; t < 4; t++) {
+      res = await fetch(`${API}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": gemini! },
+        body,
+        signal: AbortSignal.timeout(45_000),
+      }).catch(() => new Response("timeout", { status: 503 }));
+      if (res.status !== 429) break;
+      await new Promise((r) => setTimeout(r, 30_000 * (t + 1)));
+    }
     if (res.ok) break;
   }
   if (!res.ok) throw new Error(`Gemini ${res.status}: ${(await res.text()).slice(0, 300)}`);
