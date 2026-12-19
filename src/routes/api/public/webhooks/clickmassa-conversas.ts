@@ -4,8 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 // Webhook ClickMassa "atendimento finalizado" + histórico da conversa -> `crm_conversas`.
 // Mesma proteção do webhook principal: Authorization: Bearer <CLICKMASSA_WEBHOOK_SECRET>.
-// shortcut: guarda o JSON cru e só tira ticket/contato/vendedor; quebrar em mensagens
-// quando virmos o formato real do primeiro evento.
+// Guarda o JSON do ticket (mensagens em ticket.messages); scripts/analisar-conversas.ts lê as objeções dele.
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});

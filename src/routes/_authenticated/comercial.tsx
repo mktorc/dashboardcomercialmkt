@@ -14,7 +14,15 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Maximize2, ArrowLeft, Target, CircleHelp, Calculator, ExternalLink } from "lucide-react";
+import {
+  Maximize2,
+  ArrowLeft,
+  Target,
+  CircleHelp,
+  Calculator,
+  ExternalLink,
+  MessageSquareQuote,
+} from "lucide-react";
 
 import { guardPage } from "@/lib/roles";
 import { SyncButton } from "@/components/dashboard/SyncButton";
@@ -68,6 +76,7 @@ import {
 import { fetchOccupancy } from "@/lib/occupancy";
 import { cn } from "@/lib/utils";
 import { Segmented } from "@/components/dashboard/Segmented";
+import { ObjecoesPanel } from "@/components/comercial/ObjecoesPanel";
 import {
   OCCUPANCY_GOAL,
   expectedRevenueByDate,
@@ -117,7 +126,7 @@ export function ComercialPage({
   const [to, setTo] = useState(ymd(now));
   const [noTaskOpen, setNoTaskOpen] = useState(false);
   const [overdueOpen, setOverdueOpen] = useState(false);
-  const [tab, setTab] = useState<"visao" | "metas">("visao");
+  const [tab, setTab] = useState<"visao" | "metas" | "objecoes">("visao");
   const showGoals = tab === "metas";
   const operacional = active === "comercial-operacional";
 
@@ -618,6 +627,15 @@ export function ComercialPage({
               >
                 <Target className="mr-1 size-4" /> Metas
               </Button>
+              {publicView || operacional ? null : (
+                <Button
+                  size="sm"
+                  variant={tab === "objecoes" ? "default" : "outline"}
+                  onClick={() => setTab("objecoes")}
+                >
+                  <MessageSquareQuote className="mr-1 size-4" /> Objeções
+                </Button>
+              )}
             </div>
           }
           {error ? (
@@ -629,7 +647,9 @@ export function ComercialPage({
             </Card>
           ) : null}
 
-          {showGoals ? (
+          {tab === "objecoes" ? (
+            <ObjecoesPanel from={from} to={to} />
+          ) : showGoals ? (
             view ? (
               active === "comercial" ? (
                 <GoalsPanel
