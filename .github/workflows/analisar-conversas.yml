@@ -1,0 +1,33 @@
+name: Análise das conversas (objeções dos clientes)
+
+# Lê as conversas novas do ClickMassa (webhook do histórico -> crm_conversas) e grava as objeções em crm_objecoes com o Gemini.
+# Roda fora da Vercel (sem gastar CPU do plano Hobby). Não fala com cliente nem altera nada no ClickMassa.
+on:
+  schedule:
+    # A cada 3 horas, no minuto 37 (fora do cheio, que o GitHub atrasa).
+    - cron: "37 */3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: analisar-conversas
+  cancel-in-progress: false
+
+jobs:
+  analisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Analisar as conversas novas
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # O modelo padrão da Base de Conhecimento travava aqui; o 3.5-flash-lite responde em ~1 s (o 3.5-flash chegou a 30 s).
+          GEMINI_MODEL: gemini-3.5-flash-lite
+        run: npx tsx scripts/analisar-conversas.ts --limite=1000
