@@ -215,6 +215,7 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [soSemOnboarding, setSoSemOnboarding] = useState(false);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [showCanceladas, setShowCanceladas] = useState(false);
@@ -265,8 +266,13 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
   );
   const query = search.trim().toLowerCase();
   const tableRows = useMemo(
-    () => (query ? data.filter((c) => c.reservation_id.toLowerCase().includes(query)) : data),
-    [data, query],
+    () =>
+      data.filter(
+        (c) =>
+          (!query || c.reservation_id.toLowerCase().includes(query)) &&
+          (!soSemOnboarding || !onboardingById.get(c.reservation_id)?.realizado),
+      ),
+    [data, query, soSemOnboarding, onboardingById],
   );
 
   const daily = useMemo(() => {
@@ -629,7 +635,7 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
         <Card className="overflow-hidden">
           <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
             <h2 className="text-sm font-semibold text-foreground">
-              Quais reservas ({(query ? tableRows.length : total).toLocaleString("pt-BR")})
+              Quais reservas ({(query || soSemOnboarding ? tableRows.length : total).toLocaleString("pt-BR")})
             </h2>
             <Input
               type="search"
@@ -639,6 +645,14 @@ export function ControleReservas({ showBack = true }: { showBack?: boolean }) {
               aria-label="Buscar por número da reserva"
               className="h-8 w-full max-w-xs"
             />
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={soSemOnboarding}
+                onChange={(e) => setSoSemOnboarding(e.target.checked)}
+              />
+              Só onboarding não realizado
+            </label>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
