@@ -73,6 +73,7 @@ import { Route as ApiPublicSyncMetaAdsRouteImport } from './routes/api/public/sy
 import { Route as ApiPublicWebhooksClickmassaRouteImport } from './routes/api/public/webhooks/clickmassa'
 import { Route as ApiPublicWebhooksClickmassaConversasRouteImport } from './routes/api/public/webhooks/clickmassa-conversas'
 import { Route as ApiPublicWebhooksHqrentalsRouteImport } from './routes/api/public/webhooks/hqrentals'
+import { Route as ApiPublicWebhooksPesquisaRespostaRouteImport } from './routes/api/public/webhooks/pesquisa-resposta'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -414,6 +415,12 @@ const ApiPublicWebhooksHqrentalsRoute =
     path: '/api/public/webhooks/hqrentals',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWebhooksPesquisaRespostaRoute =
+  ApiPublicWebhooksPesquisaRespostaRouteImport.update({
+    id: '/api/public/webhooks/pesquisa-resposta',
+    path: '/api/public/webhooks/pesquisa-resposta',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -476,6 +483,7 @@ export interface FileRoutesByFullPath {
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
   '/api/public/webhooks/clickmassa-conversas': typeof ApiPublicWebhooksClickmassaConversasRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
+  '/api/public/webhooks/pesquisa-resposta': typeof ApiPublicWebhooksPesquisaRespostaRoute
   '/base-conhecimento/$area/': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
   '/api/fila/plantoes/': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores/': typeof ApiFilaVendedoresIndexRoute
@@ -540,6 +548,7 @@ export interface FileRoutesByTo {
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
   '/api/public/webhooks/clickmassa-conversas': typeof ApiPublicWebhooksClickmassaConversasRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
+  '/api/public/webhooks/pesquisa-resposta': typeof ApiPublicWebhooksPesquisaRespostaRoute
   '/base-conhecimento/$area': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
   '/api/fila/plantoes': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores': typeof ApiFilaVendedoresIndexRoute
@@ -607,6 +616,7 @@ export interface FileRoutesById {
   '/api/public/webhooks/clickmassa': typeof ApiPublicWebhooksClickmassaRoute
   '/api/public/webhooks/clickmassa-conversas': typeof ApiPublicWebhooksClickmassaConversasRoute
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
+  '/api/public/webhooks/pesquisa-resposta': typeof ApiPublicWebhooksPesquisaRespostaRoute
   '/_authenticated/base-conhecimento/$area/': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
   '/api/fila/plantoes/': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores/': typeof ApiFilaVendedoresIndexRoute
@@ -674,6 +684,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/clickmassa'
     | '/api/public/webhooks/clickmassa-conversas'
     | '/api/public/webhooks/hqrentals'
+    | '/api/public/webhooks/pesquisa-resposta'
     | '/base-conhecimento/$area/'
     | '/api/fila/plantoes/'
     | '/api/fila/vendedores/'
@@ -738,6 +749,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/clickmassa'
     | '/api/public/webhooks/clickmassa-conversas'
     | '/api/public/webhooks/hqrentals'
+    | '/api/public/webhooks/pesquisa-resposta'
     | '/base-conhecimento/$area'
     | '/api/fila/plantoes'
     | '/api/fila/vendedores'
@@ -804,6 +816,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/clickmassa'
     | '/api/public/webhooks/clickmassa-conversas'
     | '/api/public/webhooks/hqrentals'
+    | '/api/public/webhooks/pesquisa-resposta'
     | '/_authenticated/base-conhecimento/$area/'
     | '/api/fila/plantoes/'
     | '/api/fila/vendedores/'
@@ -854,6 +867,7 @@ export interface RootRouteChildren {
   ApiPublicWebhooksClickmassaRoute: typeof ApiPublicWebhooksClickmassaRoute
   ApiPublicWebhooksClickmassaConversasRoute: typeof ApiPublicWebhooksClickmassaConversasRoute
   ApiPublicWebhooksHqrentalsRoute: typeof ApiPublicWebhooksHqrentalsRoute
+  ApiPublicWebhooksPesquisaRespostaRoute: typeof ApiPublicWebhooksPesquisaRespostaRoute
   ApiFilaPlantoesIndexRoute: typeof ApiFilaPlantoesIndexRoute
   ApiFilaVendedoresIndexRoute: typeof ApiFilaVendedoresIndexRoute
 }
@@ -1308,6 +1322,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicWebhooksHqrentalsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/webhooks/pesquisa-resposta': {
+      id: '/api/public/webhooks/pesquisa-resposta'
+      path: '/api/public/webhooks/pesquisa-resposta'
+      fullPath: '/api/public/webhooks/pesquisa-resposta'
+      preLoaderRoute: typeof ApiPublicWebhooksPesquisaRespostaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -1425,6 +1446,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicWebhooksClickmassaConversasRoute:
     ApiPublicWebhooksClickmassaConversasRoute,
   ApiPublicWebhooksHqrentalsRoute: ApiPublicWebhooksHqrentalsRoute,
+  ApiPublicWebhooksPesquisaRespostaRoute:
+    ApiPublicWebhooksPesquisaRespostaRoute,
   ApiFilaPlantoesIndexRoute: ApiFilaPlantoesIndexRoute,
   ApiFilaVendedoresIndexRoute: ApiFilaVendedoresIndexRoute,
 }

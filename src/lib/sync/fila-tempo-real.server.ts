@@ -1,6 +1,6 @@
 // Fila de Leads em tempo real, a partir do webhook do ClickMassa (Eventos PUSH).
 // Substitui a varredura do GitHub Actions, cujo agendamento atrasa horas neste repositório.
-// Só faz GET no ClickMassa (nunca transfere nem grava lá).
+// Lê o ClickMassa; grava lá só a transferência (cmTransferir) e, com nota_dica ligada, a nota interna da dica.
 //
 // - Contato criado/atualizado: quando a autodistribuição (ou outro caminho) põe o contato na carteira
 //   de um vendedor da fila, o ClickMassa avisa com "UpdateContact". Registra o lead na fila
@@ -26,6 +26,7 @@ import {
   type ResultadoSimulacao,
   type Ticket,
 } from "@/lib/sync/fila-atribuicao.server";
+import { notaDicaAposTransferir } from "@/lib/sync/fila-nota-dica.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
@@ -336,6 +337,12 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
           out.erros.push(`ticket ${l.ticket_id}: ${msg}`);
           continue;
         }
+        // Dica da objeção do canal como nota interna (só com a chave nota_dica ligada).
+        const erroNota = await notaDicaAposTransferir(
+          l.ticket_id,
+          (t as { whatsapp?: { name?: string | null } | null }).whatsapp?.name ?? null,
+        );
+        if (erroNota) out.erros.push(`nota ${l.ticket_id}: ${erroNota}`);
         // Cliente que voltou não é lead novo: não entra no histórico nem mexe no rodízio.
         const { error: e2 } = anterior
           ? { error: null }

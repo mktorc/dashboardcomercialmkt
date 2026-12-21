@@ -95,6 +95,31 @@ export function periodoAnterior(from: string, to: string) {
   return { de: iso(de), ate: iso(ate), dias };
 }
 
+/** Dica curta por objeção (do roteiro de objeções), para a nota interna da Fila. */
+export const DICA_OBJECAO: Record<string, string> = {
+  sem_disponibilidade:
+    "Se faltar a categoria pedida, ofereça na mesma mensagem a mais próxima disponível (inclusive superior), outra data ou horário, ou lista de espera com prazo.",
+  modelo_carro:
+    "Pergunte quantas pessoas e malas e indique a categoria que comporta; explique que o modelo exato depende da frota do dia.",
+  concorrente:
+    'Antes de aceitar o "já aluguei" ou o "achei mais barato", peça a cotação do concorrente e compare item por item (seguros, motorista, taxas).',
+  preco:
+    "Mostre o que está incluso e a diária, não só o total; pergunte o valor que o cliente tinha em mente e ofereça categoria menor ou outra forma de pagamento.",
+  indecisao:
+    "Combine dia e hora para retomar e ofereça reservar com o sinal para travar tarifa e disponibilidade.",
+  logistica: "Confirme o local de retirada e devolução antes de mandar a cotação.",
+  pagamento: "Responda logo com o valor à vista e parcelado, em real e em dólar, e explique o IOF.",
+  taxas_extras:
+    "Diga de início o que está incluso e o que é cobrado à parte (pedágio, estacionamento).",
+  seguro: "Explique as coberturas incluídas no valor antes de o cliente perguntar.",
+  caucao_cartao:
+    "Explique a caução no cartão logo no início e as alternativas se o cliente não tiver cartão internacional.",
+  motorista:
+    "Peça a CNH de todos os motoristas e explique as regras de idade e documento logo de início.",
+  confianca:
+    "Mande as avaliações dos clientes e explique que o atendimento é brasileiro do início ao fim.",
+};
+
 /** Categorias do HQ: o carro que o cliente pediu, para a demanda recusada do Planejamento de frota. */
 export const CARROS_HQ = [
   "Midsize Sedan",
