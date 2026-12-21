@@ -95,6 +95,13 @@ async function processOpportunity(p: ClickmassaPayload): Promise<void> {
     .from("crm_opportunities")
     .upsert(row, { onConflict: "opportunity_id" });
   if (error) throw error;
+  if (row.pipeline_name === "Sucesso do Cliente" && row.status === "open" && p["contactId"]) {
+    const { garantirDepartamentoCS } = await import("@/lib/sync/cs-departamento.server");
+    // Erro aqui não pode barrar o resto do aviso (a Fila roda depois).
+    await garantirDepartamentoCS(Number(p["contactId"])).catch((e) =>
+      console.error("[cs-departamento]", e),
+    );
+  }
 }
 
 // Eventos de atendimento (tickets/mensagens) não alimentam o painel.
@@ -104,6 +111,13 @@ async function processPayload(payload: ClickmassaPayload): Promise<void> {
   const event = str(payload["event"]) ?? "";
   if (/^opportunity$/i.test(event)) return processOpportunity(payload);
   if (TICKET_EVENTS.test(event)) {
+    const tk = payload["ticket"] as Record<string, unknown> | undefined;
+    if (/^NewTicket$/i.test(event) && tk?.["contactId"] != null) {
+      const { garantirDepartamentoCS } = await import("@/lib/sync/cs-departamento.server");
+      await garantirDepartamentoCS(Number(tk["contactId"]), tk).catch((e) =>
+        console.error("[cs-departamento]", e),
+      );
+    }
     // Atendimentos trazem o contato com a "Origem do Lead": guarda no lead.
     const contact = ((payload["ticket"] as Record<string, unknown> | undefined)?.["contact"] ??
       null) as Record<string, unknown> | null;
