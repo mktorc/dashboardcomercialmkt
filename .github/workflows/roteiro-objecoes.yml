@@ -1,0 +1,23 @@
+name: Roteiro de objeções no Drive
+
+# Reescreve o "Roteiro de objeções - Comercial.md" da pasta COMERCIAL com as conversas dos últimos 60 dias
+# (scripts/roteiro-objecoes.ts). Roda antes da sincronização diária da Base, que o transforma em artigo.
+on:
+  schedule:
+    # Segunda, 05h de Brasília (08 UTC), minuto 17.
+    - cron: '17 8 * * 1'
+  workflow_dispatch:
+
+jobs:
+  roteiro:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - run: bun scripts/roteiro-objecoes.ts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
