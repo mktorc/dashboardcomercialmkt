@@ -132,6 +132,18 @@ async function eventoNovoAtendimento(t: Ticket): Promise<void> {
   // Contato com carteira fica com o dono da carteira, mesmo se acabou de ser criado e posto à mão
   // (indicação, "segue com o Matheus"): a fila não mexe (decisão do usuário em 04/12).
   if ((c.wallets ?? []).length) return;
+  // Cliente com card aberto no funil Sucesso do Cliente já foi lead tratado: não volta ao rodízio
+  // (pedido da gestora comercial, 21/12). shortcut: crm_opportunities sincroniza de hora em hora,
+  // então um card criado à mão há menos de 1h ainda não conta.
+  const { data: cs, error: eCs } = await db
+    .from("crm_opportunities")
+    .select("opportunity_id")
+    .eq("lead_id", `cm-${t.contactId}`)
+    .eq("pipeline_name", "Sucesso do Cliente")
+    .eq("status", "open")
+    .limit(1);
+  if (eCs) throw new Error(`funil Sucesso do Cliente: ${eCs.message}`);
+  if (cs?.length) return;
   const out: ResultadoSimulacao = {
     janelaHoras: 0,
     pendentesSemDono: 1,
