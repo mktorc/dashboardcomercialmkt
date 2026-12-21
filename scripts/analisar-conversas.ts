@@ -3,11 +3,11 @@
  * do cliente, como o vendedor respondeu e o resultado. Grava uma linha por objeção em crm_objecoes e o resumo em
  * crm_conversas.analise. Roda no GitHub Actions (fora da CPU da Vercel). Não fala com cliente; do ClickMassa só lê o canal do ticket.
  *
- * Uso: npx tsx scripts/analisar-conversas.ts [--limite=40] [--dry-run]
+ * Uso: npx tsx scripts/analisar-conversas.ts [--limite=40] [--dry-run] [--tickets=1,2]
  * Precisa de SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY e GEMINI_API_KEY; com CLICKMASSA_* busca o canal que faltar.
  */
 import { createClient } from "@supabase/supabase-js";
-import { CATEGORIAS, montarTranscricao, type Analise } from "@/lib/objecoes";
+import { CARROS_HQ, CATEGORIAS, montarTranscricao, type Analise } from "@/lib/objecoes";
 import { canalDoTicket } from "@/lib/objecoes-canal.server";
 
 const API = "https://generativelanguage.googleapis.com";
@@ -43,6 +43,8 @@ const SCHEMA = {
           resposta_vendedor: { type: "string" },
           contornou: { type: "string", enum: ["sim", "parcial", "nao", "sem_resposta"] },
           sugestao: { type: "string" },
+          carro_pedido: { type: "string", enum: [...CARROS_HQ] },
+          retirada_pedida: { type: "string" },
         },
         required: ["categoria", "fala_cliente", "contornou"],
       },
@@ -63,6 +65,8 @@ Leia a conversa entre CLIENTE e VENDEDOR e responda em JSON:
   resposta_vendedor: como o vendedor respondeu, resumido (vazio se não respondeu).
   contornou: sim, parcial, nao ou sem_resposta.
   sugestao: em 1 frase, a melhor resposta para essa objeção (para treinar a equipe).
+  carro_pedido: a categoria que o cliente queria, só se der para saber pela conversa: ${CARROS_HQ.join(", ")} (sedan = Midsize Sedan; SUV médio = Midsize Suv; SUV grande = Fullsize Suv; minivan = Mini Van 8 Seats; Suburban/Tahoe/Yukon = SUV Executive; van 12 lugares = Van 12 Seats). Vazio se não der.
+  retirada_pedida: a data de retirada pedida, no formato AAAA-MM-DD, só se aparecer na conversa. Vazio se não.
 Se não houver objeção, devolva objecoes vazio. Não invente.
 Formato exato da resposta (JSON):
 ${JSON.stringify(SCHEMA.properties)}
@@ -114,10 +118,12 @@ async function analisar(transcricao: string): Promise<Analise> {
   return a;
 }
 
-const { data: conversas, error } = await db
-  .from("crm_conversas")
-  .select("ticket_id, vendedor, payload")
-  .is("analisado_em", null)
+// --tickets=1,2,3 reanalisa só esses (ex.: depois de mudar as categorias).
+const soTickets = /--tickets=([\d,]+)/.exec(process.argv.join(" "))?.[1]?.split(",");
+const base = db.from("crm_conversas").select("ticket_id, vendedor, payload");
+const { data: conversas, error } = await (
+  soTickets ? base.in("ticket_id", soTickets) : base.is("analisado_em", null)
+)
   // Mais novas primeiro: o backup antigo (47 mil conversas) não segura as que chegam pelo webhook.
   .order("recebido_em", { ascending: false })
   .limit(limite);
@@ -155,6 +161,12 @@ async function processar(c: (typeof conversas)[number]) {
       contornou: o.contornou,
       resultado: analise!.resultado,
       sugestao: o.sugestao ?? null,
+      carro_pedido: (CARROS_HQ as readonly string[]).includes(o.carro_pedido ?? "")
+        ? o.carro_pedido
+        : null,
+      retirada_pedida: /^\d{4}-\d{2}-\d{2}$/.test(o.retirada_pedida ?? "")
+        ? o.retirada_pedida
+        : null,
     }));
     // Reanálise do mesmo ticket (reaberto): troca as objeções antigas.
     await db.from("crm_objecoes").delete().eq("ticket_id", c.ticket_id);

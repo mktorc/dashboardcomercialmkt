@@ -10,6 +10,7 @@ import {
   Percent,
   TrendingDown,
   TriangleAlert,
+  Car,
 } from "lucide-react";
 import { InfoPopover } from "@/components/dashboard/KpiCard";
 import { DeltaBadge, Titulo } from "@/components/dashboard/painel";
@@ -130,6 +131,7 @@ const ICONE: Record<TipoAviso, typeof Gauge> = {
   desconto: Percent,
   entrada: Inbox,
   resposta: MessageCircleReply,
+  frota: Car,
 };
 const VISIVEIS = 5;
 

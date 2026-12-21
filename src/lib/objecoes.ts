@@ -95,6 +95,18 @@ export function periodoAnterior(from: string, to: string) {
   return { de: iso(de), ate: iso(ate), dias };
 }
 
+/** Categorias do HQ: o carro que o cliente pediu, para a demanda recusada do Planejamento de frota. */
+export const CARROS_HQ = [
+  "Midsize Sedan",
+  "Midsize Suv",
+  "Fullsize Suv",
+  "Mini Van 8 Seats",
+  "SUV Executive 7 Seats",
+  "SUV Executive 8 Seats",
+  "Van 12 Seats",
+  "Luxury",
+] as const;
+
 export type CategoriaId = (typeof CATEGORIAS)[number]["id"];
 /** Para abrir frase: "O preço é a objeção que mais aparece." */
 export const FRASE_CATEGORIA = Object.fromEntries(CATEGORIAS.map((c) => [c.id, c.frase])) as Record<
@@ -117,6 +129,8 @@ export type Analise = {
     resposta_vendedor?: string;
     contornou: "sim" | "parcial" | "nao" | "sem_resposta";
     sugestao?: string;
+    carro_pedido?: string;
+    retirada_pedida?: string;
   }[];
 };
 

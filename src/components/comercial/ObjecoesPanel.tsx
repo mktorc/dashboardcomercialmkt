@@ -267,6 +267,7 @@ export function ObjecoesPanel({ from, to }: { from: string; to: string }) {
         filtro={filtro}
         setFiltro={setFiltro}
       />
+      <Treino placar={placar} objecoes={todas} />
       <Canais lista={lista} quem={filtro ? primeiro(filtro) : null} />
     </div>
   );
@@ -1000,6 +1001,81 @@ function Canais({ lista, quem }: { lista: Objecao[]; quem: string | null }) {
                 <td className="hidden px-3 text-right tabular-nums sm:table-cell">{l.reservou}</td>
                 <td className="hidden py-4 pl-3 pr-4 text-sm lg:table-cell">
                   {l.topo ? nomeCat(l.topo) : "—"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+const AJUDA_TREINO =
+  "Para cada vendedor, as objeções em que ele contorna 15 pontos ou mais acima (forte) ou abaixo (treinar) da equipe, com pelo menos 3 casos.\nÉ o plano de treino individual: use o roteiro da objeção e as respostas que funcionaram (aba acima) com quem precisa.";
+
+/** Placar de especialidade: onde cada vendedor é forte e onde precisa de treino, contra a equipe. */
+function Treino({ placar, objecoes }: { placar: PorVendedor[]; objecoes: Objecao[] }) {
+  const equipe = new Map(agrupar(objecoes).map((l) => [l.id, l.n ? l.sim / l.n : 0]));
+  const linhas = [...placar]
+    .sort((a, b) => b.atendimentos - a.atendimentos)
+    .map((v) => {
+      const minhas = agrupar(objecoes.filter((o) => nome(o.vendedor) === v.vendedor)).filter(
+        (l) => l.n >= MINIMO && l.id !== "outro",
+      );
+      const gap = (l: Linha) => l.sim / l.n - (equipe.get(l.id) ?? 0);
+      const fmt = (l: Linha) => `${nomeCat(l.id)} (${l.sim} de ${l.n})`;
+      return {
+        vendedor: v.vendedor,
+        forte: minhas
+          .filter((l) => gap(l) >= 0.15)
+          .sort((a, b) => gap(b) - gap(a))
+          .map(fmt),
+        treinar: minhas
+          .filter((l) => gap(l) <= -0.15)
+          .sort((a, b) => gap(a) - gap(b))
+          .map(fmt),
+      };
+    })
+    .filter((l) => l.forte.length || l.treinar.length);
+  if (!linhas.length) return null;
+  return (
+    <section>
+      <Titulo ajuda={AJUDA_TREINO}>Plano de treino</Titulo>
+      <div className="-mx-4 overflow-x-auto">
+        <table className="w-full text-base md:min-w-[760px]">
+          <thead className="text-sm text-muted-foreground">
+            <tr className="border-b border-border">
+              <th className="py-2 pl-4 text-left font-medium">Vendedor</th>
+              <th className="px-3 py-2 text-left font-medium">Treinar</th>
+              <th className="py-2 pl-3 pr-4 text-left font-medium">Forte em</th>
+            </tr>
+          </thead>
+          <tbody>
+            {linhas.map((l) => (
+              <tr key={l.vendedor} className="border-b border-border/60 align-top">
+                <td className="whitespace-nowrap py-4 pl-4 pr-2 font-semibold">
+                  {primeiro(l.vendedor)}
+                </td>
+                <td className="px-3 py-4 text-sm">
+                  {l.treinar.length ? (
+                    <span className="inline-flex items-start gap-1.5 text-destructive">
+                      <ArrowDown aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                      <span className="text-foreground">{l.treinar.join("; ")}</span>
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </td>
+                <td className="py-4 pl-3 pr-4 text-sm">
+                  {l.forte.length ? (
+                    <span className="inline-flex items-start gap-1.5 text-success">
+                      <ArrowUp aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                      <span className="text-foreground">{l.forte.join("; ")}</span>
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
                 </td>
               </tr>
             ))}

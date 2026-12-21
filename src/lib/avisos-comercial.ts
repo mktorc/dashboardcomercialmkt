@@ -2,7 +2,8 @@ import { brl, pct } from "@/lib/analytics";
 import { MINIMO, quedaFora } from "@/lib/avisos-marketing";
 import { LIMITE_RESPOSTA_MIN, type RespostaVendedor, type SellerRow } from "@/lib/comercial";
 
-export type TipoAviso = "conversao" | "ritmo" | "desconto" | "entrada" | "equipe" | "resposta";
+export type TipoAviso =
+  "conversao" | "ritmo" | "desconto" | "entrada" | "equipe" | "resposta" | "frota";
 export type AvisoComercial = {
   tipo: TipoAviso;
   /** Vendedor do aviso; nulo quando é da equipe inteira. */
@@ -168,4 +169,18 @@ export function avisosComercial({
     });
 
   return avisos.sort((a, b) => b.emJogo - a.emJogo);
+}
+
+/** Aviso que vem da aba Objeções: cotações em que faltou carro nas datas (demanda que a frota recusou). */
+export function avisoFrota(semCarro: number, ticket: number): AvisoComercial | null {
+  if (semCarro < 3) return null;
+  return {
+    tipo: "frota",
+    quem: null,
+    texto: `${n(semCarro)} cotações ficaram sem carro nas datas pedidas`,
+    detalhe:
+      "Clientes queriam alugar e não havia carro. Categoria e mês pedidos estão no Planejamento de frota (aba Decisão).",
+    emJogo: Math.round(semCarro * ticket),
+    conta: `${n(semCarro)} cotações × ticket médio de ${brl(ticket)}`,
+  };
 }

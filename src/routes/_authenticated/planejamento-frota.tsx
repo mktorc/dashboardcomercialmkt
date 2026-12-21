@@ -33,6 +33,7 @@ import {
   type Simulacao,
 } from "@/components/planejamento-frota/comum";
 import { Decisao } from "@/components/planejamento-frota/Decisao";
+import { DemandaRecusada } from "@/components/planejamento-frota/DemandaRecusada";
 import { Simulador, type Salvo } from "@/components/planejamento-frota/Simulador";
 import { Analise } from "@/components/planejamento-frota/Analise";
 import { Documentacao } from "@/components/planejamento-frota/Documentacao";
@@ -326,19 +327,22 @@ function PlanejamentoFrota() {
             <Skeleton className="h-96 rounded-xl" />
           </div>
         ) : aba === "decisao" ? (
-          <Decisao
-            calc={calc}
-            premissas={prem}
-            precoMedio={precoMedio}
-            salvar={(p) => salvarPremissas.mutate(p)}
-            salvando={salvarPremissas.isPending}
-            salvoEm={salvoEm}
-            antecedencia={ante}
-            testar={(extra, entrada) => {
-              setSim((s) => ({ ...s, extra, entrada }));
-              void navigate({ search: { aba: "simulador" } });
-            }}
-          />
+          <div className="space-y-14">
+            <Decisao
+              calc={calc}
+              premissas={prem}
+              precoMedio={precoMedio}
+              salvar={(p) => salvarPremissas.mutate(p)}
+              salvando={salvarPremissas.isPending}
+              salvoEm={salvoEm}
+              antecedencia={ante}
+              testar={(extra, entrada) => {
+                setSim((s) => ({ ...s, extra, entrada }));
+                void navigate({ search: { aba: "simulador" } });
+              }}
+            />
+            <DemandaRecusada />
+          </div>
         ) : aba === "simulador" ? (
           <Simulador
             calc={calc}

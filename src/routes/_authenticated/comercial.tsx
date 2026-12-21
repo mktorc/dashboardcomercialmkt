@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { supabase } from "@/integrations/supabase/client";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   Bar,
@@ -45,7 +47,7 @@ import {
   SemanaASemana,
   type LinhaAnoPassado,
 } from "@/components/comercial/PainelGerencial";
-import { avisosComercial } from "@/lib/avisos-comercial";
+import { avisoFrota, avisosComercial } from "@/lib/avisos-comercial";
 import { semanasComercial } from "@/lib/semanas-comercial";
 import { PainelOperacional } from "@/components/comercial/PainelOperacional";
 import { diasNoMes, nomeDoMes, serieAcumulada } from "@/lib/resumo-meta";
@@ -164,6 +166,24 @@ export function ComercialPage({
     queryFn: () => fetchLeadOrigins(originLeadIds ?? []),
     enabled: !!originLeadIds,
     placeholderData: (prev) => prev,
+  });
+  // Aviso cruzado com a aba Objeções: cotações sem carro nas datas (função agregada, sem expor conversa).
+  const { data: semCarro } = useQuery({
+    queryKey: ["comercial", "sem-carro", from, to],
+    queryFn: async () => {
+      const ate = new Date(`${to}T00:00:00`);
+      ate.setDate(ate.getDate() + 1);
+      const { data, error } = await (supabase as unknown as SupabaseClient).rpc(
+        "demanda_recusada",
+        {
+          de: new Date(`${from}T00:00:00`).toISOString(),
+          ate: ate.toISOString(),
+        },
+      );
+      if (error) throw error;
+      return (data as { cotacoes: number }[]).reduce((t, r) => t + Number(r.cotacoes), 0);
+    },
+    enabled: !operacional,
   });
   const teamData = useMemo(() => {
     if (!data) return null;
@@ -407,7 +427,8 @@ export function ComercialPage({
     const passados = Number(hoje.slice(8, 10));
     const noMes =
       from.endsWith("-01") && to >= hoje && to.slice(0, 7) === hoje.slice(0, 7) && passados >= 3;
-    return avisosComercial({
+    const frota = avisoFrota(semCarro ?? 0, k.ticket);
+    const lista = avisosComercial({
       vendedores: view?.rows ?? [],
       anterior,
       equipe: {
@@ -421,7 +442,20 @@ export function ComercialPage({
       rotulo: rotuloAnterior(from, to).replace("vs. ", ""),
       respostas,
     });
-  }, [operacional, k, teamData, leadOrigins, originsError, view, from, to, hoje, respostas]);
+    return (frota ? [...lista, frota] : lista).sort((a, b) => b.emJogo - a.emJogo);
+  }, [
+    operacional,
+    k,
+    teamData,
+    leadOrigins,
+    originsError,
+    view,
+    from,
+    to,
+    hoje,
+    respostas,
+    semCarro,
+  ]);
   const anoAnt = view?.monthlyKpisPreviousYear ?? [];
   const somaAnt = (key: "faturamento" | "reservas" | "oportunidades") =>
     anoAnt.length ? anoAnt.reduce((t, m) => t + m[key], 0) : undefined;
