@@ -163,6 +163,7 @@ export async function rodarPesquisaComercial(): Promise<{ ok: boolean; resumo: O
             status: "closed",
             userId: userIdDoToken(token),
             reason: MOTIVO_PESQUISA_COMERCIAL,
+            queueId: 8, // ganho: a resposta da pesquisa cai no Sucesso do Cliente, não na IA do Comercial
             startTicket: false,
           }),
           signal: AbortSignal.timeout(20_000),

@@ -58,6 +58,7 @@ async function encerrarAtendimento(
         status: "closed",
         userId: Number.isFinite(userId) ? userId : null,
         reason: MOTIVO_ENCERRAMENTO_PESQUISA_CS,
+        queueId: 8, // Sucesso do Cliente: a resposta do cliente volta para cá, não para a IA do Comercial
         startTicket: false,
       }),
       signal: AbortSignal.timeout(20_000),
