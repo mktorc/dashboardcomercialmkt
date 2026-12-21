@@ -116,5 +116,79 @@ export async function notaDicaAposTransferir(
     periodo ? textoDisponibilidade(periodo.de, periodo.ate) : null,
   ]);
   const texto = partes.filter(Boolean).join("\n\n");
-  return texto ? gravarNota(ticketId, texto) : null;
+  if (!texto) return null;
+  const erro = await gravarNota(ticketId, texto);
+  // Já saiu com as datas: a varredura de datas não escreve de novo.
+  if (!erro && partes[1])
+    await db
+      .from("fila_simulacao")
+      .update({ nota_datas_em: new Date().toISOString() })
+      .eq("ticket_id", ticketId);
+  return erro;
+}
+
+/**
+ * O cliente costuma mandar as datas depois da transferência e o webhook não avisa de mensagem nova. A cada
+ * 5 min (trava no banco), relê só os atendimentos que a Fila transferiu nas últimas 24 h e cuja última
+ * mensagem do cliente mudou; ao achar as datas, grava a nota dos carros livres uma única vez.
+ */
+export async function notaDatasPendentes(): Promise<string[]> {
+  const erros: string[] = [];
+  const { data: cfg } = await db
+    .from("fila_atribuicao_config")
+    .select("nota_dica")
+    .eq("id", 1)
+    .maybeSingle();
+  if (!cfg?.nota_dica) return erros;
+  const agora = new Date();
+  const { data: pegou } = await db
+    .from("fila_atribuicao_config")
+    .update({ datas_varridas_em: agora.toISOString() })
+    .eq("id", 1)
+    .or(
+      `datas_varridas_em.is.null,datas_varridas_em.lt.${new Date(agora.getTime() - 5 * 60_000).toISOString()}`,
+    )
+    .select("id");
+  if (!pegou?.length) return erros;
+  const { data: linhas } = await db
+    .from("fila_simulacao")
+    .select("ticket_id, contact_id, datas_marca")
+    .eq("atribuicao_status", "transferido")
+    .is("nota_datas_em", null)
+    .gte("atribuicao_em", new Date(agora.getTime() - 24 * 3_600_000).toISOString())
+    .limit(60);
+  const marcar = (ticketId: number, campos: Record<string, unknown>) =>
+    db.from("fila_simulacao").update(campos).eq("ticket_id", ticketId);
+  for (const l of (linhas ?? []) as {
+    ticket_id: number;
+    contact_id: number;
+    datas_marca: string | null;
+  }[]) {
+    try {
+      const r = await fetch(`${clickMassaBase()}/tickets/${l.ticket_id}`, {
+        headers: { Authorization: `Bearer ${await getClickMassaToken()}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!r.ok) continue;
+      const t = (await r.json()) as { status?: string; lastMessageCustomerAt?: unknown };
+      if (t.status === "closed") {
+        await marcar(l.ticket_id, { nota_datas_em: agora.toISOString() });
+        continue;
+      }
+      const marca = String(t.lastMessageCustomerAt ?? "");
+      if (!marca || marca === l.datas_marca) continue;
+      const p = await periodoDoAtendimento(l.ticket_id, l.contact_id);
+      const texto = p ? await textoDisponibilidade(p.de, p.ate) : null;
+      if (!texto) {
+        await marcar(l.ticket_id, { datas_marca: marca });
+        continue;
+      }
+      const erro = await gravarNota(l.ticket_id, texto);
+      if (erro) erros.push(`nota de datas ${l.ticket_id}: ${erro}`);
+      else await marcar(l.ticket_id, { nota_datas_em: agora.toISOString(), datas_marca: marca });
+    } catch (e) {
+      erros.push(`datas ${l.ticket_id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  return erros;
 }

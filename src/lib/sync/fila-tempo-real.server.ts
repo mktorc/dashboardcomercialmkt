@@ -26,7 +26,7 @@ import {
   type ResultadoSimulacao,
   type Ticket,
 } from "@/lib/sync/fila-atribuicao.server";
-import { notaDicaAposTransferir } from "@/lib/sync/fila-nota-dica.server";
+import { notaDatasPendentes, notaDicaAposTransferir } from "@/lib/sync/fila-nota-dica.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
@@ -151,6 +151,8 @@ export async function filaEventoClickMassa(payload: Record<string, unknown>): Pr
   } finally {
     const r = await filaVarrer();
     if (r.erros.length) console.error("[fila-atribuicao]", r.erros.join("; "));
+    const e = await notaDatasPendentes();
+    if (e.length) console.error("[fila-nota-datas]", e.join("; "));
   }
 }
 

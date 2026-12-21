@@ -19,4 +19,19 @@ describe("periodoNoTexto", () => {
     expect(periodoNoTexto("paguei 31/02 e 3300", hoje)).toBeNull();
     expect(periodoNoTexto("só 23/12", hoje)).toBeNull();
   });
+  it("mês por extenso, em português e espanhol", () => {
+    expect(periodoNoTexto("Corolla de 02 de março até 09 março", hoje)).toEqual({
+      de: "2027-03-02",
+      ate: "2027-03-09",
+    });
+    expect(periodoNoTexto("del 28 de diciembre al 4 de enero", hoje)).toEqual({
+      de: "2026-12-28",
+      ate: "2027-01-04",
+    });
+    expect(periodoNoTexto("Seria para o dia 23/12 até dia 05/01", hoje)).toEqual({
+      de: "2026-12-23",
+      ate: "2027-01-05",
+    });
+    expect(periodoNoTexto("tenho 43 anos e 20 dias", hoje)).toBeNull();
+  });
 });
