@@ -31,6 +31,7 @@ import {
   type Ticket,
 } from "@/lib/sync/fila-atribuicao.server";
 import { notaDatasPendentes, notaDicaAposTransferir } from "@/lib/sync/fila-nota-dica.server";
+import { toRow } from "@/lib/sync/clickmassa-opportunities.server";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
@@ -410,9 +411,67 @@ const ORC_CLUBE_RESPONSAVEL_MAKE = 207;
 // Antes disso, só testes na etapa: não distribuir.
 const ORC_CLUBE_DESDE = "2026-12-21T22:00:00Z";
 
-// shortcut: acha a oportunidade pela crm_opportunities (sync de hora em hora); o lead pode
-// esperar até ~1 h. Se ficar lento, ler os IDs novos direto do ClickMassa.
+/** PUT no ClickMassa com os campos simples do próprio registro (o PUT parcial é recusado). */
+async function cmPutCompleto(
+  path: string,
+  atual: Record<string, unknown>,
+  mudar: Record<string, unknown>,
+) {
+  const body: Record<string, unknown> = {};
+  for (const [k, val] of Object.entries(atual))
+    if (val === null || typeof val !== "object") body[k] = val;
+  Object.assign(body, mudar);
+  const r = await fetch(`${clickMassaBase()}${path}`, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${await token()}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!r.ok) throw new Error(`${path} HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+}
+
+/** Oportunidades novas, lidas direto do ClickMassa (a API não lista): IDs acima do maior conhecido,
+ * em lotes de 8 em paralelo enquanto achar alguma (os IDs têm buracos de até ~6). Grava em
+ * crm_opportunities, o que já avança o ponto de partida da próxima rodada. */
+async function oportunidadesNovas(): Promise<Record<string, unknown>[]> {
+  const { data } = await db
+    .from("crm_opportunities")
+    .select("opportunity_id")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  let max = Math.max(
+    0,
+    ...((data ?? []) as { opportunity_id: string }[]).map((r) => Number(r.opportunity_id) || 0),
+  );
+  if (!max) return [];
+  const achadas: Record<string, unknown>[] = [];
+  for (let lote = 0; lote < 3; lote++) {
+    const ids = Array.from({ length: 8 }, (_, i) => max + 1 + i);
+    const res = await Promise.all(
+      ids.map((id) => cmGet<Record<string, unknown>>(`/opportunity/${id}`).catch(() => null)),
+    );
+    const novas = res.filter((o): o is Record<string, unknown> => !!o && Number(o["id"]) > 0);
+    if (!novas.length) break;
+    achadas.push(...novas);
+    max = Math.max(...novas.map((o) => Number(o["id"])));
+  }
+  if (achadas.length)
+    await db.from("crm_opportunities").upsert(achadas.map(toRow), { onConflict: "opportunity_id" });
+  return achadas;
+}
+
 async function orcClube(out: { transferidos: string[]; erros: string[] }): Promise<void> {
+  let novas: Record<string, unknown>[] = [];
+  try {
+    novas = await oportunidadesNovas();
+  } catch (e) {
+    out.erros.push(`ORC Clube leitura: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  // Reserva: as que a sincronização de hora em hora trouxe e ainda estão com o Make.
   const { data } = await db
     .from("crm_opportunities")
     .select("opportunity_id")
@@ -420,47 +479,58 @@ async function orcClube(out: { transferidos: string[]; erros: string[] }): Promi
     .eq("status", "open")
     .eq("seller_name", "Matheus Henrique")
     .gte("created_at", ORC_CLUBE_DESDE);
-  for (const { opportunity_id: id } of (data ?? []) as { opportunity_id: string }[]) {
+  const ids = new Set<string>([
+    ...novas
+      .filter((o) => Number(o["pipelineStepId"]) === ORC_CLUBE_ETAPA)
+      .map((o) => String(o["id"])),
+    ...((data ?? []) as { opportunity_id: string }[]).map((r) => r.opportunity_id),
+  ]);
+  for (const id of ids) {
     try {
       const o = await cmGet<Record<string, unknown>>(`/opportunity/${id}`);
       if (
         Number(o["responsibleId"]) !== ORC_CLUBE_RESPONSAVEL_MAKE ||
         Number(o["pipelineStepId"]) !== ORC_CLUBE_ETAPA ||
-        o["status"] !== "open"
+        o["status"] !== "open" ||
+        Date.parse(String(o["createdAt"])) < Date.parse(ORC_CLUBE_DESDE)
       )
         continue;
-      const { data: esc, error: e1 } = await db.rpc("fila_escolher", { p_canal: null });
-      if (e1) throw new Error(e1.message);
-      const v = (esc ?? [])[0] as { cm_user_id: number; nome: string; motivo: string } | undefined;
+      const contactId = Number(o["contactId"]);
+      const c = await cmGet<Record<string, unknown> & { wallets?: { id: number }[] }>(
+        `/contacts/${contactId}`,
+      );
+      // Contato já na carteira de um vendedor da fila: fica com ele, sem gastar a vez de ninguém.
+      const { data: vends } = await db.from("vendedores").select("cm_user_id, nome");
+      const lista = (vends ?? []) as { cm_user_id: number; nome: string }[];
+      const dono = lista.find((x) => (c.wallets ?? []).some((w) => w.id === x.cm_user_id));
+      let v: { cm_user_id: number; nome: string; motivo?: string } | undefined = dono;
+      if (!v) {
+        const { data: esc, error: e1 } = await db.rpc("fila_escolher", { p_canal: null });
+        if (e1) throw new Error(e1.message);
+        v = (esc ?? [])[0];
+      }
       if (!v) return; // ninguém recebendo nem cobrindo: tenta no próximo aviso
-      // O PUT exige os campos da própria oportunidade (só responsibleId dá erro de etapa).
-      const body: Record<string, unknown> = {};
-      for (const [k, val] of Object.entries(o))
-        if (val === null || typeof val !== "object") body[k] = val;
-      body["responsibleId"] = v.cm_user_id;
-      const r = await fetch(`${clickMassaBase()}/opportunity/${id}`, {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${await token()}`,
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
-      const contato = (o["contact"] ?? {}) as { name?: string; number?: string };
-      const { error: e2 } = await db.rpc("fila_atribuido", {
-        p_cm_user_id: v.cm_user_id,
-        p_cm_contact_id: Number(o["contactId"]) || null,
-        p_nome: contato.name ?? String(o["name"] ?? ""),
-        p_telefone: contato.number ?? null,
-        p_motivo: v.motivo,
-        p_canal: null,
-      });
-      if (e2) out.erros.push(`ORC Clube ${id} histórico: ${e2.message}`);
+      await cmPutCompleto(`/opportunity/${id}`, o, { responsibleId: v.cm_user_id });
+      if (!dono) {
+        // Mantém outras carteiras que o contato já tenha (de quem não é vendedor da fila).
+        const wallets = [...(c.wallets ?? []).map((w) => ({ id: w.id })), { id: v.cm_user_id }];
+        try {
+          await cmPutCompleto(`/contacts/${contactId}`, c, { wallets });
+        } catch (e) {
+          out.erros.push(`ORC Clube ${id} carteira: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        const { error: e2 } = await db.rpc("fila_atribuido", {
+          p_cm_user_id: v.cm_user_id,
+          p_cm_contact_id: contactId || null,
+          p_nome: String(c["name"] ?? o["name"] ?? ""),
+          p_telefone: (c["number"] as string | undefined) ?? null,
+          p_motivo: v.motivo,
+          p_canal: null,
+        });
+        if (e2) out.erros.push(`ORC Clube ${id} histórico: ${e2.message}`);
+      }
       await db.from("crm_opportunities").update({ seller_name: v.nome }).eq("opportunity_id", id);
-      out.transferidos.push(`${contato.name ?? id} (ORC Clube) → ${v.nome}`);
+      out.transferidos.push(`${String(c["name"] ?? id)} (ORC Clube) → ${v.nome}`);
     } catch (e) {
       out.erros.push(`ORC Clube ${id}: ${e instanceof Error ? e.message : String(e)}`);
     }

@@ -27,7 +27,7 @@ const s = (v: unknown) => (v == null || String(v).trim() === "" ? null : String(
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const obj = (v: unknown) => (v && typeof v === "object" ? (v as Obj) : {});
 
-function toRow(p: Obj) {
+export function toRow(p: Obj) {
   const tc = obj(p["tasksCount"]);
   const stepId =
     p["pipelineStepId"] != null && Number.isFinite(Number(p["pipelineStepId"]))
