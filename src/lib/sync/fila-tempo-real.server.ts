@@ -133,8 +133,7 @@ async function eventoNovoAtendimento(t: Ticket): Promise<void> {
   // (indicação, "segue com o Matheus"): a fila não mexe (decisão do usuário em 04/12).
   if ((c.wallets ?? []).length) return;
   // Cliente com card aberto no funil Sucesso do Cliente já foi lead tratado: não volta ao rodízio
-  // (pedido da gestora comercial, 21/12). shortcut: crm_opportunities sincroniza de hora em hora,
-  // então um card criado à mão há menos de 1h ainda não conta.
+  // (pedido da gestora comercial, 21/12). crm_opportunities chega pelo webhook "Opportunity".
   const { data: cs, error: eCs } = await db
     .from("crm_opportunities")
     .select("opportunity_id")
