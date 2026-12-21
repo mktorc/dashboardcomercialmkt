@@ -396,8 +396,73 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
         out.erros.push(`ticket ${l.ticket_id}: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
+    await orcClube(out);
   } finally {
     await db.rpc("fila_varredura_fim");
   }
   return out;
+}
+
+// ORC Clube: o Make cria a oportunidade na etapa ORC CLUB com o Matheus de responsável (usuário
+// da API), sem atendimento. A fila passa o responsável para o vendedor da vez (pedido de 21/12).
+const ORC_CLUBE_ETAPA = 234;
+const ORC_CLUBE_RESPONSAVEL_MAKE = 207;
+// Antes disso, só testes na etapa: não distribuir.
+const ORC_CLUBE_DESDE = "2026-12-21T22:00:00Z";
+
+// shortcut: acha a oportunidade pela crm_opportunities (sync de hora em hora); o lead pode
+// esperar até ~1 h. Se ficar lento, ler os IDs novos direto do ClickMassa.
+async function orcClube(out: { transferidos: string[]; erros: string[] }): Promise<void> {
+  const { data } = await db
+    .from("crm_opportunities")
+    .select("opportunity_id")
+    .eq("pipeline_step_id", ORC_CLUBE_ETAPA)
+    .eq("status", "open")
+    .eq("seller_name", "Matheus Henrique")
+    .gte("created_at", ORC_CLUBE_DESDE);
+  for (const { opportunity_id: id } of (data ?? []) as { opportunity_id: string }[]) {
+    try {
+      const o = await cmGet<Record<string, unknown>>(`/opportunity/${id}`);
+      if (
+        Number(o["responsibleId"]) !== ORC_CLUBE_RESPONSAVEL_MAKE ||
+        Number(o["pipelineStepId"]) !== ORC_CLUBE_ETAPA ||
+        o["status"] !== "open"
+      )
+        continue;
+      const { data: esc, error: e1 } = await db.rpc("fila_escolher", { p_canal: null });
+      if (e1) throw new Error(e1.message);
+      const v = (esc ?? [])[0] as { cm_user_id: number; nome: string; motivo: string } | undefined;
+      if (!v) return; // ninguém recebendo nem cobrindo: tenta no próximo aviso
+      // O PUT exige os campos da própria oportunidade (só responsibleId dá erro de etapa).
+      const body: Record<string, unknown> = {};
+      for (const [k, val] of Object.entries(o))
+        if (val === null || typeof val !== "object") body[k] = val;
+      body["responsibleId"] = v.cm_user_id;
+      const r = await fetch(`${clickMassaBase()}/opportunity/${id}`, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${await token()}`,
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      const contato = (o["contact"] ?? {}) as { name?: string; number?: string };
+      const { error: e2 } = await db.rpc("fila_atribuido", {
+        p_cm_user_id: v.cm_user_id,
+        p_cm_contact_id: Number(o["contactId"]) || null,
+        p_nome: contato.name ?? String(o["name"] ?? ""),
+        p_telefone: contato.number ?? null,
+        p_motivo: v.motivo,
+        p_canal: null,
+      });
+      if (e2) out.erros.push(`ORC Clube ${id} histórico: ${e2.message}`);
+      await db.from("crm_opportunities").update({ seller_name: v.nome }).eq("opportunity_id", id);
+      out.transferidos.push(`${contato.name ?? id} (ORC Clube) → ${v.nome}`);
+    } catch (e) {
+      out.erros.push(`ORC Clube ${id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 }
