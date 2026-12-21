@@ -139,7 +139,13 @@ export async function logQuestion(
 ): Promise<number | null> {
   const { data, error } = await db
     .from("kb_ai_questions")
-    .insert({ area, user_id: userId, user_name: await nameOf(userId), question, answered })
+    .insert({
+      area,
+      user_id: userId,
+      user_name: await nameOf(userId),
+      question,
+      answered,
+    })
     .select("id")
     .single();
   if (error) return null;
@@ -171,6 +177,13 @@ export type AiReport = {
   up: number;
   down: number;
   top: { q: string; n: number; unanswered: number }[];
+  /** Mesmas perguntas agrupadas por assunto (Seguro, Logística…), pelas palavras da pergunta. */
+  topics: {
+    topic: string;
+    n: number;
+    unanswered: number;
+    top: { q: string; n: number; unanswered: number }[];
+  }[];
   unanswered: { q: string; name: string; at: string }[];
   disliked: { q: string; name: string; at: string }[];
   people: {
@@ -182,6 +195,29 @@ export type AiReport = {
     last: string;
   }[];
 };
+
+// Assunto da pergunta pelas palavras dela; a 1ª regra que casar vence (ordem importa).
+const ASSUNTOS: [string, RegExp][] = [
+  ["Seguro", /seguro|franquia|cobertura|sinistro|batid|acidente|avaria|dano/],
+  [
+    "Pagamento e cobrança",
+    /pag|cart[aã]o|bloqueio|cau[cç][aã]o|cobran|pix|boleto|parcel|reembolso|estorno|dep[oó]sito|taxa|ped[aá]gio|sunpass|multa/,
+  ],
+  [
+    "Logística",
+    /retir|devolu|devolv|entreg|busca|aeroporto|hotel|estado|florida|tenn?ess?e|cruzeiro|porto|miami|km|quilometr|viag|cidade|endere/,
+  ],
+  [
+    "Frota e categorias",
+    /carro|frota|categoria|sedan|suv|minivan|pacifica|corolla|modelo|lugares|executive|vei[cç]ulo/,
+  ],
+  [
+    "Cotação e reserva",
+    /cota|reserv|or[cç]amento|pre[cç]o|valor|di[aá]ria|desconto|alug|dias|prorrog|cancel|alter|disponib/,
+  ],
+  ["Dicas", /lead|ag[eê]ncia|cliente|obje[cç]|vend|atend|como|dica|abord|hq|sistema/],
+];
+const assunto = (q: string) => ASSUNTOS.find(([, re]) => re.test(q.toLowerCase()))?.[0] ?? "Outros";
 
 export async function aiReport(area: string, days = 30): Promise<AiReport> {
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
@@ -200,6 +236,8 @@ export async function aiReport(area: string, days = 30): Promise<AiReport> {
     created_at: string;
   }[];
   const top = new Map<string, { q: string; n: number; unanswered: number }>();
+  type Q = { q: string; n: number; unanswered: number };
+  const topics = new Map<string, { n: number; unanswered: number; qs: Map<string, Q> }>();
   const people = new Map<string, AiReport["people"][number]>();
   for (const r of rows) {
     const k = normQ(r.question);
@@ -207,6 +245,15 @@ export async function aiReport(area: string, days = 30): Promise<AiReport> {
     t.n++;
     if (!r.answered) t.unanswered++;
     top.set(k, t);
+    const tn = assunto(r.question);
+    const g = topics.get(tn) ?? { n: 0, unanswered: 0, qs: new Map() };
+    g.n++;
+    if (!r.answered) g.unanswered++;
+    const gq = g.qs.get(k) ?? { q: r.question, n: 0, unanswered: 0 };
+    gq.n++;
+    if (!r.answered) gq.unanswered++;
+    g.qs.set(k, gq);
+    topics.set(tn, g);
     const name = r.user_name ?? "Colaborador";
     const p = people.get(name) ?? {
       name,
@@ -234,6 +281,14 @@ export async function aiReport(area: string, days = 30): Promise<AiReport> {
     up: rows.filter((r) => r.rating === 1).length,
     down: rows.filter((r) => r.rating === -1).length,
     top: [...top.values()].sort((a, b) => b.n - a.n).slice(0, 15),
+    topics: [...topics]
+      .map(([topic, g]) => ({
+        topic,
+        n: g.n,
+        unanswered: g.unanswered,
+        top: [...g.qs.values()].sort((a, b) => b.n - a.n).slice(0, 10),
+      }))
+      .sort((a, b) => b.n - a.n),
     unanswered: pick((r) => !r.answered),
     disliked: pick((r) => r.rating === -1),
     people: [...people.values()].sort((a, b) => b.total - a.total),

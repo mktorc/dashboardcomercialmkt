@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import {
   BarChart3,
   CheckCircle2,
+  ChevronRight,
   GraduationCap,
   HelpCircle,
   MessageSquareWarning,
@@ -85,39 +86,63 @@ export function KbPainel({ data }: { data: KbAreaData }) {
 
           <section className="space-y-2">
             <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
-              <BarChart3 className="size-4 text-primary" /> O que mais perguntam
+              <BarChart3 className="size-4 text-primary" /> O que mais perguntam, por assunto
             </h2>
-            {ai.top.length ? (
-              <ol className="space-y-1.5 rounded-2xl bg-muted/20 p-3 ring-1 ring-border/60">
-                {ai.top.map((t, i) => (
-                  <li key={i} className="flex items-center gap-3 rounded-lg px-2 py-1.5">
-                    <span className="w-6 text-right text-sm font-semibold tabular-nums text-muted-foreground">
-                      {i + 1}
-                    </span>
-                    <span className="relative min-w-0 flex-1">
-                      <span
-                        aria-hidden
-                        className="absolute inset-y-0 left-0 rounded bg-primary/15"
-                        style={{ width: `${(t.n / ai.top[0]!.n) * 100}%` }}
-                      />
-                      <span className="relative block truncate px-2 py-1 text-sm text-foreground">
-                        {t.q}
+            {ai.topics.length ? (
+              <div className="space-y-2">
+                {ai.topics.map((g, gi) => (
+                  <details
+                    key={g.topic}
+                    open={gi === 0}
+                    className="group rounded-2xl bg-muted/20 ring-1 ring-border/60"
+                  >
+                    <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3">
+                      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition group-open:rotate-90" />
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                        {g.topic}
                       </span>
-                    </span>
-                    {t.unanswered > 0 && (
-                      <span
-                        title="Vezes em que a base não tinha a resposta"
-                        className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-500"
-                      >
-                        {t.unanswered} sem resposta
+                      {g.unanswered > 0 && (
+                        <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-500">
+                          {g.unanswered} sem resposta
+                        </span>
+                      )}
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-foreground">
+                        {g.n} {g.n === 1 ? "pergunta" : "perguntas"}
                       </span>
-                    )}
-                    <span className="w-8 shrink-0 text-right text-sm font-semibold tabular-nums text-foreground">
-                      {t.n}×
-                    </span>
-                  </li>
+                    </summary>
+                    <ol className="space-y-1.5 px-3 pb-3">
+                      {g.top.map((t, i) => (
+                        <li key={i} className="flex items-center gap-3 rounded-lg px-2 py-1.5">
+                          <span className="w-6 text-right text-sm font-semibold tabular-nums text-muted-foreground">
+                            {i + 1}
+                          </span>
+                          <span className="relative min-w-0 flex-1">
+                            <span
+                              aria-hidden
+                              className="absolute inset-y-0 left-0 rounded bg-primary/15"
+                              style={{ width: `${(t.n / g.top[0]!.n) * 100}%` }}
+                            />
+                            <span className="relative block truncate px-2 py-1 text-sm text-foreground">
+                              {t.q}
+                            </span>
+                          </span>
+                          {t.unanswered > 0 && (
+                            <span
+                              title="Vezes em que a base não tinha a resposta"
+                              className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-500"
+                            >
+                              {t.unanswered} sem resposta
+                            </span>
+                          )}
+                          <span className="w-8 shrink-0 text-right text-sm font-semibold tabular-nums text-foreground">
+                            {t.n}×
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
                 ))}
-              </ol>
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">
                 Nenhuma pergunta ainda. Elas aparecem aqui assim que o time usar a ORCI.

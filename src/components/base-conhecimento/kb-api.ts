@@ -279,6 +279,12 @@ export type KbEngajamento = {
     up: number;
     down: number;
     top: { q: string; n: number; unanswered: number }[];
+    topics: {
+      topic: string;
+      n: number;
+      unanswered: number;
+      top: { q: string; n: number; unanswered: number }[];
+    }[];
     unanswered: { q: string; name: string; at: string }[];
     disliked: { q: string; name: string; at: string }[];
     people: {
