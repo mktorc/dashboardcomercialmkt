@@ -57,3 +57,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
 $$;
 REVOKE ALL ON FUNCTION public.objecoes_por_vendedor(timestamptz, timestamptz) FROM anon, public;
 GRANT EXECUTE ON FUNCTION public.objecoes_por_vendedor(timestamptz, timestamptz) TO authenticated;
+
+-- 21/12/2026: "carro_disponibilidade" virou duas categorias. Falta de carro nas datas (frota) separada de
+-- dúvida sobre modelo/tamanho (atendimento). Reclassifica as antigas pelo texto da conversa.
+UPDATE public.crm_objecoes SET categoria = CASE
+  WHEN (fala_cliente || ' ' || coalesce(resposta_vendedor,'') || ' ' || coalesce(sugestao,''))
+       ~* '(disponib|esgot|não temos|nao temos|sem carro|lotad|indispon|lista de espera|não há|nao ha)'
+  THEN 'sem_disponibilidade' ELSE 'modelo_carro' END
+WHERE categoria = 'carro_disponibilidade';

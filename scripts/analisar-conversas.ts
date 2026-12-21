@@ -1,13 +1,14 @@
 /**
  * Lê as conversas novas do ClickMassa (crm_conversas, gravadas pelo webhook do histórico) e pede ao Gemini as objeções
  * do cliente, como o vendedor respondeu e o resultado. Grava uma linha por objeção em crm_objecoes e o resumo em
- * crm_conversas.analise. Roda no GitHub Actions (fora da CPU da Vercel). Não fala com cliente nem com o ClickMassa.
+ * crm_conversas.analise. Roda no GitHub Actions (fora da CPU da Vercel). Não fala com cliente; do ClickMassa só lê o canal do ticket.
  *
  * Uso: npx tsx scripts/analisar-conversas.ts [--limite=40] [--dry-run]
- * Precisa de SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY e GEMINI_API_KEY.
+ * Precisa de SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY e GEMINI_API_KEY; com CLICKMASSA_* busca o canal que faltar.
  */
 import { createClient } from "@supabase/supabase-js";
 import { CATEGORIAS, montarTranscricao, type Analise } from "@/lib/objecoes";
+import { canalDoTicket } from "@/lib/objecoes-canal.server";
 
 const API = "https://generativelanguage.googleapis.com";
 const seco = process.argv.includes("--dry-run");
@@ -141,10 +142,12 @@ async function processar(c: (typeof conversas)[number]) {
       );
       return;
     }
+    // Conversa do backup vem sem canal: pergunta ao ClickMassa só se houver objeção para gravar.
+    const canal = t.canal ?? (analise?.objecoes.length ? await canalDoTicket(c.ticket_id) : null);
     const linhas = (analise?.objecoes ?? []).map((o) => ({
       ticket_id: c.ticket_id,
       vendedor: c.vendedor,
-      canal: t.canal,
+      canal,
       finalizado_em: t.finalizadoEm,
       categoria: o.categoria,
       fala_cliente: o.fala_cliente,

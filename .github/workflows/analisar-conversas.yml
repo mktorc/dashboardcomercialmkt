@@ -28,6 +28,10 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Só leitura (GET /tickets/{id}): canal das conversas do backup, que vieram sem ele.
+          CLICKMASSA_BASE_URL: ${{ secrets.CLICKMASSA_BASE_URL }}
+          CLICKMASSA_EMAIL: ${{ secrets.CLICKMASSA_EMAIL }}
+          CLICKMASSA_PASSWORD: ${{ secrets.CLICKMASSA_PASSWORD }}
           # O modelo padrão da Base de Conhecimento travava aqui; o 3.5-flash-lite responde em ~1 s (o 3.5-flash chegou a 30 s).
           GEMINI_MODEL: gemini-3.5-flash-lite
         run: npx tsx scripts/analisar-conversas.ts --limite=400

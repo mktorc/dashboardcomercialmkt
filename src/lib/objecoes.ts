@@ -44,10 +44,16 @@ export const CATEGORIAS = [
     desc: "idade, CNH, PID, habilitação",
   },
   {
-    id: "carro_disponibilidade",
-    nome: "Carro / disponibilidade",
-    frase: "O carro ou a disponibilidade",
-    desc: "categoria, modelo, tamanho, falta de carro",
+    id: "sem_disponibilidade",
+    nome: "Sem carro nas datas",
+    frase: "A falta de carro nas datas pedidas",
+    desc: "a frota estava esgotada para as datas ou a categoria pedida; o cliente queria alugar e não havia carro",
+  },
+  {
+    id: "modelo_carro",
+    nome: "Modelo / tamanho do carro",
+    frase: "A dúvida sobre o modelo do carro",
+    desc: "dúvida ou preferência sobre modelo, tamanho, lugares, malas, estado ou tipo do carro (havia carro disponível)",
   },
   {
     id: "logistica",
@@ -74,6 +80,20 @@ export const CATEGORIAS = [
     desc: "objeção que não cabe nas anteriores",
   },
 ] as const;
+
+const iso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** O mesmo número de dias logo antes do período escolhido. */
+export function periodoAnterior(from: string, to: string) {
+  const ini = new Date(`${from}T00:00:00`);
+  const dias = Math.round((new Date(`${to}T00:00:00`).getTime() - ini.getTime()) / 864e5) + 1;
+  const ate = new Date(ini);
+  ate.setDate(ate.getDate() - 1);
+  const de = new Date(ate);
+  de.setDate(de.getDate() - dias + 1);
+  return { de: iso(de), ate: iso(ate), dias };
+}
 
 export type CategoriaId = (typeof CATEGORIAS)[number]["id"];
 /** Para abrir frase: "O preço é a objeção que mais aparece." */
