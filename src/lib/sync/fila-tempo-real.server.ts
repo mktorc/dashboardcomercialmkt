@@ -7,7 +7,11 @@
 //   (fila_autodistribuido barra duplicidade, inclusive o que a IA já distribuiu).
 // - Novo atendimento: se for lead novo esperando sem dono, grava na simulação quem a fila escolheria.
 // - Qualquer evento de atendimento com dono: completa o dono real na simulação.
-import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
+import {
+  clickMassaBase,
+  clickMassaTokenInvalido,
+  getClickMassaToken,
+} from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   canalDoTicket,
@@ -49,7 +53,10 @@ async function cmGet<T>(path: string): Promise<T> {
     headers: { Authorization: `Bearer ${await token()}`, Accept: "application/json" },
     signal: AbortSignal.timeout(10_000),
   });
-  if (r.status === 401) tokenCache = null;
+  if (r.status === 401) {
+    tokenCache = null;
+    clickMassaTokenInvalido();
+  }
   if (!r.ok) throw new Error(`ClickMassa ${path}: HTTP ${r.status}`);
   return (await r.json()) as T;
 }

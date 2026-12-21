@@ -20,8 +20,21 @@ export function clickMassaConfigured(): boolean {
   );
 }
 
+// Login guardado por instância: cada login conta para o limite do ClickMassa, e cada tentativa
+// durante o bloqueio (429) o renova. Em 21/12 o webhook tentava a cada aviso e a Fila ficou parada.
+let cache: { token: string; ate: number } | null = null;
+let bloqueadoAte = 0;
+let bloqueioMsg = "";
+
+/** Esquece o token guardado (ex.: a API respondeu 401). */
+export function clickMassaTokenInvalido(): void {
+  cache = null;
+}
+
 /** Retorna o token, ou lança Error com o motivo (login recusado, MFA ligado, sem config). */
 export async function getClickMassaToken(): Promise<string> {
+  if (cache && cache.ate > Date.now()) return cache.token;
+  if (bloqueadoAte > Date.now()) throw new Error(bloqueioMsg);
   const base = clickMassaBase();
   const email = process.env["CLICKMASSA_EMAIL"];
   // Secrets colados no GitHub costumam vir com quebra de linha no fim.
@@ -34,12 +47,19 @@ export async function getClickMassaToken(): Promise<string> {
       signal: AbortSignal.timeout(20_000),
     });
     const body = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+    if (r.status === 429) {
+      const min = Number(body["retryAfterMinutes"]) || 15;
+      bloqueadoAte = Date.now() + (min + 1) * 60_000;
+      bloqueioMsg = `Login no ClickMassa falhou (HTTP 429): ${JSON.stringify(body)}`;
+      throw new Error(bloqueioMsg);
+    }
     if (!r.ok)
       throw new Error(`Login no ClickMassa falhou (HTTP ${r.status}): ${JSON.stringify(body)}`);
     if (body["mfaRequired"] === true)
       throw new Error("Login no ClickMassa exige MFA: desative o MFA do usuário da integração");
     if (typeof body["token"] !== "string" || !body["token"])
       throw new Error("Login no ClickMassa não devolveu token");
+    cache = { token: body["token"], ate: Date.now() + 4 * 3_600_000 };
     return body["token"];
   }
   const fixed = process.env["CLICKMASSA_API_TOKEN"] || process.env["CLICKMASSA_API_KEY"];

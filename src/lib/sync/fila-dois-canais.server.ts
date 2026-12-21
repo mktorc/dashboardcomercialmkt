@@ -6,7 +6,11 @@
 //   deixa o aviso na tela até a volta seguinte.
 // Roda no GitHub Actions (scripts/sync/fila-dois-canais.ts), não na Vercel.
 // Os logs do Actions são públicos: nenhum erro daqui pode levar nome ou telefone.
-import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
+import {
+  clickMassaBase,
+  clickMassaTokenInvalido,
+  getClickMassaToken,
+} from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { primeiroVendedorInstagram } from "@/lib/fila-canal.server";
 import { cmTransferir } from "@/lib/sync/fila-tempo-real.server";
@@ -40,14 +44,24 @@ async function cm<T>(path: string): Promise<T> {
     headers: { Authorization: `Bearer ${sessao.token}`, Accept: "application/json" },
     signal: AbortSignal.timeout(20_000),
   });
-  if (r.status === 401) sessao = null;
+  if (r.status === 401) {
+    sessao = null;
+    clickMassaTokenInvalido();
+  }
   if (!r.ok) throw new Error(`ClickMassa ${path.split("/")[1]}: HTTP ${r.status}`);
   return (await r.json()) as T;
 }
 
 /** `lidas`: última mensagem do cliente já lida por contato; evita reler conversa parada. */
 export async function varrerDoisCanais(lidas: Map<number, string>) {
-  const out = { conversas: 0, lidas: 0, comNumero: 0, avisos: 0, transferidos: 0, erros: [] as string[] };
+  const out = {
+    conversas: 0,
+    lidas: 0,
+    comNumero: 0,
+    avisos: 0,
+    transferidos: 0,
+    erros: [] as string[],
+  };
   const { data, error } = await db
     .from("fila_simulacao")
     .select("ticket_id, contact_id, telefone, criado_em, sinais")
@@ -97,7 +111,10 @@ export async function varrerDoisCanais(lidas: Map<number, string>) {
       }
       const depois = {
         ...antes,
-        ...(telefones.length && { telefones, doisCanais: doisCanais && { ...doisCanais, alvo: undefined } }),
+        ...(telefones.length && {
+          telefones,
+          doisCanais: doisCanais && { ...doisCanais, alvo: undefined },
+        }),
       };
       if (JSON.stringify(depois) !== JSON.stringify(antes)) {
         const { error: e } = await db
