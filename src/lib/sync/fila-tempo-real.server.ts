@@ -341,6 +341,7 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
         const erroNota = await notaDicaAposTransferir(
           l.ticket_id,
           (t as { whatsapp?: { name?: string | null } | null }).whatsapp?.name ?? null,
+          l.contact_id,
         );
         if (erroNota) out.erros.push(`nota ${l.ticket_id}: ${erroNota}`);
         // Cliente que voltou não é lead novo: não entra no histórico nem mexe no rodízio.

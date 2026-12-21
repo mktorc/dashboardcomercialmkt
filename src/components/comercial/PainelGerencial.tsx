@@ -11,6 +11,8 @@ import {
   TrendingDown,
   TriangleAlert,
   Car,
+  Megaphone,
+  Tags,
 } from "lucide-react";
 import { InfoPopover } from "@/components/dashboard/KpiCard";
 import { DeltaBadge, Titulo } from "@/components/dashboard/painel";
@@ -132,6 +134,8 @@ const ICONE: Record<TipoAviso, typeof Gauge> = {
   entrada: Inbox,
   resposta: MessageCircleReply,
   frota: Car,
+  marketing: Megaphone,
+  precificacao: Tags,
 };
 const VISIVEIS = 5;
 
@@ -144,7 +148,7 @@ export function MereceAtencao({ avisos }: { avisos: AvisoComercial[] }) {
     <section aria-label="Merece atenção">
       <Titulo
         ajuda={
-          "Só aparece o que foge do normal:\n• conversão de um vendedor ou da equipe que caiu além da oscilação comum, contra o período anterior;\n• vendedor cuja projeção do mês, no ritmo atual, fica abaixo de 85% da meta;\n• desconto médio acima do limite, com pelo menos 10 reservas;\n• entrada de oportunidades bem menor que no período anterior;\n• vendedor com 1ª resposta demorada: mediana acima de 15 min, ou 1 em cada 3 clientes esperando mais que isso (com pelo menos 10 atendimentos).\nA ordem é pelo dinheiro estimado em jogo."
+          "Só aparece o que foge do normal:\n• conversão de um vendedor ou da equipe que caiu além da oscilação comum, contra o período anterior;\n• vendedor cuja projeção do mês, no ritmo atual, fica abaixo de 85% da meta;\n• desconto médio acima do limite, com pelo menos 10 reservas;\n• entrada de oportunidades bem menor que no período anterior;\n• vendedor com 1ª resposta demorada: mediana acima de 15 min, ou 1 em cada 3 clientes esperando mais que isso (com pelo menos 10 atendimentos);\n• cotações que ficaram sem carro nas datas (Frota);\n• queda fora do normal no funil de Meta ou Google, a mesma conta da tela de Marketing;\n• sugestões urgentes paradas na fila de decisões da Precificação.\nA ordem é pelo dinheiro estimado em jogo; os avisos de outras áreas trazem o link para a tela onde se resolvem."
         }
       >
         Merece atenção
@@ -168,6 +172,14 @@ export function MereceAtencao({ avisos }: { avisos: AvisoComercial[] }) {
                   {a.quem ?? "Equipe"}: {a.texto}
                 </p>
                 <p className="mt-1 max-w-[80ch] text-base text-muted-foreground">{a.detalhe}</p>
+                {a.link ? (
+                  <a
+                    href={a.link.href}
+                    className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-link hover:underline"
+                  >
+                    {a.link.texto}
+                  </a>
+                ) : null}
               </div>
               {a.emJogo > 0 ? (
                 <p className="col-start-2 text-left sm:col-start-3 sm:text-right">

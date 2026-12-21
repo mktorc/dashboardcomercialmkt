@@ -3,7 +3,15 @@ import { MINIMO, quedaFora } from "@/lib/avisos-marketing";
 import { LIMITE_RESPOSTA_MIN, type RespostaVendedor, type SellerRow } from "@/lib/comercial";
 
 export type TipoAviso =
-  "conversao" | "ritmo" | "desconto" | "entrada" | "equipe" | "resposta" | "frota";
+  | "conversao"
+  | "ritmo"
+  | "desconto"
+  | "entrada"
+  | "equipe"
+  | "resposta"
+  | "frota"
+  | "marketing"
+  | "precificacao";
 export type AvisoComercial = {
   tipo: TipoAviso;
   /** Vendedor do aviso; nulo quando é da equipe inteira. */
@@ -14,6 +22,8 @@ export type AvisoComercial = {
   emJogo: number;
   /** De onde sai o "em jogo", com os números do período. */
   conta: string;
+  /** Tela onde o aviso se resolve (avisos de outros módulos). */
+  link?: { href: string; texto: string };
 };
 
 type Vendedor = Pick<
@@ -182,5 +192,43 @@ export function avisoFrota(semCarro: number, ticket: number): AvisoComercial | n
       "Clientes queriam alugar e não havia carro. Categoria e mês pedidos estão no Planejamento de frota (aba Decisão).",
     emJogo: Math.round(semCarro * ticket),
     conta: `${n(semCarro)} cotações × ticket médio de ${brl(ticket)}`,
+    link: { href: "/planejamento-frota", texto: "Abrir o Planejamento de frota" },
+  };
+}
+
+/** Quedas do funil da tela de Marketing (avisosDoFunil), no formato do "Merece atenção". Só campanha. */
+export function avisosMarketing(lista: { texto: string; detalhe: string }[]): AvisoComercial[] {
+  return lista.slice(0, 2).map((a) => {
+    const [canal, ...resto] = a.texto.split(": ");
+    return {
+      tipo: "marketing",
+      quem: resto.length ? (canal ?? null) : "Marketing",
+      texto: resto.length ? resto.join(": ") : a.texto,
+      detalhe: a.detalhe,
+      emJogo: 0,
+      conta: "",
+      link: { href: "/app/dashboard", texto: "Abrir o Marketing" },
+    };
+  });
+}
+
+/** Fila de decisões da Precificação: sugestões de urgência alta no último registro e dias sem decisão. */
+export function avisoPrecificacao(
+  p: { alta: number; dias_sem_decisao: number | null } | null | undefined,
+): AvisoComercial | null {
+  if (!p || p.alta < 1) return null;
+  const parado = p.dias_sem_decisao == null || p.dias_sem_decisao >= 3;
+  return {
+    tipo: "precificacao",
+    quem: "Precificação",
+    texto: `${n(p.alta)} ${p.alta === 1 ? "sugestão urgente" : "sugestões urgentes"} na fila de decisões`,
+    detalhe: parado
+      ? p.dias_sem_decisao == null
+        ? "Nenhuma decisão foi registrada na fila até hoje."
+        : `A última decisão registrada foi há ${n(p.dias_sem_decisao)} dias.`
+      : "A fila está sendo usada; vale olhar as urgentes primeiro.",
+    emJogo: 0,
+    conta: "",
+    link: { href: "/precificacao", texto: "Abrir a fila de decisões" },
   };
 }

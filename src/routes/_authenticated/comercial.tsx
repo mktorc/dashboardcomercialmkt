@@ -47,13 +47,27 @@ import {
   SemanaASemana,
   type LinhaAnoPassado,
 } from "@/components/comercial/PainelGerencial";
-import { avisoFrota, avisosComercial } from "@/lib/avisos-comercial";
+import {
+  avisoFrota,
+  avisoPrecificacao,
+  avisosComercial,
+  avisosMarketing,
+} from "@/lib/avisos-comercial";
+import { avisosDoFunil } from "@/lib/avisos-marketing";
 import { semanasComercial } from "@/lib/semanas-comercial";
 import { PainelOperacional } from "@/components/comercial/PainelOperacional";
 import { diasNoMes, nomeDoMes, serieAcumulada } from "@/lib/resumo-meta";
 import { GoalsPanel, GoalsReadOnly } from "@/components/comercial/GoalsBoard";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { brl, pct } from "@/lib/analytics";
+import {
+  brl,
+  buildMarketingFunnel,
+  fetchAnalytics,
+  filterAnalyticsByOrigin,
+  getPreviousPeriodDates,
+  pct,
+  type AnalyticsData,
+} from "@/lib/analytics";
 import {
   computeComercial,
   computeMonthlyCommercial,
@@ -185,6 +199,44 @@ export function ComercialPage({
     },
     enabled: !operacional,
   });
+  // Lugar único de avisos: Marketing (mesma conta da tela de Marketing) e Precificação entram no Gerencial.
+  const prevPeriodo = getPreviousPeriodDates(from, to);
+  const { data: mktAtual } = useQuery({
+    queryKey: ["analytics-atual", from, to],
+    queryFn: () => fetchAnalytics(from, to),
+    staleTime: 10 * 60 * 1000,
+    enabled: !operacional,
+  });
+  const { data: mktAnt } = useQuery({
+    queryKey: ["analytics-prev", prevPeriodo.from, prevPeriodo.to],
+    queryFn: () => fetchAnalytics(prevPeriodo.from, prevPeriodo.to),
+    staleTime: 10 * 60 * 1000,
+    enabled: !operacional,
+  });
+  const { data: precif } = useQuery({
+    queryKey: ["comercial", "aviso-precificacao"],
+    queryFn: async () => {
+      const { data, error } = await (supabase as unknown as SupabaseClient).rpc(
+        "aviso_precificacao",
+      );
+      if (error) throw error;
+      return ((data ?? []) as { alta: number; dias_sem_decisao: number | null }[])[0] ?? null;
+    },
+    enabled: !operacional,
+  });
+  const avisosOutros = useMemo(() => {
+    if (operacional) return [];
+    const funil = (d: AnalyticsData, canal: "meta" | "google") =>
+      buildMarketingFunnel(filterAnalyticsByOrigin(d, canal), canal, d.reservations, false);
+    const mkt =
+      mktAtual && mktAnt
+        ? (["google", "meta"] as const)
+            .flatMap((c) => avisosDoFunil(c, funil(mktAtual, c), funil(mktAnt, c)))
+            .sort((x, y) => y.perda - x.perda)
+        : [];
+    const p = avisoPrecificacao(precif);
+    return [...avisosMarketing(mkt), ...(p ? [p] : [])];
+  }, [operacional, mktAtual, mktAnt, precif]);
   const teamData = useMemo(() => {
     if (!data) return null;
     const base = filterOperationalData(data);
@@ -442,8 +494,13 @@ export function ComercialPage({
       rotulo: rotuloAnterior(from, to).replace("vs. ", ""),
       respostas,
     });
-    return (frota ? [...lista, frota] : lista).sort((a, b) => b.emJogo - a.emJogo);
+    // Avisos de outras áreas (sem "em jogo") vêm depois dos que têm dinheiro estimado.
+    return [
+      ...(frota ? [...lista, frota] : lista).sort((a, b) => b.emJogo - a.emJogo),
+      ...avisosOutros,
+    ];
   }, [
+    avisosOutros,
     operacional,
     k,
     teamData,

@@ -122,3 +122,24 @@ describe("aviso de 1ª resposta", () => {
     ).toEqual([]);
   });
 });
+
+describe("avisos de outras áreas", () => {
+  it("Marketing separa o canal e limita a 2", async () => {
+    const { avisosMarketing } = await import("./avisos-comercial");
+    const l = avisosMarketing([
+      { texto: "Google Ads: só 10% dos contatos viraram oportunidade", detalhe: "d" },
+      { texto: "Meta Ads: só 5% das oportunidades viraram reserva", detalhe: "d" },
+      { texto: "Meta Ads: x", detalhe: "d" },
+    ]);
+    expect(l).toHaveLength(2);
+    expect(l[0]).toMatchObject({
+      quem: "Google Ads",
+      texto: "só 10% dos contatos viraram oportunidade",
+    });
+  });
+  it("Precificação só avisa com sugestão urgente", async () => {
+    const { avisoPrecificacao } = await import("./avisos-comercial");
+    expect(avisoPrecificacao({ alta: 0, dias_sem_decisao: 9 })).toBeNull();
+    expect(avisoPrecificacao({ alta: 2, dias_sem_decisao: 9 })?.detalhe).toContain("há 9 dias");
+  });
+});

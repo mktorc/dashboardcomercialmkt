@@ -1656,3 +1656,13 @@ export function computeChannelMonthly(
     };
   });
 }
+
+/** Período imediatamente anterior, com o mesmo número de dias (ex.: 08–14 → 01–07). */
+export const getPreviousPeriodDates = (from: string, to: string) => {
+  const DAY = 86_400_000;
+  const f = Date.parse(`${from}T00:00:00Z`);
+  const t = Date.parse(`${to}T00:00:00Z`);
+  const days = Math.round((t - f) / DAY) + 1;
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return { from: iso(f - days * DAY), to: iso(f - DAY), days };
+};
