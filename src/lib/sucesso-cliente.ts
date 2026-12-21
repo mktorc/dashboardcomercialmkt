@@ -255,6 +255,8 @@ export type Card = {
 };
 
 /** O que fazer com um card agora. Só avança (nunca volta) e pula direto para a etapa certa. */
+const DEVOLVIDOS_ATE = "2026-12-21";
+
 export function decidir(card: Card, agora: number, corte: string, cfg: Config): Decisao {
   const base = { entrega: null, retorno: null, etapaAlvo: null, statusAlvo: null } as const;
   if (card.status !== "open") return { ...base, situacao: "fora", motivo: `status ${card.status}` };
@@ -293,11 +295,17 @@ export function decidir(card: Card, agora: number, corte: string, cfg: Config): 
     return { ...comDatas, situacao: "suspeita", motivo: "retorno antes da entrega" };
   if (retorno && diaNum(retorno) - diaNum(entrega) > 120)
     return { ...comDatas, situacao: "suspeita", motivo: "locação de mais de 120 dias" };
-  if (!card.teste && diaNum(entrega) < diaNum(corte))
+  // Corte pela entrega retirado em 21/12: só fica de fora quem era do corte e já devolveu até 21/12
+  // (o time mandou essas pesquisas à mão).
+  if (
+    !card.teste &&
+    diaNum(entrega) < diaNum(corte) &&
+    (!retorno || diaNum(retorno) <= diaNum(DEVOLVIDOS_ATE))
+  )
     return {
       ...comDatas,
       situacao: "antes_do_corte",
-      motivo: "entrega antes do dia em que a automação foi ligada",
+      motivo: "entrega antes da automação e devolvido até 21/12 (pesquisa feita à mão)",
     };
 
   const ret = retorno ? { dia: retorno, minutos: lerHora(card.retornoRaw) ?? HORA_PADRAO } : null;

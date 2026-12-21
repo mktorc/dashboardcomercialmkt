@@ -145,7 +145,11 @@ describe("decidir", () => {
   });
   it("corte, datas faltando e suspeitas", () => {
     const at = (c: Partial<Card>) => decidir(card(c), m("2026-12-23"), corte, cfg).situacao;
-    expect(at({ entregaRaw: "2026-12-05T10:00:00Z" })).toBe("antes_do_corte");
+    expect(at({ entregaRaw: "2026-12-05T10:00:00Z" })).toBe("mover"); // devolve depois de 21/12
+    expect(at({ entregaRaw: "2026-12-05T10:00:00Z", retornoRaw: "2026-12-19T13:00:00Z" })).toBe(
+      "antes_do_corte",
+    );
+    expect(at({ entregaRaw: "2026-12-05T10:00:00Z", retornoRaw: null })).toBe("antes_do_corte");
     expect(at({ entregaRaw: "2026-12-05T10:00:00Z", teste: true })).toBe("mover");
     expect(at({ entregaRaw: null })).toBe("sem_data");
     expect(at({ entregaRaw: "a confirmar" })).toBe("ilegivel");
