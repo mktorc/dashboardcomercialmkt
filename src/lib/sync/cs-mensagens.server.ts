@@ -11,7 +11,7 @@ type Obj = Record<string, unknown>;
 type Ctx = { base: string; headers: Record<string, string>; token: string };
 const FILA_CS = 8;
 /** Trava própria das mensagens: true = só os cards de teste (cs_automacao_config.teste_opportunity_ids). */
-export const MENSAGENS_SO_TESTE = true;
+export const MENSAGENS_SO_TESTE = false;
 const tempo = (ms = 20_000) => ({ signal: AbortSignal.timeout(ms) });
 
 /** Pode mandar a este card agora? Com a trava, só cards de teste; sem ela, segue a automação do CS. */
