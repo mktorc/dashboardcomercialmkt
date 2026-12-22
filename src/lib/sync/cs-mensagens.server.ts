@@ -23,7 +23,11 @@ export const podeEnviar = (
 
 /** Envio que estourou o tempo pode ter saído: conta como feito (melhor não mandar duas vezes). */
 const INCERTO = "INCERTO: tempo esgotado no envio, pode ter saído";
-export const resultadoDe = (erro: string | null) => (erro && erro !== INCERTO ? "erro" : "ok");
+/** Canal Campanha Hispana: atende em espanhol e as mensagens só existem em português (22/12). */
+const CONEXAO_HISPANA = 93;
+const PULADO_ESPANHOL = "pulado: canal hispano (mensagem só em português)";
+export const resultadoDe = (erro: string | null) =>
+  erro && erro !== INCERTO && erro !== PULADO_ESPANHOL ? "erro" : "ok";
 
 const userIdDoToken = (token: string) => {
   const id = Number(
@@ -79,6 +83,7 @@ export async function enviarAoContato(
     const whatsappId = Number(t["whatsappId"]);
     if (!t["id"] || !Number.isFinite(whatsappId))
       return "contato sem atendimento anterior (sem conexão)";
+    if (whatsappId === CONEXAO_HISPANA) return PULADO_ESPANHOL;
 
     const nome = primeiroNome(nomeContato);
     let msg: Obj = { read: 1, fromMe: true, mediaUrl: "", idFront: randomUUID() };
