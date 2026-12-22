@@ -16,9 +16,13 @@ async function token(): Promise<string> {
   return t;
 }
 
-/** Sem departamento, aberta ou pendente: é a conversa que a IA do Comercial pegaria. */
+/**
+ * Sem departamento, em qualquer situação: a encerrada também, porque quando o cliente responde ela
+ * volta sem departamento e a IA do Comercial pega. Testado em 22/12 (ticket 459149): o PUT com
+ * status "closed" grava o departamento sem reabrir.
+ */
 export function precisaDepartamentoCS(t: Obj | null | undefined): boolean {
-  return !!t && t["queueId"] == null && (t["status"] === "open" || t["status"] === "pending");
+  return !!t && t["id"] != null && t["queueId"] == null;
 }
 
 const db = supabaseAdmin as unknown as import("@supabase/supabase-js").SupabaseClient;

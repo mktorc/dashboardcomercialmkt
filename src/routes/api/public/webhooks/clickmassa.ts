@@ -112,7 +112,7 @@ async function processPayload(payload: ClickmassaPayload): Promise<void> {
   if (/^opportunity$/i.test(event)) return processOpportunity(payload);
   if (TICKET_EVENTS.test(event)) {
     const tk = payload["ticket"] as Record<string, unknown> | undefined;
-    if (/^NewTicket$/i.test(event) && tk?.["contactId"] != null) {
+    if (tk?.["contactId"] != null && tk["queueId"] == null) {
       const { garantirDepartamentoCS } = await import("@/lib/sync/cs-departamento.server");
       await garantirDepartamentoCS(Number(tk["contactId"]), tk).catch((e) =>
         console.error("[cs-departamento]", e),
