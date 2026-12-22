@@ -13,6 +13,7 @@ import {
   Globe,
   HandCoins,
   HeartHandshake,
+  KanbanSquare,
   LineChart,
   ListOrdered,
   LogIn,
@@ -116,6 +117,17 @@ const AREAS: { nome: string; modulos: Modulo[] }[] = [
         to: "/planejamento-frota",
         icon: LineChart,
         title: "Planejamento de Frota",
+      },
+    ],
+  },
+  {
+    nome: "CRM",
+    modulos: [
+      {
+        page: "crm",
+        to: "/crm",
+        icon: KanbanSquare,
+        title: "CRM",
       },
     ],
   },

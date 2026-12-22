@@ -385,3 +385,32 @@
     print-color-adjust: exact;
   }
 }
+
+/* CRM próprio (/crm): tema claro no padrão do ClickMassa (Material: branco, cinza, azul #1976d2).
+   Vai no <body> enquanto o CRM está aberto, para pegar também diálogos e painéis (portais). */
+.crm-claro {
+  --background: oklch(0.975 0.003 260);
+  --foreground: oklch(0.28 0.02 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.28 0.02 260);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.28 0.02 260);
+  --primary: oklch(0.55 0.17 254); /* #1976d2 */
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.95 0.01 255);
+  --secondary-foreground: oklch(0.35 0.03 260);
+  --muted: oklch(0.96 0.005 260);
+  --muted-foreground: oklch(0.52 0.02 260);
+  --accent: oklch(0.94 0.03 250);
+  --accent-foreground: oklch(0.4 0.12 254);
+  --border: oklch(0.91 0.006 260);
+  --input: oklch(0.88 0.008 260);
+  --ring: oklch(0.55 0.17 254);
+  /* a regra base "* { border-color }" lê --color-border, resolvida na raiz: redeclarar aqui */
+  --color-border: var(--border);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  background-color: var(--background);
+  color: var(--foreground);
+  background-image: none;
+}

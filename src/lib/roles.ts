@@ -14,6 +14,7 @@ export type PageKey =
   | "precificacao"
   | "orc-clube"
   | "sucesso-cliente"
+  | "crm"
   // Página da Base de Conhecimento: liberada para quem tem qualquer uma das duas áreas.
   | "base-conhecimento";
 
@@ -32,6 +33,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   precificacao: "Gestão de Precificação Dinâmica",
   "orc-clube": "ORC Clube (indicações)",
   "sucesso-cliente": "Automação CS e Comercial",
+  crm: "CRM",
 };
 export const MODULE_KEYS = Object.keys(MODULE_LABELS) as ModuleKey[];
 
@@ -61,6 +63,7 @@ const HOME_ORDER: [ModuleKey, HomePath][] = [
   ["precificacao", "/precificacao"],
   ["orc-clube", "/orc-clube"],
   ["sucesso-cliente", "/sucesso-cliente"],
+  ["crm", "/crm"],
 ];
 type HomePath =
   | "/app/dashboard"
@@ -72,7 +75,8 @@ type HomePath =
   | "/base-conhecimento"
   | "/precificacao"
   | "/orc-clube"
-  | "/sucesso-cliente";
+  | "/sucesso-cliente"
+  | "/crm";
 
 /** Página inicial: o primeiro módulo liberado; sem nenhum, o hub. */
 export function homeOf(access: Access): HomePath | "/app" {
@@ -92,6 +96,7 @@ const PAGINAS_HUB = [
   "precificacao",
   "orc-clube",
   "sucesso-cliente",
+  "crm",
 ] as const;
 export const temVariosModulos = (access: Access) =>
   PAGINAS_HUB.filter((p) => canAccess(access, p)).length > 1;

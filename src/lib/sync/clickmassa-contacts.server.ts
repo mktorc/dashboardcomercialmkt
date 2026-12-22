@@ -58,6 +58,10 @@ export function toTaskRow(t: Obj, names: Map<string, string>) {
     // ClickMassa decide "vencida": conferido contra o countDelayed das oportunidades).
     due_at: dueAt(raw, d, s(t["time"]), Boolean(t["fullDay"])),
     created_at: s(t["createdAt"]) ?? new Date().toISOString(),
+    // Para o CRM próprio (crm_v2_tarefas): título, prioridade (baixa/media/alta) e se está fixada.
+    title: s(t["name"]),
+    priority: s(t["priority"]),
+    pinned: t["pinnedOrder"] != null,
   };
 }
 

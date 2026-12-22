@@ -192,7 +192,10 @@ export type Database = {
           id: string;
           lead_id: string | null;
           opportunity_id: string | null;
+          pinned: boolean | null;
+          priority: string | null;
           task_id: string;
+          title: string | null;
           user_name: string | null;
         };
         Insert: {
@@ -204,7 +207,10 @@ export type Database = {
           id?: string;
           lead_id?: string | null;
           opportunity_id?: string | null;
+          pinned?: boolean | null;
+          priority?: string | null;
           task_id: string;
+          title?: string | null;
           user_name?: string | null;
         };
         Update: {
@@ -216,7 +222,10 @@ export type Database = {
           id?: string;
           lead_id?: string | null;
           opportunity_id?: string | null;
+          pinned?: boolean | null;
+          priority?: string | null;
           task_id?: string;
+          title?: string | null;
           user_name?: string | null;
         };
         Relationships: [];

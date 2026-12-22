@@ -20,6 +20,7 @@ import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as AuthenticatedComercialRouteImport } from './routes/_authenticated/comercial'
 import { Route as AuthenticatedConfiguracoesRouteImport } from './routes/_authenticated/configuracoes'
+import { Route as AuthenticatedCrmRouteImport } from './routes/_authenticated/crm'
 import { Route as AuthenticatedFilaLeadsRouteImport } from './routes/_authenticated/fila-leads'
 import { Route as AuthenticatedFrotaRouteImport } from './routes/_authenticated/frota'
 import { Route as AuthenticatedOrcClubeRouteImport } from './routes/_authenticated/orc-clube'
@@ -33,6 +34,12 @@ import { Route as AuthenticatedAppDashboardRouteImport } from './routes/_authent
 import { Route as AuthenticatedBaseConhecimentoIndexRouteImport } from './routes/_authenticated/base-conhecimento.index'
 import { Route as AuthenticatedBaseConhecimentoAreaRouteImport } from './routes/_authenticated/base-conhecimento.$area'
 import { Route as AuthenticatedBaseConhecimentoAdminRouteImport } from './routes/_authenticated/base-conhecimento.admin'
+import { Route as AuthenticatedCrmIndexRouteImport } from './routes/_authenticated/crm.index'
+import { Route as AuthenticatedCrmAtendimentoRouteImport } from './routes/_authenticated/crm.atendimento'
+import { Route as AuthenticatedCrmConsultaRouteImport } from './routes/_authenticated/crm.consulta'
+import { Route as AuthenticatedCrmContatosRouteImport } from './routes/_authenticated/crm.contatos'
+import { Route as AuthenticatedCrmPipelineRouteImport } from './routes/_authenticated/crm.pipeline'
+import { Route as AuthenticatedCrmTarefasRouteImport } from './routes/_authenticated/crm.tarefas'
 import { Route as ApiFilaExternoRouteImport } from './routes/api/fila/externo'
 import { Route as ApiFilaHistoricoRouteImport } from './routes/api/fila/historico'
 import { Route as ApiFilaProximoRouteImport } from './routes/api/fila/proximo'
@@ -55,6 +62,9 @@ import { Route as AuthenticatedBaseConhecimentoAreaChatRouteImport } from './rou
 import { Route as AuthenticatedBaseConhecimentoAreaPainelRouteImport } from './routes/_authenticated/base-conhecimento.$area.painel'
 import { Route as AuthenticatedBaseConhecimentoAreaTemplatesRouteImport } from './routes/_authenticated/base-conhecimento.$area.templates'
 import { Route as AuthenticatedBaseConhecimentoAreaTrilhaRouteImport } from './routes/_authenticated/base-conhecimento.$area.trilha'
+import { Route as AuthenticatedCrmConfiguracoesIndexRouteImport } from './routes/_authenticated/crm.configuracoes.index'
+import { Route as AuthenticatedCrmConfiguracoesCadastroRouteImport } from './routes/_authenticated/crm.configuracoes.$cadastro'
+import { Route as AuthenticatedCrmConfiguracoesHorarioRouteImport } from './routes/_authenticated/crm.configuracoes.horario'
 import { Route as ApiFilaPlantoesIndexRouteImport } from './routes/api/fila/plantoes/index'
 import { Route as ApiFilaPlantoesIdRouteImport } from './routes/api/fila/plantoes/$id'
 import { Route as ApiFilaVendedoresIndexRouteImport } from './routes/api/fila/vendedores/index'
@@ -131,6 +141,11 @@ const AuthenticatedConfiguracoesRoute =
     path: '/configuracoes',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedCrmRoute = AuthenticatedCrmRouteImport.update({
+  id: '/crm',
+  path: '/crm',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedFilaLeadsRoute = AuthenticatedFilaLeadsRouteImport.update({
   id: '/fila-leads',
   path: '/fila-leads',
@@ -203,6 +218,40 @@ const AuthenticatedBaseConhecimentoAdminRoute =
     path: '/base-conhecimento/admin',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedCrmIndexRoute = AuthenticatedCrmIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthenticatedCrmRoute,
+} as any)
+const AuthenticatedCrmAtendimentoRoute =
+  AuthenticatedCrmAtendimentoRouteImport.update({
+    id: '/atendimento',
+    path: '/atendimento',
+    getParentRoute: () => AuthenticatedCrmRoute,
+  } as any)
+const AuthenticatedCrmConsultaRoute =
+  AuthenticatedCrmConsultaRouteImport.update({
+    id: '/consulta',
+    path: '/consulta',
+    getParentRoute: () => AuthenticatedCrmRoute,
+  } as any)
+const AuthenticatedCrmContatosRoute =
+  AuthenticatedCrmContatosRouteImport.update({
+    id: '/contatos',
+    path: '/contatos',
+    getParentRoute: () => AuthenticatedCrmRoute,
+  } as any)
+const AuthenticatedCrmPipelineRoute =
+  AuthenticatedCrmPipelineRouteImport.update({
+    id: '/pipeline',
+    path: '/pipeline',
+    getParentRoute: () => AuthenticatedCrmRoute,
+  } as any)
+const AuthenticatedCrmTarefasRoute = AuthenticatedCrmTarefasRouteImport.update({
+  id: '/tarefas',
+  path: '/tarefas',
+  getParentRoute: () => AuthenticatedCrmRoute,
+} as any)
 const ApiFilaExternoRoute = ApiFilaExternoRouteImport.update({
   id: '/api/fila/externo',
   path: '/api/fila/externo',
@@ -319,6 +368,24 @@ const AuthenticatedBaseConhecimentoAreaTrilhaRoute =
     path: '/trilha',
     getParentRoute: () => AuthenticatedBaseConhecimentoAreaRoute,
   } as any)
+const AuthenticatedCrmConfiguracoesIndexRoute =
+  AuthenticatedCrmConfiguracoesIndexRouteImport.update({
+    id: '/configuracoes/',
+    path: '/configuracoes/',
+    getParentRoute: () => AuthenticatedCrmRoute,
+  } as any)
+const AuthenticatedCrmConfiguracoesCadastroRoute =
+  AuthenticatedCrmConfiguracoesCadastroRouteImport.update({
+    id: '/configuracoes/$cadastro',
+    path: '/configuracoes/$cadastro',
+    getParentRoute: () => AuthenticatedCrmRoute,
+  } as any)
+const AuthenticatedCrmConfiguracoesHorarioRoute =
+  AuthenticatedCrmConfiguracoesHorarioRouteImport.update({
+    id: '/configuracoes/horario',
+    path: '/configuracoes/horario',
+    getParentRoute: () => AuthenticatedCrmRoute,
+  } as any)
 const ApiFilaPlantoesIndexRoute = ApiFilaPlantoesIndexRouteImport.update({
   id: '/api/fila/plantoes/',
   path: '/api/fila/plantoes/',
@@ -433,6 +500,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/comercial': typeof AuthenticatedComercialRoute
   '/configuracoes': typeof AuthenticatedConfiguracoesRoute
+  '/crm': typeof AuthenticatedCrmRouteWithChildren
   '/fila-leads': typeof AuthenticatedFilaLeadsRoute
   '/frota': typeof AuthenticatedFrotaRoute
   '/orc-clube': typeof AuthenticatedOrcClubeRoute
@@ -445,6 +513,11 @@ export interface FileRoutesByFullPath {
   '/app/dashboard': typeof AuthenticatedAppDashboardRoute
   '/base-conhecimento/$area': typeof AuthenticatedBaseConhecimentoAreaRouteWithChildren
   '/base-conhecimento/admin': typeof AuthenticatedBaseConhecimentoAdminRoute
+  '/crm/atendimento': typeof AuthenticatedCrmAtendimentoRoute
+  '/crm/consulta': typeof AuthenticatedCrmConsultaRoute
+  '/crm/contatos': typeof AuthenticatedCrmContatosRoute
+  '/crm/pipeline': typeof AuthenticatedCrmPipelineRoute
+  '/crm/tarefas': typeof AuthenticatedCrmTarefasRoute
   '/api/fila/externo': typeof ApiFilaExternoRoute
   '/api/fila/historico': typeof ApiFilaHistoricoRoute
   '/api/fila/proximo': typeof ApiFilaProximoRoute
@@ -462,11 +535,14 @@ export interface FileRoutesByFullPath {
   '/app/comissoes/a-pagar': typeof AppComissoesAPagarRoute
   '/app/comissoes/historico': typeof AppComissoesHistoricoRoute
   '/base-conhecimento/': typeof AuthenticatedBaseConhecimentoIndexRoute
+  '/crm/': typeof AuthenticatedCrmIndexRoute
   '/base-conhecimento/$area/$artigo': typeof AuthenticatedBaseConhecimentoAreaArtigoRoute
   '/base-conhecimento/$area/chat': typeof AuthenticatedBaseConhecimentoAreaChatRoute
   '/base-conhecimento/$area/painel': typeof AuthenticatedBaseConhecimentoAreaPainelRoute
   '/base-conhecimento/$area/templates': typeof AuthenticatedBaseConhecimentoAreaTemplatesRoute
   '/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
+  '/crm/configuracoes/$cadastro': typeof AuthenticatedCrmConfiguracoesCadastroRoute
+  '/crm/configuracoes/horario': typeof AuthenticatedCrmConfiguracoesHorarioRoute
   '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
   '/api/public/clube/inscricao': typeof ApiPublicClubeInscricaoRoute
@@ -485,6 +561,7 @@ export interface FileRoutesByFullPath {
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/api/public/webhooks/pesquisa-resposta': typeof ApiPublicWebhooksPesquisaRespostaRoute
   '/base-conhecimento/$area/': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
+  '/crm/configuracoes/': typeof AuthenticatedCrmConfiguracoesIndexRoute
   '/api/fila/plantoes/': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores/': typeof ApiFilaVendedoresIndexRoute
 }
@@ -510,6 +587,11 @@ export interface FileRoutesByTo {
   '/.lovable/oauth/consent': typeof DotlovableOauthConsentRoute
   '/app/dashboard': typeof AuthenticatedAppDashboardRoute
   '/base-conhecimento/admin': typeof AuthenticatedBaseConhecimentoAdminRoute
+  '/crm/atendimento': typeof AuthenticatedCrmAtendimentoRoute
+  '/crm/consulta': typeof AuthenticatedCrmConsultaRoute
+  '/crm/contatos': typeof AuthenticatedCrmContatosRoute
+  '/crm/pipeline': typeof AuthenticatedCrmPipelineRoute
+  '/crm/tarefas': typeof AuthenticatedCrmTarefasRoute
   '/api/fila/externo': typeof ApiFilaExternoRoute
   '/api/fila/historico': typeof ApiFilaHistoricoRoute
   '/api/fila/proximo': typeof ApiFilaProximoRoute
@@ -527,11 +609,14 @@ export interface FileRoutesByTo {
   '/app/comissoes/a-pagar': typeof AppComissoesAPagarRoute
   '/app/comissoes/historico': typeof AppComissoesHistoricoRoute
   '/base-conhecimento': typeof AuthenticatedBaseConhecimentoIndexRoute
+  '/crm': typeof AuthenticatedCrmIndexRoute
   '/base-conhecimento/$area/$artigo': typeof AuthenticatedBaseConhecimentoAreaArtigoRoute
   '/base-conhecimento/$area/chat': typeof AuthenticatedBaseConhecimentoAreaChatRoute
   '/base-conhecimento/$area/painel': typeof AuthenticatedBaseConhecimentoAreaPainelRoute
   '/base-conhecimento/$area/templates': typeof AuthenticatedBaseConhecimentoAreaTemplatesRoute
   '/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
+  '/crm/configuracoes/$cadastro': typeof AuthenticatedCrmConfiguracoesCadastroRoute
+  '/crm/configuracoes/horario': typeof AuthenticatedCrmConfiguracoesHorarioRoute
   '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
   '/api/public/clube/inscricao': typeof ApiPublicClubeInscricaoRoute
@@ -550,6 +635,7 @@ export interface FileRoutesByTo {
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/api/public/webhooks/pesquisa-resposta': typeof ApiPublicWebhooksPesquisaRespostaRoute
   '/base-conhecimento/$area': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
+  '/crm/configuracoes': typeof AuthenticatedCrmConfiguracoesIndexRoute
   '/api/fila/plantoes': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores': typeof ApiFilaVendedoresIndexRoute
 }
@@ -566,6 +652,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/_authenticated/comercial': typeof AuthenticatedComercialRoute
   '/_authenticated/configuracoes': typeof AuthenticatedConfiguracoesRoute
+  '/_authenticated/crm': typeof AuthenticatedCrmRouteWithChildren
   '/_authenticated/fila-leads': typeof AuthenticatedFilaLeadsRoute
   '/_authenticated/frota': typeof AuthenticatedFrotaRoute
   '/_authenticated/orc-clube': typeof AuthenticatedOrcClubeRoute
@@ -578,6 +665,11 @@ export interface FileRoutesById {
   '/_authenticated/app/dashboard': typeof AuthenticatedAppDashboardRoute
   '/_authenticated/base-conhecimento/$area': typeof AuthenticatedBaseConhecimentoAreaRouteWithChildren
   '/_authenticated/base-conhecimento/admin': typeof AuthenticatedBaseConhecimentoAdminRoute
+  '/_authenticated/crm/atendimento': typeof AuthenticatedCrmAtendimentoRoute
+  '/_authenticated/crm/consulta': typeof AuthenticatedCrmConsultaRoute
+  '/_authenticated/crm/contatos': typeof AuthenticatedCrmContatosRoute
+  '/_authenticated/crm/pipeline': typeof AuthenticatedCrmPipelineRoute
+  '/_authenticated/crm/tarefas': typeof AuthenticatedCrmTarefasRoute
   '/api/fila/externo': typeof ApiFilaExternoRoute
   '/api/fila/historico': typeof ApiFilaHistoricoRoute
   '/api/fila/proximo': typeof ApiFilaProximoRoute
@@ -595,11 +687,14 @@ export interface FileRoutesById {
   '/app/comissoes/a-pagar': typeof AppComissoesAPagarRoute
   '/app/comissoes/historico': typeof AppComissoesHistoricoRoute
   '/_authenticated/base-conhecimento/': typeof AuthenticatedBaseConhecimentoIndexRoute
+  '/_authenticated/crm/': typeof AuthenticatedCrmIndexRoute
   '/_authenticated/base-conhecimento/$area/$artigo': typeof AuthenticatedBaseConhecimentoAreaArtigoRoute
   '/_authenticated/base-conhecimento/$area/chat': typeof AuthenticatedBaseConhecimentoAreaChatRoute
   '/_authenticated/base-conhecimento/$area/painel': typeof AuthenticatedBaseConhecimentoAreaPainelRoute
   '/_authenticated/base-conhecimento/$area/templates': typeof AuthenticatedBaseConhecimentoAreaTemplatesRoute
   '/_authenticated/base-conhecimento/$area/trilha': typeof AuthenticatedBaseConhecimentoAreaTrilhaRoute
+  '/_authenticated/crm/configuracoes/$cadastro': typeof AuthenticatedCrmConfiguracoesCadastroRoute
+  '/_authenticated/crm/configuracoes/horario': typeof AuthenticatedCrmConfiguracoesHorarioRoute
   '/api/fila/plantoes/$id': typeof ApiFilaPlantoesIdRoute
   '/api/fila/vendedores/$id': typeof ApiFilaVendedoresIdRoute
   '/api/public/clube/inscricao': typeof ApiPublicClubeInscricaoRoute
@@ -618,6 +713,7 @@ export interface FileRoutesById {
   '/api/public/webhooks/hqrentals': typeof ApiPublicWebhooksHqrentalsRoute
   '/api/public/webhooks/pesquisa-resposta': typeof ApiPublicWebhooksPesquisaRespostaRoute
   '/_authenticated/base-conhecimento/$area/': typeof AuthenticatedBaseConhecimentoAreaIndexRoute
+  '/_authenticated/crm/configuracoes/': typeof AuthenticatedCrmConfiguracoesIndexRoute
   '/api/fila/plantoes/': typeof ApiFilaPlantoesIndexRoute
   '/api/fila/vendedores/': typeof ApiFilaVendedoresIndexRoute
 }
@@ -634,6 +730,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/comercial'
     | '/configuracoes'
+    | '/crm'
     | '/fila-leads'
     | '/frota'
     | '/orc-clube'
@@ -646,6 +743,11 @@ export interface FileRouteTypes {
     | '/app/dashboard'
     | '/base-conhecimento/$area'
     | '/base-conhecimento/admin'
+    | '/crm/atendimento'
+    | '/crm/consulta'
+    | '/crm/contatos'
+    | '/crm/pipeline'
+    | '/crm/tarefas'
     | '/api/fila/externo'
     | '/api/fila/historico'
     | '/api/fila/proximo'
@@ -663,11 +765,14 @@ export interface FileRouteTypes {
     | '/app/comissoes/a-pagar'
     | '/app/comissoes/historico'
     | '/base-conhecimento/'
+    | '/crm/'
     | '/base-conhecimento/$area/$artigo'
     | '/base-conhecimento/$area/chat'
     | '/base-conhecimento/$area/painel'
     | '/base-conhecimento/$area/templates'
     | '/base-conhecimento/$area/trilha'
+    | '/crm/configuracoes/$cadastro'
+    | '/crm/configuracoes/horario'
     | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
     | '/api/public/clube/inscricao'
@@ -686,6 +791,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/hqrentals'
     | '/api/public/webhooks/pesquisa-resposta'
     | '/base-conhecimento/$area/'
+    | '/crm/configuracoes/'
     | '/api/fila/plantoes/'
     | '/api/fila/vendedores/'
   fileRoutesByTo: FileRoutesByTo
@@ -711,6 +817,11 @@ export interface FileRouteTypes {
     | '/.lovable/oauth/consent'
     | '/app/dashboard'
     | '/base-conhecimento/admin'
+    | '/crm/atendimento'
+    | '/crm/consulta'
+    | '/crm/contatos'
+    | '/crm/pipeline'
+    | '/crm/tarefas'
     | '/api/fila/externo'
     | '/api/fila/historico'
     | '/api/fila/proximo'
@@ -728,11 +839,14 @@ export interface FileRouteTypes {
     | '/app/comissoes/a-pagar'
     | '/app/comissoes/historico'
     | '/base-conhecimento'
+    | '/crm'
     | '/base-conhecimento/$area/$artigo'
     | '/base-conhecimento/$area/chat'
     | '/base-conhecimento/$area/painel'
     | '/base-conhecimento/$area/templates'
     | '/base-conhecimento/$area/trilha'
+    | '/crm/configuracoes/$cadastro'
+    | '/crm/configuracoes/horario'
     | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
     | '/api/public/clube/inscricao'
@@ -751,6 +865,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/hqrentals'
     | '/api/public/webhooks/pesquisa-resposta'
     | '/base-conhecimento/$area'
+    | '/crm/configuracoes'
     | '/api/fila/plantoes'
     | '/api/fila/vendedores'
   id:
@@ -766,6 +881,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/_authenticated/comercial'
     | '/_authenticated/configuracoes'
+    | '/_authenticated/crm'
     | '/_authenticated/fila-leads'
     | '/_authenticated/frota'
     | '/_authenticated/orc-clube'
@@ -778,6 +894,11 @@ export interface FileRouteTypes {
     | '/_authenticated/app/dashboard'
     | '/_authenticated/base-conhecimento/$area'
     | '/_authenticated/base-conhecimento/admin'
+    | '/_authenticated/crm/atendimento'
+    | '/_authenticated/crm/consulta'
+    | '/_authenticated/crm/contatos'
+    | '/_authenticated/crm/pipeline'
+    | '/_authenticated/crm/tarefas'
     | '/api/fila/externo'
     | '/api/fila/historico'
     | '/api/fila/proximo'
@@ -795,11 +916,14 @@ export interface FileRouteTypes {
     | '/app/comissoes/a-pagar'
     | '/app/comissoes/historico'
     | '/_authenticated/base-conhecimento/'
+    | '/_authenticated/crm/'
     | '/_authenticated/base-conhecimento/$area/$artigo'
     | '/_authenticated/base-conhecimento/$area/chat'
     | '/_authenticated/base-conhecimento/$area/painel'
     | '/_authenticated/base-conhecimento/$area/templates'
     | '/_authenticated/base-conhecimento/$area/trilha'
+    | '/_authenticated/crm/configuracoes/$cadastro'
+    | '/_authenticated/crm/configuracoes/horario'
     | '/api/fila/plantoes/$id'
     | '/api/fila/vendedores/$id'
     | '/api/public/clube/inscricao'
@@ -818,6 +942,7 @@ export interface FileRouteTypes {
     | '/api/public/webhooks/hqrentals'
     | '/api/public/webhooks/pesquisa-resposta'
     | '/_authenticated/base-conhecimento/$area/'
+    | '/_authenticated/crm/configuracoes/'
     | '/api/fila/plantoes/'
     | '/api/fila/vendedores/'
   fileRoutesById: FileRoutesById
@@ -951,6 +1076,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedConfiguracoesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/crm': {
+      id: '/_authenticated/crm'
+      path: '/crm'
+      fullPath: '/crm'
+      preLoaderRoute: typeof AuthenticatedCrmRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/fila-leads': {
       id: '/_authenticated/fila-leads'
       path: '/fila-leads'
@@ -1041,6 +1173,48 @@ declare module '@tanstack/react-router' {
       fullPath: '/base-conhecimento/admin'
       preLoaderRoute: typeof AuthenticatedBaseConhecimentoAdminRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/crm/': {
+      id: '/_authenticated/crm/'
+      path: '/'
+      fullPath: '/crm/'
+      preLoaderRoute: typeof AuthenticatedCrmIndexRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
+    }
+    '/_authenticated/crm/atendimento': {
+      id: '/_authenticated/crm/atendimento'
+      path: '/atendimento'
+      fullPath: '/crm/atendimento'
+      preLoaderRoute: typeof AuthenticatedCrmAtendimentoRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
+    }
+    '/_authenticated/crm/consulta': {
+      id: '/_authenticated/crm/consulta'
+      path: '/consulta'
+      fullPath: '/crm/consulta'
+      preLoaderRoute: typeof AuthenticatedCrmConsultaRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
+    }
+    '/_authenticated/crm/contatos': {
+      id: '/_authenticated/crm/contatos'
+      path: '/contatos'
+      fullPath: '/crm/contatos'
+      preLoaderRoute: typeof AuthenticatedCrmContatosRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
+    }
+    '/_authenticated/crm/pipeline': {
+      id: '/_authenticated/crm/pipeline'
+      path: '/pipeline'
+      fullPath: '/crm/pipeline'
+      preLoaderRoute: typeof AuthenticatedCrmPipelineRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
+    }
+    '/_authenticated/crm/tarefas': {
+      id: '/_authenticated/crm/tarefas'
+      path: '/tarefas'
+      fullPath: '/crm/tarefas'
+      preLoaderRoute: typeof AuthenticatedCrmTarefasRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
     }
     '/api/fila/externo': {
       id: '/api/fila/externo'
@@ -1196,6 +1370,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedBaseConhecimentoAreaTrilhaRouteImport
       parentRoute: typeof AuthenticatedBaseConhecimentoAreaRoute
     }
+    '/_authenticated/crm/configuracoes/': {
+      id: '/_authenticated/crm/configuracoes/'
+      path: '/configuracoes'
+      fullPath: '/crm/configuracoes/'
+      preLoaderRoute: typeof AuthenticatedCrmConfiguracoesIndexRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
+    }
+    '/_authenticated/crm/configuracoes/$cadastro': {
+      id: '/_authenticated/crm/configuracoes/$cadastro'
+      path: '/configuracoes/$cadastro'
+      fullPath: '/crm/configuracoes/$cadastro'
+      preLoaderRoute: typeof AuthenticatedCrmConfiguracoesCadastroRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
+    }
+    '/_authenticated/crm/configuracoes/horario': {
+      id: '/_authenticated/crm/configuracoes/horario'
+      path: '/configuracoes/horario'
+      fullPath: '/crm/configuracoes/horario'
+      preLoaderRoute: typeof AuthenticatedCrmConfiguracoesHorarioRouteImport
+      parentRoute: typeof AuthenticatedCrmRoute
+    }
     '/api/fila/plantoes/': {
       id: '/api/fila/plantoes/'
       path: '/api/fila/plantoes'
@@ -1332,6 +1527,36 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AuthenticatedCrmRouteChildren {
+  AuthenticatedCrmAtendimentoRoute: typeof AuthenticatedCrmAtendimentoRoute
+  AuthenticatedCrmConsultaRoute: typeof AuthenticatedCrmConsultaRoute
+  AuthenticatedCrmContatosRoute: typeof AuthenticatedCrmContatosRoute
+  AuthenticatedCrmPipelineRoute: typeof AuthenticatedCrmPipelineRoute
+  AuthenticatedCrmTarefasRoute: typeof AuthenticatedCrmTarefasRoute
+  AuthenticatedCrmIndexRoute: typeof AuthenticatedCrmIndexRoute
+  AuthenticatedCrmConfiguracoesCadastroRoute: typeof AuthenticatedCrmConfiguracoesCadastroRoute
+  AuthenticatedCrmConfiguracoesHorarioRoute: typeof AuthenticatedCrmConfiguracoesHorarioRoute
+  AuthenticatedCrmConfiguracoesIndexRoute: typeof AuthenticatedCrmConfiguracoesIndexRoute
+}
+
+const AuthenticatedCrmRouteChildren: AuthenticatedCrmRouteChildren = {
+  AuthenticatedCrmAtendimentoRoute: AuthenticatedCrmAtendimentoRoute,
+  AuthenticatedCrmConsultaRoute: AuthenticatedCrmConsultaRoute,
+  AuthenticatedCrmContatosRoute: AuthenticatedCrmContatosRoute,
+  AuthenticatedCrmPipelineRoute: AuthenticatedCrmPipelineRoute,
+  AuthenticatedCrmTarefasRoute: AuthenticatedCrmTarefasRoute,
+  AuthenticatedCrmIndexRoute: AuthenticatedCrmIndexRoute,
+  AuthenticatedCrmConfiguracoesCadastroRoute:
+    AuthenticatedCrmConfiguracoesCadastroRoute,
+  AuthenticatedCrmConfiguracoesHorarioRoute:
+    AuthenticatedCrmConfiguracoesHorarioRoute,
+  AuthenticatedCrmConfiguracoesIndexRoute:
+    AuthenticatedCrmConfiguracoesIndexRoute,
+}
+
+const AuthenticatedCrmRouteWithChildren =
+  AuthenticatedCrmRoute._addFileChildren(AuthenticatedCrmRouteChildren)
+
 interface AuthenticatedBaseConhecimentoAreaRouteChildren {
   AuthenticatedBaseConhecimentoAreaArtigoRoute: typeof AuthenticatedBaseConhecimentoAreaArtigoRoute
   AuthenticatedBaseConhecimentoAreaChatRoute: typeof AuthenticatedBaseConhecimentoAreaChatRoute
@@ -1365,6 +1590,7 @@ const AuthenticatedBaseConhecimentoAreaRouteWithChildren =
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedComercialRoute: typeof AuthenticatedComercialRoute
   AuthenticatedConfiguracoesRoute: typeof AuthenticatedConfiguracoesRoute
+  AuthenticatedCrmRoute: typeof AuthenticatedCrmRouteWithChildren
   AuthenticatedFilaLeadsRoute: typeof AuthenticatedFilaLeadsRoute
   AuthenticatedFrotaRoute: typeof AuthenticatedFrotaRoute
   AuthenticatedOrcClubeRoute: typeof AuthenticatedOrcClubeRoute
@@ -1380,6 +1606,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedComercialRoute: AuthenticatedComercialRoute,
   AuthenticatedConfiguracoesRoute: AuthenticatedConfiguracoesRoute,
+  AuthenticatedCrmRoute: AuthenticatedCrmRouteWithChildren,
   AuthenticatedFilaLeadsRoute: AuthenticatedFilaLeadsRoute,
   AuthenticatedFrotaRoute: AuthenticatedFrotaRoute,
   AuthenticatedOrcClubeRoute: AuthenticatedOrcClubeRoute,
