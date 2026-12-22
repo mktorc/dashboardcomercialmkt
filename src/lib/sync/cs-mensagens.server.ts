@@ -25,6 +25,8 @@ export const podeEnviar = (
 const INCERTO = "INCERTO: tempo esgotado no envio, pode ter saído";
 /** Canal Campanha Hispana: atende em espanhol e as mensagens só existem em português (22/12). */
 const CONEXAO_HISPANA = 93;
+/** Contatos sem card no funil que também recebem a mensagem da nota 5 (teste da Thayanne, 22/12). */
+const CONTATOS_TESTE_NPS5 = [276965];
 const PULADO_ESPANHOL = "pulado: canal hispano (mensagem só em português)";
 export const resultadoDe = (erro: string | null) =>
   erro && erro !== INCERTO && erro !== PULADO_ESPANHOL ? "erro" : "ok";
@@ -182,7 +184,11 @@ export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
     .in("status", ["open", "won"])
     .gte("updated_at", desde);
   if (error) return { ok: false, resumo: { erro: error.message } };
-  const ids = new Set([...(cards ?? []).map((r) => String(r.opportunity_id)), ...testes]);
+  const ids = new Set([
+    ...(cards ?? []).map((r) => String(r.opportunity_id)),
+    ...testes,
+    ...CONTATOS_TESTE_NPS5.map((x) => `contato-${x}`),
+  ]);
 
   const { data: feitosRows, error: feitosErr } = await db
     .from("cs_automacao_log")
@@ -199,9 +205,17 @@ export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
   let erros = 0;
   for (const id of ids) {
     if (feitos.has(id)) continue;
-    const r = await fetch(`${c.base}/opportunity/${id}`, { headers: c.headers, ...tempo() });
+    const contatoTeste = id.startsWith("contato-") ? id.slice(8) : null;
+    const r = await fetch(
+      contatoTeste ? `${c.base}/contacts/${contatoTeste}` : `${c.base}/opportunity/${id}`,
+      { headers: c.headers, ...tempo() },
+    );
     if (!r.ok) continue;
-    const o = (await r.json()) as Obj;
+    const lido = (await r.json()) as Obj;
+    // Contato de teste sem card: monta o mesmo formato do card.
+    const o: Obj = contatoTeste
+      ? { contactId: lido["id"], contact: lido, name: lido["name"], pipelineStepId: null }
+      : lido;
     const contactId = Number(o["contactId"]);
     if (!contactId || contatosVistos.has(String(contactId))) continue;
     contatosVistos.add(String(contactId));
@@ -220,7 +234,7 @@ export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
     lidos++;
     const n = notaCinco(((await h.json()) as { messages?: Obj[] }).messages ?? []);
     if (!n || !nps5Devida(Date.now(), n)) continue;
-    if (!podeEnviar(cfg, testes, id)) continue;
+    if (!contatoTeste && !podeEnviar(cfg, testes, id)) continue;
     const nome = String((o["contact"] as Obj | undefined)?.["name"] ?? o["name"] ?? "");
     const erro = await enviarAoContato(
       c,
@@ -236,7 +250,7 @@ export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
     const { error: logErr } = await db.from("cs_automacao_log").insert({
       opportunity_id: id,
       nome: String(o["name"] ?? ""),
-      de_etapa: Number(o["pipelineStepId"]),
+      de_etapa: o["pipelineStepId"] == null ? null : Number(o["pipelineStepId"]),
       para_etapa: 13,
       para_status: `msg_${MSG_NPS5}`,
       modo: cfg.modo_teste ? "teste" : "real",
