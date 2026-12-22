@@ -1,0 +1,30 @@
+name: CS — ORC Clube após nota 5 (ClickMassa)
+
+on:
+  # Disparado a cada 10 min pelo pg_cron do Supabase (sql-para-gravar/cron_cs_nps5.sql): a mensagem
+  # só pode sair entre 23 h e 24 h depois da nota, e o agendador do GitHub atrasa/pula rodadas.
+  # O schedule abaixo fica só de reserva.
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: cs-nps5
+  cancel-in-progress: false
+
+jobs:
+  nps5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CLICKMASSA_BASE_URL: ${{ secrets.CLICKMASSA_BASE_URL }}
+      CLICKMASSA_EMAIL: ${{ secrets.CLICKMASSA_EMAIL }}
+      CLICKMASSA_PASSWORD: ${{ secrets.CLICKMASSA_PASSWORD }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - name: Mensagem do ORC Clube 23 h depois da nota 5
+        run: bun scripts/sync/cs-nps5.ts
