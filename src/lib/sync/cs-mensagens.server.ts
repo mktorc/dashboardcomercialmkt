@@ -66,6 +66,7 @@ export async function enviarAoContato(
   contactId: number,
   nomeContato: string,
   m: { template: string } | { texto: string },
+  numero?: string | null,
 ): Promise<string | null> {
   let enviando = false;
   try {
@@ -114,6 +115,7 @@ export async function enviarAoContato(
       headers: { ...c.headers, "Content-Type": "application/json" },
       body: JSON.stringify({
         contactId,
+        number: (t["contact"] as Obj | undefined)?.["number"] ?? numero,
         isActiveDemand: true,
         channel: t["channel"] ?? "waba",
         status: "open",
@@ -215,9 +217,15 @@ export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
     if (!n || !nps5Devida(Date.now(), n)) continue;
     if (!podeEnviar(cfg, testes, id)) continue;
     const nome = String((o["contact"] as Obj | undefined)?.["name"] ?? o["name"] ?? "");
-    const erro = await enviarAoContato(c, contactId, nome, {
-      texto: TEXTO_NPS5(primeiroNome(nome)),
-    });
+    const erro = await enviarAoContato(
+      c,
+      contactId,
+      nome,
+      {
+        texto: TEXTO_NPS5(primeiroNome(nome)),
+      },
+      String((o["contact"] as Obj | undefined)?.["number"] ?? ""),
+    );
     if (resultadoDe(erro) === "erro") erros++;
     else enviados++;
     const { error: logErr } = await db.from("cs_automacao_log").insert({

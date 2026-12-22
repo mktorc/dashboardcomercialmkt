@@ -408,6 +408,7 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
         Number(l.o["contactId"]),
         String(contato?.["name"] ?? l.o["name"] ?? ""),
         { template: tpl },
+        String(contato?.["number"] ?? ""),
       );
       if (resultadoDe(erro) === "erro") errosMensagem++;
       else mensagens++;
