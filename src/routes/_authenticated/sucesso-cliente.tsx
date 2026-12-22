@@ -118,9 +118,11 @@ const etapa = (n: number | null, status?: string | null) =>
     ? "Ganho"
     : status === "encerrado"
       ? "Atendimento encerrado (pesquisa)"
-      : n == null
-        ? "—"
-        : (NOME_ETAPA[n] ?? `Etapa ${n}`);
+      : status?.startsWith("msg_")
+        ? `Mensagem ${status === "msg_nps5" ? "ORC Clube (nota 5)" : status.slice(4)}`
+        : n == null
+          ? "—"
+          : (NOME_ETAPA[n] ?? `Etapa ${n}`);
 
 const PENDENCIAS: Record<string, string> = {
   sem_data: "Sem data de entrega",

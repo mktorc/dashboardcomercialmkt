@@ -9,6 +9,11 @@ import {
   lerHora,
   momento,
   type Card,
+  MSG_10D,
+  MSG_72H,
+  notaCinco,
+  nps5Devida,
+  templatesDevidos,
 } from "./sucesso-cliente";
 
 const cfg = { previaDiasAntes: 7, ganhoDiasAposConcluida: 3 };
@@ -176,5 +181,40 @@ describe("agoraOrlando", () => {
 describe("hojeOrlando", () => {
   it("usa o fuso de Orlando", () => {
     expect(hojeOrlando(new Date("2026-12-10T03:00:00Z"))).toBe("2026-12-09");
+  });
+});
+
+describe("mensagens do CS", () => {
+  const e = momento("2026-12-10", 14 * 60);
+  it("72h: só na janela de 24 h depois do prazo e com o carro ainda na rua", () => {
+    expect(templatesDevidos(e + 71 * 60, e, null)).toEqual([]);
+    expect(templatesDevidos(e + 72 * 60, e, null)).toEqual([MSG_72H]);
+    expect(templatesDevidos(e + 97 * 60, e, null)).toEqual([]);
+    expect(templatesDevidos(e + 72 * 60, e, e + 48 * 60)).toEqual([]); // já devolveu
+  });
+  it("10D: 10 dias depois da devolução", () => {
+    const r = e + 5 * 1440;
+    expect(templatesDevidos(r + 10 * 1440 + 60, e, r)).toEqual([MSG_10D]);
+    expect(templatesDevidos(r + 9 * 1440, e, r)).toEqual([]);
+  });
+  it("nota 5: acha o pedido do Google (só sai com 5) e respeita a janela", () => {
+    const msgs = [
+      { fromMe: true, body: "Avalie de 1 a 5, onde:", createdAt: "2026-12-17T14:49:02Z" },
+      { fromMe: false, body: " 5 ", createdAt: "2026-12-17T16:53:43Z" },
+      {
+        fromMe: true,
+        body: "Ficamos muito felizes em saber que você…",
+        createdAt: "2026-12-17T16:53:44Z",
+      },
+    ];
+    const n = notaCinco(msgs)!;
+    expect(n.nota5Em).toBe(Date.parse("2026-12-17T16:53:44Z"));
+    expect(nps5Devida(n.nota5Em + 22 * 3_600_000, n)).toBe(false);
+    expect(nps5Devida(n.nota5Em + 23 * 3_600_000 + 60_000, n)).toBe(true);
+    expect(nps5Devida(n.nota5Em + 23 * 3_600_000 + 55 * 60_000, n)).toBe(false); // janela fechando
+    expect(notaCinco(msgs.slice(0, 2))).toBeNull();
+    // cliente voltou a escrever (janela aberta), mas a nota é de 2 dias atrás: não manda
+    const depois = [...msgs, { fromMe: false, body: "oi", createdAt: "2026-12-19T15:00:00Z" }];
+    expect(nps5Devida(Date.parse("2026-12-19T16:00:00Z"), notaCinco(depois)!)).toBe(false);
   });
 });

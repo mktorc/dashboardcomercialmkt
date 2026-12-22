@@ -1,0 +1,238 @@
+import { randomUUID } from "crypto";
+import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { MSG_NPS5, notaCinco, nps5Devida, primeiroNome, TEXTO_NPS5 } from "@/lib/sucesso-cliente";
+
+// Mensagens da automação do Sucesso do Cliente (pedido do CS em 22/12/2026), com as mesmas chamadas
+// da tela do ClickMassa: atendimento aberto → POST /messages/{id}; senão abre um no departamento
+// Sucesso do Cliente (8) com POST /tickets já levando a mensagem.
+
+type Obj = Record<string, unknown>;
+type Ctx = { base: string; headers: Record<string, string>; token: string };
+const FILA_CS = 8;
+/** Trava própria das mensagens: true = só os cards de teste (cs_automacao_config.teste_opportunity_ids). */
+export const MENSAGENS_SO_TESTE = true;
+const tempo = (ms = 20_000) => ({ signal: AbortSignal.timeout(ms) });
+
+/** Pode mandar a este card agora? Com a trava, só cards de teste; sem ela, segue a automação do CS. */
+export const podeEnviar = (
+  cfg: { ativo: boolean; modo_teste: boolean },
+  testes: Set<string>,
+  id: string,
+) => (MENSAGENS_SO_TESTE ? testes.has(id) : cfg.ativo && (!cfg.modo_teste || testes.has(id)));
+
+/** Envio que estourou o tempo pode ter saído: conta como feito (melhor não mandar duas vezes). */
+const INCERTO = "INCERTO: tempo esgotado no envio, pode ter saído";
+export const resultadoDe = (erro: string | null) => (erro && erro !== INCERTO ? "erro" : "ok");
+
+const userIdDoToken = (token: string) => {
+  const id = Number(
+    (JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString() || "{}") as Obj)[
+      "id"
+    ],
+  );
+  return Number.isFinite(id) ? id : null;
+};
+
+/** Template aprovado com esse nome na conexão (cada conexão tem o seu hsmId). */
+const cacheTemplates = new Map<string, Obj[]>();
+async function acharTemplate(c: Ctx, nome: string, whatsappId: number): Promise<Obj | null> {
+  if (!cacheTemplates.has(c.base)) {
+    const todos: Obj[] = [];
+    for (let p = 1; p <= 40; p++) {
+      const r = await fetch(`${c.base}/templates?pageNumber=${p}`, {
+        headers: c.headers,
+        ...tempo(),
+      });
+      if (!r.ok) throw new Error(`templates HTTP ${r.status}`);
+      const d = (await r.json()) as { templates?: Obj[]; hasMore?: boolean };
+      todos.push(...(d.templates ?? []));
+      if (!d.hasMore) break;
+    }
+    cacheTemplates.set(c.base, todos);
+  }
+  return (
+    cacheTemplates
+      .get(c.base)!
+      .find(
+        (t) => t["name"] === nome && t["whatsappId"] === whatsappId && t["status"] === "APPROVED",
+      ) ?? null
+  );
+}
+
+/** Envia um template (com o primeiro nome em {{1}}) ou um texto livre ao contato. */
+export async function enviarAoContato(
+  c: Ctx,
+  contactId: number,
+  nomeContato: string,
+  m: { template: string } | { texto: string },
+): Promise<string | null> {
+  let enviando = false;
+  try {
+    const r = await fetch(`${c.base}/tickets/${contactId}/lastTicket`, {
+      headers: c.headers,
+      ...tempo(),
+    });
+    if (!r.ok) return `lastTicket HTTP ${r.status}`;
+    const t = ((await r.json()) ?? {}) as Obj;
+    const whatsappId = Number(t["whatsappId"]);
+    if (!t["id"] || !Number.isFinite(whatsappId))
+      return "contato sem atendimento anterior (sem conexão)";
+
+    const nome = primeiroNome(nomeContato);
+    let msg: Obj = { read: 1, fromMe: true, mediaUrl: "", idFront: randomUUID() };
+    if ("template" in m) {
+      const tpl = await acharTemplate(c, m.template, whatsappId);
+      if (!tpl) return `template ${m.template} não aprovado na conexão ${whatsappId}`;
+      const corpo = ((tpl["components"] as Obj[]) ?? []).find((x) => x["type"] === "BODY");
+      msg = {
+        ...msg,
+        body: String(corpo?.["text"] ?? "").replace("{{1}}", nome),
+        templateId: tpl["hsmId"],
+        params: [nome],
+        templateMediaId: tpl["templateMediaId"] ?? null,
+        typeTemplate: tpl["templateType"] ?? null,
+      };
+    } else msg = { ...msg, body: m.texto };
+
+    enviando = true;
+    const post = async (ticketId: unknown) => {
+      const p = await fetch(`${c.base}/messages/${ticketId}`, {
+        method: "POST",
+        headers: { ...c.headers, "Content-Type": "application/json" },
+        body: JSON.stringify(msg),
+        signal: AbortSignal.timeout(60_000),
+      });
+      return p.ok
+        ? null
+        : `messages HTTP ${p.status}: ${(await p.text().catch(() => "")).slice(0, 200)}`;
+    };
+    if (t["status"] === "open" || t["status"] === "pending") return await post(t["id"]);
+
+    const novo = await fetch(`${c.base}/tickets`, {
+      method: "POST",
+      headers: { ...c.headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contactId,
+        isActiveDemand: true,
+        channel: t["channel"] ?? "waba",
+        status: "open",
+        whatsappId,
+        queueId: FILA_CS,
+        userId: userIdDoToken(c.token),
+        templateCustomMedia: null,
+        ...msg,
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (novo.ok) return null;
+    // 409: já há atendimento aberto (aberto entre a leitura e agora); manda nele.
+    const txt = await novo.text().catch(() => "");
+    if (novo.status === 409) {
+      try {
+        const err = JSON.parse((JSON.parse(txt) as Obj)["error"] as string) as Obj;
+        if (err["id"]) return await post(err["id"]);
+      } catch {
+        /* cai no erro abaixo */
+      }
+    }
+    return `tickets HTTP ${novo.status}: ${txt.slice(0, 200)}`;
+  } catch (e) {
+    if (e instanceof Error && e.name === "TimeoutError" && enviando) return INCERTO;
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+export async function ctxClickMassa(): Promise<Ctx> {
+  const token = await getClickMassaToken();
+  return {
+    base: clickMassaBase(),
+    token,
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+  };
+}
+
+/**
+ * Nota 5 na pesquisa → 23 h depois, mensagem do ORC Clube (texto livre: a janela ainda está aberta).
+ * Roda a cada 15 min (a janela entre 23 h e 24 h é curta). Candidatos: cards em Reserva concluída
+ * (abertos ou ganhos) mexidos nos últimos 7 dias. Uma vez por card. Ver MENSAGENS_SO_TESTE.
+ */
+export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
+  const db = supabaseAdmin as unknown as import("@supabase/supabase-js").SupabaseClient;
+  const { data: cfg } = await db
+    .from("cs_automacao_config")
+    .select("ativo, modo_teste, teste_opportunity_ids")
+    .eq("id", 1)
+    .single();
+  if (!cfg) return { ok: false, resumo: { erro: "cs_automacao_config sem linha" } };
+  const testes = new Set(((cfg.teste_opportunity_ids as number[]) ?? []).map(String));
+
+  const desde = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { data: cards, error } = await db
+    .from("crm_opportunities")
+    .select("opportunity_id")
+    .eq("pipeline_step_id", 13)
+    .in("status", ["open", "won"])
+    .gte("updated_at", desde);
+  if (error) return { ok: false, resumo: { erro: error.message } };
+  const ids = new Set([...(cards ?? []).map((r) => String(r.opportunity_id)), ...testes]);
+
+  const { data: feitosRows, error: feitosErr } = await db
+    .from("cs_automacao_log")
+    .select("opportunity_id")
+    .eq("para_status", `msg_${MSG_NPS5}`)
+    .eq("resultado", "ok");
+  if (feitosErr) return { ok: false, resumo: { erro: `cs_automacao_log: ${feitosErr.message}` } };
+  const feitos = new Set((feitosRows ?? []).map((r) => String(r.opportunity_id)));
+
+  const c = await ctxClickMassa();
+  const contatosVistos = new Set<string>();
+  let lidos = 0;
+  let enviados = 0;
+  let erros = 0;
+  for (const id of ids) {
+    if (feitos.has(id)) continue;
+    const r = await fetch(`${c.base}/opportunity/${id}`, { headers: c.headers, ...tempo() });
+    if (!r.ok) continue;
+    const o = (await r.json()) as Obj;
+    const contactId = Number(o["contactId"]);
+    if (!contactId || contatosVistos.has(String(contactId))) continue;
+    contatosVistos.add(String(contactId));
+    const lt = await fetch(`${c.base}/tickets/${contactId}/lastTicket`, {
+      headers: c.headers,
+      ...tempo(),
+    });
+    if (!lt.ok) continue;
+    const t = ((await lt.json()) ?? {}) as Obj;
+    if (!t["id"]) continue;
+    const h = await fetch(`${c.base}/messages/${t["id"]}?contactId=${contactId}&pageNumber=1`, {
+      headers: c.headers,
+      ...tempo(),
+    });
+    if (!h.ok) continue;
+    lidos++;
+    const n = notaCinco(((await h.json()) as { messages?: Obj[] }).messages ?? []);
+    if (!n || !nps5Devida(Date.now(), n)) continue;
+    if (!podeEnviar(cfg, testes, id)) continue;
+    const nome = String((o["contact"] as Obj | undefined)?.["name"] ?? o["name"] ?? "");
+    const erro = await enviarAoContato(c, contactId, nome, {
+      texto: TEXTO_NPS5(primeiroNome(nome)),
+    });
+    if (resultadoDe(erro) === "erro") erros++;
+    else enviados++;
+    const { error: logErr } = await db.from("cs_automacao_log").insert({
+      opportunity_id: id,
+      nome: String(o["name"] ?? ""),
+      de_etapa: Number(o["pipelineStepId"]),
+      para_etapa: 13,
+      para_status: `msg_${MSG_NPS5}`,
+      modo: cfg.modo_teste ? "teste" : "real",
+      resultado: resultadoDe(erro),
+      erro,
+    });
+    // Sem o registro, a próxima rodada mandaria de novo: para tudo.
+    if (logErr)
+      return { ok: false, resumo: { erro: `cs_automacao_log (card ${id}): ${logErr.message}` } };
+  }
+  return { ok: erros === 0, resumo: { candidatos: ids.size, lidos, enviados, erros } };
+}

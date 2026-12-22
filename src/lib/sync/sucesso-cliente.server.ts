@@ -4,11 +4,18 @@ import {
   agoraOrlando,
   campo,
   decidir,
+  diaNum,
+  HORA_PADRAO,
   hojeOrlando,
+  lerDia,
+  lerHora,
   momento,
+  numDia,
   PRAZOS,
+  templatesDevidos,
   type Decisao,
 } from "@/lib/sucesso-cliente";
+import { enviarAoContato, podeEnviar, resultadoDe } from "@/lib/sync/cs-mensagens.server";
 
 // Automação do funil Sucesso do Cliente. Roda no GitHub Actions depois da sincronização de
 // oportunidades (scripts/sync/sucesso-cliente.ts), sem gastar o CPU da Vercel.
@@ -125,6 +132,17 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
     if (error) return { ok: false, resumo: { erro: error.message } };
     (data ?? []).forEach((r) => ids.add(String(r.opportunity_id)));
     if ((data ?? []).length < 1000) break;
+  }
+  // Ganhos recentes em Concluída: só para o template de 10 dias depois da devolução.
+  {
+    const { data, error } = await db
+      .from("crm_opportunities")
+      .select("opportunity_id")
+      .eq("status", "won")
+      .eq("pipeline_step_id", 13)
+      .gte("updated_at", new Date(Date.now() - 20 * 86_400_000).toISOString());
+    if (error) return { ok: false, resumo: { erro: error.message } };
+    (data ?? []).forEach((r) => ids.add(String(r.opportunity_id)));
   }
 
   const base = clickMassaBase();
@@ -346,6 +364,73 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
       };
   }
 
+  // Templates do CS (22/12): 72 h depois da entrega (cs_72h_chegada) e 10 dias depois da devolução
+  // (cs_10d_finalizar). Uma vez por card, de dia em Orlando. Contato com outro card aberto no funil
+  // fica de fora (as datas do contato podem ser da outra viagem).
+  const msgFeitas = new Set<string>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db
+      .from("cs_automacao_log")
+      .select("opportunity_id, para_status")
+      .like("para_status", "msg_%")
+      .eq("resultado", "ok")
+      .range(from, from + 999);
+    if (error) return { ok: false, resumo: { erro: `cs_automacao_log: ${error.message}` } };
+    (data ?? []).forEach((r) => msgFeitas.add(`${r.opportunity_id}|${r.para_status}`));
+    if ((data ?? []).length < 1000) break;
+  }
+  let mensagens = 0;
+  let errosMensagem = 0;
+  for (const l of linhas) {
+    const id = String(l.o["id"]);
+    const etapa = Number(l.o["pipelineStepId"]);
+    const aberto = l.o["status"] === "open";
+    const ganho = l.o["status"] === "won" && etapa === 13;
+    if (!(aberto && etapa >= 8 && etapa <= 13) && !ganho) continue;
+    if ((abertosPorContato.get(String(l.o["contactId"])) ?? 0) > (aberto ? 1 : 0)) continue;
+    if (!l.entregaRaw) continue;
+    const criado = String(l.o["createdAt"] ?? "").slice(0, 10) || hoje;
+    const ent = lerDia(l.entregaRaw, numDia(diaNum(criado) - 7));
+    if (!ent) continue;
+    const ret = l.retornoRaw ? lerDia(l.retornoRaw, ent) : null;
+    if (ret && (diaNum(ret) < diaNum(ent) || diaNum(ret) - diaNum(ent) > 120)) continue;
+    const devidos = templatesDevidos(
+      agora,
+      momento(ent, lerHora(l.entregaRaw) ?? HORA_PADRAO),
+      ret ? momento(ret, lerHora(l.retornoRaw) ?? HORA_PADRAO) : null,
+    );
+    for (const tpl of devidos) {
+      if (msgFeitas.has(`${id}|msg_${tpl}`)) continue;
+      if (!podeEnviar(cfg, testes, id) || !horarioComercial) continue;
+      const contato = l.o["contact"] as Obj | undefined;
+      const erro = await enviarAoContato(
+        { base, headers, token },
+        Number(l.o["contactId"]),
+        String(contato?.["name"] ?? l.o["name"] ?? ""),
+        { template: tpl },
+      );
+      if (resultadoDe(erro) === "erro") errosMensagem++;
+      else mensagens++;
+      const { error: logErr } = await db.from("cs_automacao_log").insert({
+        opportunity_id: id,
+        nome: String(l.o["name"] ?? ""),
+        de_etapa: etapa,
+        para_etapa: etapa,
+        para_status: `msg_${tpl}`,
+        entrega: ent,
+        retorno: ret,
+        modo: cfg.modo_teste ? "teste" : "real",
+        resultado: resultadoDe(erro),
+        erro,
+      });
+      if (logErr)
+        return {
+          ok: false,
+          resumo: { erro: `cs_automacao_log (mensagem ${tpl} do card ${id}): ${logErr.message}` },
+        };
+    }
+  }
+
   // Foto de agora para a tela (substitui a anterior).
   const agoraIso = new Date().toISOString();
   const previa = linhas
@@ -388,11 +473,13 @@ export async function rodarAutomacaoSucessoCliente(): Promise<{ ok: boolean; res
     encerrados,
     semAtendimentoAberto,
     errosEncerrar,
+    mensagens,
+    errosMensagem,
     ...contagem,
   };
   await db
     .from("cs_automacao_config")
     .update({ ultima_execucao: agoraIso, ultimo_resumo: resumo })
     .eq("id", 1);
-  return { ok: errosMover === 0 && errosEncerrar === 0, resumo };
+  return { ok: errosMover === 0 && errosEncerrar === 0 && errosMensagem === 0, resumo };
 }

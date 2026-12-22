@@ -27,3 +27,6 @@ jobs:
       - run: bun install --ignore-scripts
       - name: Pesquisa do Comercial (desligada = só simula)
         run: bun scripts/sync/pesquisa-comercial.ts
+      - name: CS — mensagem do ORC Clube 23 h depois da nota 5
+        if: always()
+        run: bun scripts/sync/cs-nps5.ts

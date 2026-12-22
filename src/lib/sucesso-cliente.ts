@@ -339,3 +339,60 @@ export function decidir(card: Card, agora: number, corte: string, cfg: Config): 
     statusAlvo: null,
   };
 }
+
+/** Mensagens da automação (pedido do CS em 22/12/2026). */
+export const MSG_72H = "cs_72h_chegada"; // template: 72 h depois da entrega do carro
+export const MSG_10D = "cs_10d_finalizar"; // template: 10 dias depois da devolução
+export const MSG_NPS5 = "nps5"; // texto livre: 23 h depois de o cliente dar nota 5 (janela aberta)
+
+export const TEXTO_NPS5 = (nome: string) =>
+  `Oi, ${nome}! Aqui é o time de Customer Success da ORC. Esperamos que a sua viagem tenha sido incrível\n` +
+  `Se você gostou da experiência, que tal indicar quem você gosta? No ORC Clube, cada amigo que fechar locação com a ORC rende prêmios para você usar nas próximas locações.\n` +
+  `Veja como participar e se inscreva: https://orc-clube.pages.dev/\n\n` +
+  `Obrigado por viajar com a ORC!`;
+
+/** Primeiro nome do contato, para {{1}} e para o texto. */
+export const primeiroNome = (nome: string | null | undefined) =>
+  (nome ?? "").trim().split(/\s+/)[0] || "tudo bem";
+
+/**
+ * Templates que vencem agora para um card (momentos em relógio de Orlando). Cada um tem 24 h para
+ * sair depois do prazo: passou disso, não manda atrasado.
+ *  72h: entrega + 72 h, se o carro ainda não foi devolvido. 10D: devolução + 10 dias.
+ */
+export function templatesDevidos(agora: number, entrega: number, retorno: number | null): string[] {
+  const devido = (t: number) => agora >= t && agora < t + 1440;
+  const out: string[] = [];
+  const t72 = entrega + 72 * 60;
+  if (devido(t72) && (retorno == null || retorno > t72)) out.push(MSG_72H);
+  if (retorno != null && devido(retorno + 10 * 1440)) out.push(MSG_10D);
+  return out;
+}
+
+type Msg = { fromMe?: boolean; body?: string | null; createdAt?: string };
+
+/**
+ * Nota 5 na pesquisa de satisfação (fluxo 72, em português): só com 5 o fluxo responde "Ficamos muito
+ * felizes…" pedindo a avaliação no Google (essa resposta é a decisão do fluxo; sai no mesmo segundo
+ * da nota). Devolve quando saiu (ms) e a última mensagem do cliente (a janela de 24 h do WhatsApp
+ * conta dela); null se não houver.
+ */
+export function notaCinco(msgs: Msg[]): { nota5Em: number; ultimaDoCliente: number } | null {
+  const t = (m: Msg) => Date.parse(m.createdAt ?? "");
+  const google = msgs
+    .filter((m) => m.fromMe && /^ficamos muito felizes em saber/i.test((m.body ?? "").trim()))
+    .map(t)
+    .filter((x) => !isNaN(x));
+  const cliente = msgs
+    .filter((m) => !m.fromMe)
+    .map(t)
+    .filter((x) => !isNaN(x));
+  if (!google.length || !cliente.length) return null;
+  return { nota5Em: Math.max(...google), ultimaDoCliente: Math.max(...cliente) };
+}
+
+/** A mensagem da nota 5 sai 23 h depois da nota, só com a janela de 24 h ainda aberta (folga de 10 min). */
+export const nps5Devida = (agoraMs: number, n: { nota5Em: number; ultimaDoCliente: number }) =>
+  agoraMs >= n.nota5Em + 23 * 3_600_000 &&
+  agoraMs < n.nota5Em + 24 * 3_600_000 && // nunca atrasada (nota antiga não dispara)
+  agoraMs < n.ultimaDoCliente + 24 * 3_600_000 - 600_000;
