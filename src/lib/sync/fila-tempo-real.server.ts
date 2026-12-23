@@ -32,6 +32,7 @@ import {
 } from "@/lib/sync/fila-atribuicao.server";
 import { notaDatasPendentes, notaDicaAposTransferir } from "@/lib/sync/fila-nota-dica.server";
 import { toRow } from "@/lib/sync/clickmassa-opportunities.server";
+import { formasDoNumero } from "@/lib/fila-dois-canais";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
@@ -504,6 +505,11 @@ async function orcClube(out: { transferidos: string[]; erros: string[] }): Promi
       const lista = (vends ?? []) as { cm_user_id: number; nome: string }[];
       const dono = lista.find((x) => (c.wallets ?? []).some((w) => w.id === x.cm_user_id));
       let v: { cm_user_id: number; nome: string; motivo?: string } | undefined = dono;
+      // Indicado vai para o vendedor de quem indicou, fora do rodízio (pedido de 23/12).
+      const doIndicador = dono
+        ? undefined
+        : await vendedorDoIndicador(String(c["number"] ?? ""), lista);
+      v ??= doIndicador;
       if (!v) {
         const { data: esc, error: e1 } = await db.rpc("fila_escolher", { p_canal: null });
         if (e1) throw new Error(e1.message);
@@ -519,20 +525,53 @@ async function orcClube(out: { transferidos: string[]; erros: string[] }): Promi
         } catch (e) {
           out.erros.push(`ORC Clube ${id} carteira: ${e instanceof Error ? e.message : String(e)}`);
         }
-        const { error: e2 } = await db.rpc("fila_atribuido", {
-          p_cm_user_id: v.cm_user_id,
-          p_cm_contact_id: contactId || null,
-          p_nome: String(c["name"] ?? o["name"] ?? ""),
-          p_telefone: (c["number"] as string | undefined) ?? null,
-          p_motivo: v.motivo,
-          p_canal: null,
-        });
-        if (e2) out.erros.push(`ORC Clube ${id} histórico: ${e2.message}`);
+        if (!doIndicador) {
+          const { error: e2 } = await db.rpc("fila_atribuido", {
+            p_cm_user_id: v.cm_user_id,
+            p_cm_contact_id: contactId || null,
+            p_nome: String(c["name"] ?? o["name"] ?? ""),
+            p_telefone: (c["number"] as string | undefined) ?? null,
+            p_motivo: v.motivo,
+            p_canal: null,
+          });
+          if (e2) out.erros.push(`ORC Clube ${id} histórico: ${e2.message}`);
+        }
       }
       await db.from("crm_opportunities").update({ seller_name: v.nome }).eq("opportunity_id", id);
-      out.transferidos.push(`${String(c["name"] ?? id)} (ORC Clube) → ${v.nome}`);
+      out.transferidos.push(
+        `${String(c["name"] ?? id)} (ORC Clube${doIndicador ? ", vendedor de quem indicou" : ""}) → ${v.nome}`,
+      );
     } catch (e) {
       out.erros.push(`ORC Clube ${id}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+}
+
+/** Vendedor da fila de quem indicou: pela carteira do contato dele no ClickMassa, senão pelo
+ * dono do último atendimento. Sem achar, devolve undefined e o indicado vai para o rodízio. */
+async function vendedorDoIndicador(
+  numeroIndicado: string,
+  lista: { cm_user_id: number; nome: string }[],
+): Promise<{ cm_user_id: number; nome: string } | undefined> {
+  const formas = formasDoNumero(numeroIndicado);
+  if (!formas.length) return;
+  const { data } = await db
+    .from("clube_referrals")
+    .select("clube_participants(whatsapp)")
+    .in("telefone", formas)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  const p = (data?.[0] as { clube_participants?: { whatsapp?: string } } | undefined)
+    ?.clube_participants;
+  const zap = formasDoNumero(p?.whatsapp);
+  if (!zap.length) return;
+  const r = await cmGet<{
+    contacts?: { id: number; number?: string; wallets?: { id: number }[] }[];
+  }>(`/contacts/?searchParam=${(zap[0] ?? "").slice(-8)}&pageNumber=1`);
+  const ind = (r.contacts ?? []).find((x) => zap.some((f) => formasDoNumero(x.number).includes(f)));
+  if (!ind) return;
+  const porCarteira = lista.find((x) => (ind.wallets ?? []).some((w) => w.id === x.cm_user_id));
+  if (porCarteira) return porCarteira;
+  const t = await cmGet<{ userId?: number }>(`/tickets/${ind.id}/lastTicket`).catch(() => null);
+  return lista.find((x) => x.cm_user_id === Number(t?.userId));
 }
