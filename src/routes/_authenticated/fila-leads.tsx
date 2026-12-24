@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Clock, Info, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PlantaoTab } from "@/components/fila/PlantaoTab";
+import { PlantaoTab, type Receptor } from "@/components/fila/PlantaoTab";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -139,6 +139,10 @@ const REGRAS: [string, string][] = [
   [
     "Folga, férias ou atestado",
     "Tire o dia do expediente na aba Escala (ajustar, na linha do dia).",
+  ],
+  [
+    "Feriado ou data especial (aba Escala)",
+    "Nos horários cadastrados para a data, só quem está nela recebe, no lugar do expediente e do sobreaviso. Quem ligar a chave à mão também entra.",
   ],
   [
     "Ninguém no horário (noite, fim de semana)",
@@ -302,9 +306,12 @@ function ComoFunciona() {
 }
 
 // Frase curta embaixo do nome: o que está acontecendo e o que vem a seguir.
-function situacao(v: Vendedor, cobrindo = false): string {
-  if (!v.usar_horario)
+function situacao(v: Vendedor, cobrindo: boolean, especial: boolean, naFila: boolean): string {
+  if (!v.usar_horario && !especial)
     return v.ativo ? "Recebendo (sem horário programado)" : "Parado (sem horário programado)";
+  if (especial && !naFila && recebendo(v))
+    return "Hoje vale a data especial: fora da fila neste horário";
+  if (especial && naFila && !v.forcar_ativo) return "Recebendo agora pela data especial";
   if (v.forcar_ativo) return "Recebendo fora do horário até alguém desligar";
   if (recebendo(v)) return "Recebendo agora pelo horário programado";
   if (cobrindo) return "De plantão pela escala — desligar pausa até o próximo turno";
@@ -313,17 +320,14 @@ function situacao(v: Vendedor, cobrindo = false): string {
   return "Fora do horário — liga sozinho no próximo turno";
 }
 
-// Mesma ordem e regra da função SQL fila_proximo: ativo + dentro do horário programado;
-// quem nunca recebeu primeiro, depois o mais antigo.
-// Se ninguém está no horário, vale o plantão do momento (fila_plantao_ids, calculado no servidor);
-// sem plantão, a cobertura fora do expediente (sem pausa vigente). Igual a fila_cobertura_ids.
-const cobrindo = (v: Vendedor) =>
-  !!v.cobre_fora_expediente && !(v.pausado_ate && new Date(v.pausado_ate) > new Date());
-function ordenarFila(vs: Vendedor[], plantaoAgora: number[] = []) {
-  const normal = vs.filter(disponivel);
-  const plantao = vs.filter((v) => plantaoAgora.includes(v.id));
-  const lista = normal.length ? normal : plantao.length ? plantao : vs.filter(cobrindo);
-  return porVez(lista, "ultimo_lead_at");
+// Quem está na fila vem do servidor (SQL fila_receptores, a mesma regra que distribui os leads);
+// aqui só se ordena: quem nunca recebeu primeiro, depois o mais antigo.
+function ordenarFila(vs: Vendedor[], receptores: Receptor[]) {
+  const ids = new Set(receptores.map((r) => r.id));
+  return porVez(
+    vs.filter((v) => ids.has(v.id)),
+    "ultimo_lead_at",
+  );
 }
 
 // Instagram tem rodízio próprio (mesmos vendedores e regras; só a vez é outra).
@@ -382,12 +386,15 @@ function AvisosDoisCanais({ avisos }: { avisos: Aviso[] }) {
       <Info className="size-4" />
       <AlertTitle>Mesmo cliente com dois vendedores</AlertTitle>
       <AlertDescription>
-        <p>A fila transfere sozinha para quem o cliente chamou primeiro; o aviso some na volta seguinte.</p>
+        <p>
+          A fila transfere sozinha para quem o cliente chamou primeiro; o aviso some na volta
+          seguinte.
+        </p>
         <ul className="mt-2 space-y-1">
           {avisos.map(({ ticket_id, doisCanais: a }) => (
             <li key={ticket_id}>
-              <strong className="font-medium">{nomeLead(a.nome)}</strong>: atendimento do {a.canal} vai
-              de {a.com} para {a.dono}.
+              <strong className="font-medium">{nomeLead(a.nome)}</strong>: atendimento do {a.canal}{" "}
+              vai de {a.com} para {a.dono}.
             </li>
           ))}
         </ul>
@@ -409,18 +416,21 @@ function FilaLeadsPage() {
   });
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["fila-vendedores"] });
+    qc.invalidateQueries({ queryKey: ["fila-plantoes"] });
     qc.invalidateQueries({ queryKey: ["fila-historico"] });
   };
   const onErr = (e: Error) => toast.error(e.message);
 
   const plantoes = useQuery({
     queryKey: ["fila-plantoes"],
-    queryFn: () => api<{ plantoes: unknown[]; agora: number[] }>("plantoes"),
+    queryFn: () => api<{ receptores: Receptor[] }>("plantoes"),
     refetchInterval: 60_000,
   });
   const [aba, setAba] = useState("equipe");
   const lista = vendedores.data ?? [];
-  const fila = ordenarFila([...lista], plantoes.data?.agora ?? []);
+  const receptores = plantoes.data?.receptores ?? [];
+  const fila = ordenarFila(lista, receptores);
+  const especial = receptores.some((r) => r.motivo === "data_especial");
 
   return (
     <div className="min-h-screen bg-background">
@@ -433,10 +443,10 @@ function FilaLeadsPage() {
         <header className="space-y-1">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Fila de Leads</h1>
           <p className="text-sm text-muted-foreground">
-            {vendedores.isLoading
+            {vendedores.isLoading || plantoes.isLoading
               ? "Carregando a equipe…"
               : fila.length
-                ? `${lista.filter(disponivel).length} recebendo agora · próximo lead vai para ${fila[0]!.nome}`
+                ? `${fila.length} recebendo agora${especial ? " pela data especial" : ""} · próximo lead vai para ${fila[0]!.nome}`
                 : "Ninguém recebendo leads agora."}
           </p>
         </header>
@@ -468,7 +478,8 @@ function FilaLeadsPage() {
             <EquipeTab
               lista={lista}
               fila={fila}
-              loading={vendedores.isLoading}
+              especial={especial}
+              loading={vendedores.isLoading || plantoes.isLoading}
               onDone={refresh}
               onErr={onErr}
               onEscala={() => setAba("plantao")}
@@ -589,6 +600,7 @@ function ExternoTab({
 function EquipeTab({
   lista,
   fila,
+  especial,
   loading,
   onDone,
   onErr,
@@ -596,6 +608,7 @@ function EquipeTab({
 }: {
   lista: Vendedor[];
   fila: Vendedor[];
+  especial: boolean;
   loading: boolean;
   onDone: () => void;
   onErr: (e: Error) => void;
@@ -738,7 +751,9 @@ function EquipeTab({
                       </Badge>
                     ) : null}
                   </div>
-                  <p className="text-sm text-muted-foreground">{situacao(v, cobrindoAgora)}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {situacao(v, cobrindoAgora, especial, on)}
+                  </p>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span title={v.ultimo_lead_at ? fmt(v.ultimo_lead_at) : undefined}>
                       Último lead {v.ultimo_lead_at ? haQuanto(v.ultimo_lead_at) : ": nenhum"}

@@ -80,27 +80,13 @@ async function cm<T>(token: string, path: string): Promise<T> {
   return (await r.json()) as T;
 }
 
-/** Mesma regra de fila_proximo: quem recebe pela regra normal; se ninguém, quem cobre fora do expediente. */
+/** Quem está na fila agora, pela mesma função da fila real (data especial, expediente ou cobertura). */
 async function candidatos(vs: Vendedor[]): Promise<{ lista: Vendedor[]; motivo: string }> {
-  const normais: Vendedor[] = [];
-  for (const v of vs) {
-    const { data, error } = await db.rpc("fila_recebendo", {
-      p_ativo: v.ativo,
-      p_usar: v.usar_horario,
-      p_horarios: v.horarios,
-      p_forcar: v.forcar_ativo,
-      p_pausado_ate: v.pausado_ate,
-    });
-    if (error) throw new Error(`fila_recebendo: ${error.message}`);
-    if (data === true) normais.push(v);
-  }
-  if (normais.length) return { lista: normais, motivo: "normal" };
-  // Plantão do momento; sem plantão, "Recebe fora do expediente" (mesma função da fila real).
-  const { data: ids, error: e2 } = await db.rpc("fila_cobertura_ids");
-  if (e2) throw new Error(`fila_cobertura_ids: ${e2.message}`);
-  const cobertura = new Set(((ids ?? []) as number[]).map(Number));
-  const cobre = vs.filter((v) => cobertura.has(v.id));
-  return { lista: cobre, motivo: cobre.length ? "fora_expediente" : "sem_vendedor" };
+  const { data, error } = await db.rpc("fila_receptores");
+  if (error) throw new Error(`fila_receptores: ${error.message}`);
+  const r = (data ?? []) as { id: number; motivo: string }[];
+  const ids = new Set(r.map((x) => x.id));
+  return { lista: vs.filter((v) => ids.has(v.id)), motivo: r[0]?.motivo ?? "sem_vendedor" };
 }
 
 export async function simularAtribuicao(opts: {

@@ -11,7 +11,7 @@ export const Route = createFileRoute("/api/fila/plantoes/")({
         const { requireUser, db, ok, fail } = await import("@/lib/fila.server");
         const denied = await requireUser(request);
         if (denied) return denied;
-        const [lista, agora] = await Promise.all([
+        const [lista, agora, receptores] = await Promise.all([
           db
             .from("fila_plantoes")
             .select("id, vendedor_id, dia, data, ini, fim, alternar_ref")
@@ -19,8 +19,9 @@ export const Route = createFileRoute("/api/fila/plantoes/")({
             .order("dia", { ascending: true })
             .order("ini", { ascending: true }),
           db.rpc("fila_plantao_ids"),
+          db.rpc("fila_receptores"),
         ]);
-        if (lista.error || agora.error) return fail("Falha ao consultar", 500);
+        if (lista.error || agora.error || receptores.error) return fail("Falha ao consultar", 500);
         const hm = (t: string) => String(t).slice(0, 5);
         return ok({
           plantoes: (lista.data ?? []).map((p: { ini: string; fim: string }) => ({
@@ -30,6 +31,8 @@ export const Route = createFileRoute("/api/fila/plantoes/")({
           })),
           // Vendedores (id) de plantão neste momento, pela mesma função que a fila usa.
           agora: (agora.data ?? []).map(Number),
+          // Quem está na fila agora e por quê (data especial, expediente ou cobertura).
+          receptores: receptores.data ?? [],
         });
       },
       POST: async ({ request }) => {

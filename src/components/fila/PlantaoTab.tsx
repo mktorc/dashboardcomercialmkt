@@ -1,7 +1,8 @@
 // Fila de Leads → aba "Escala" (expediente + sobreaviso): escala de quem recebe os leads fora do expediente.
 // Regra (SQL fila_plantao_ids / fila_cobertura_ids, sql-para-gravar/fila_plantoes.sql):
-// ninguém no horário normal → rodízio entre quem está de plantão no momento; sem plantão cadastrado
-// para o momento → quem tem "Recebe fora do expediente". Data especial substitui a escala semanal.
+// data especial cobrindo o momento → só quem está nela, no lugar do expediente e do sobreaviso
+// (fila_receptores, sql-para-gravar/fila_data_especial_prioridade.sql). Sem ela: expediente; ninguém
+// no expediente → sobreaviso do momento; sem sobreaviso → quem tem "Recebe fora do expediente".
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -31,6 +32,12 @@ type Plantao = {
   ini: string;
   fim: string;
   alternar_ref: string | null; // semana sim, semana não: uma data da semana em que vale
+};
+
+/** Quem está na fila agora e por quê (SQL fila_receptores). */
+export type Receptor = {
+  id: number;
+  motivo: "data_especial" | "normal" | "fora_expediente";
 };
 
 type Api = <T>(path: string, init?: { method?: string; body?: unknown }) => Promise<T>;
@@ -82,19 +89,34 @@ function unir(segs: Seg[]): Seg[] {
   return out;
 }
 
-/** Faixas de plantão que ocupam o dia `d` NESTA semana (inclui a madrugada de faixas da véspera). */
+/** Fim da faixa em minutos; minuto 59 vale até o fim dele (12:59 emenda em 13:00), igual ao SQL. */
+const fimMin = (p: Plantao) => min(p.fim) + (p.fim.endsWith(":59") ? 1 : 0);
+
+/** Faixas (semanais e de data especial) que ocupam o dia `d` NESTA semana, com a madrugada da véspera. */
 function plantaoNoDia(lista: Plantao[], d: number): (Seg & { p: Plantao })[] {
   const out: (Seg & { p: Plantao })[] = [];
   const data = dataNaSemana(d);
+  const vespera = addDias(data, -1);
   for (const p of lista) {
-    if (p.dia == null) continue;
-    if (p.dia === d && ativa(p, data))
-      // "23:59" = até o fim do dia (o campo de hora não aceita 24:00).
-      out.push({ de: min(p.ini), ate: atravessa(p) || p.fim === "23:59" ? 1440 : min(p.fim), p });
-    if (atravessa(p) && p.dia === (d + 6) % 7 && ativa(p, addDias(data, -1)))
-      out.push({ de: 0, ate: min(p.fim), p });
+    const vale = (dow: number, iso: string) =>
+      p.data ? p.data === iso : p.dia === dow && ativa(p, iso);
+    if (vale(d, data)) out.push({ de: min(p.ini), ate: atravessa(p) ? 1440 : fimMin(p), p });
+    if (atravessa(p) && vale((d + 6) % 7, vespera)) out.push({ de: 0, ate: fimMin(p), p });
   }
   return out;
+}
+
+/** Tira de `x` os pedaços cobertos por `fora` (intervalos já unidos). */
+function descontar(x: Seg, fora: Seg[]): Seg[] {
+  let resto: Seg[] = [x];
+  for (const f of fora)
+    resto = resto.flatMap((s) =>
+      [
+        { de: s.de, ate: Math.min(s.ate, f.de) },
+        { de: Math.max(s.de, f.ate), ate: s.ate },
+      ].filter((y) => y.ate > y.de),
+    );
+  return resto;
 }
 
 function expedienteNoDia(vs: VendedorPlantao[], d: number): Seg[] {
@@ -112,7 +134,8 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
   const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["fila-plantoes"],
-    queryFn: () => api<{ plantoes: Plantao[]; agora: number[] }>("plantoes"),
+    queryFn: () =>
+      api<{ plantoes: Plantao[]; agora: number[]; receptores: Receptor[] }>("plantoes"),
     refetchInterval: 60_000,
   });
   const lista = q.data?.plantoes ?? [];
@@ -141,6 +164,11 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
       <AgoraCard
         vendedores={vendedores}
         plantaoAgora={(q.data?.agora ?? []).map((id) => nome.get(id) ?? `#${id}`)}
+        especialAgora={
+          q.data?.receptores.some((r) => r.motivo === "data_especial")
+            ? q.data.receptores.map((r) => nome.get(r.id) ?? `#${r.id}`)
+            : []
+        }
         cobreAntigo={cobreAntigo}
         carregando={q.isLoading}
       />
@@ -157,7 +185,7 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
       />
 
       {visao === "geral" ? (
-        <VisaoGeral vendedores={vendedores} plantoes={semanais} cobreAntigo={cobreAntigo} />
+        <VisaoGeral vendedores={vendedores} plantoes={lista} cobreAntigo={cobreAntigo} />
       ) : visao === "vendedor" ? (
         <PorVendedor
           vendedores={vendedores}
@@ -183,7 +211,7 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
                   key={d}
                   dia={d}
                   vendedores={vendedores}
-                  plantoes={semanais}
+                  plantoes={lista}
                   nome={nome}
                   cobreAntigo={cobreAntigo}
                   api={api}
@@ -207,7 +235,7 @@ export function PlantaoTab({ vendedores, api }: { vendedores: VendedorPlantao[];
                 key={d}
                 dia={d}
                 vendedores={vendedores}
-                plantoes={semanais}
+                plantoes={lista}
                 nome={nome}
                 cobreAntigo={cobreAntigo}
                 api={api}
@@ -274,20 +302,30 @@ function Segmentos<T extends string>({
   );
 }
 
-type Bloco = { de: number; ate: number; tipo: "expediente" | "sobreaviso" };
+type Bloco = { de: number; ate: number; tipo: "expediente" | "sobreaviso" | "especial" };
 
-/** Blocos de cada vendedor no dia `d` desta semana (expediente e sobreaviso). */
+/** Blocos do vendedor no dia `d` desta semana; a data especial (de qualquer um) tira a escala padrão. */
 function blocosDoDia(d: number, v: VendedorPlantao, plantoes: Plantao[]): Bloco[] {
+  const faixas = plantaoNoDia(plantoes, d);
+  const especiais = unir(faixas.filter((x) => x.p.data).map(({ de, ate }) => ({ de, ate })));
+  const minhas = faixas.filter((x) => x.p.vendedor_id === v.id);
   const out: Bloco[] = [];
+  const padrao = (x: Seg, tipo: Bloco["tipo"]) =>
+    descontar(x, especiais).forEach((s) => out.push({ ...s, tipo }));
   const j = v.usar_horario ? v.horarios?.[String(d)] : null;
-  if (j) out.push({ de: min(j.ini), ate: min(j.fim), tipo: "expediente" });
-  for (const x of plantaoNoDia(
-    plantoes.filter((p) => p.vendedor_id === v.id),
-    d,
-  ))
-    out.push({ de: x.de, ate: x.ate, tipo: "sobreaviso" });
+  if (j) padrao({ de: min(j.ini), ate: min(j.fim) }, "expediente");
+  for (const x of minhas) {
+    if (x.p.data) out.push({ de: x.de, ate: x.ate, tipo: "especial" });
+    else padrao({ de: x.de, ate: x.ate }, "sobreaviso");
+  }
   return out;
 }
+
+const TIPO_TXT = {
+  expediente: "expediente",
+  sobreaviso: "sobreaviso",
+  especial: "data especial",
+} as const;
 
 const ORDEM = [1, 2, 3, 4, 5, 6, 0];
 const DIA_CURTO = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -305,7 +343,7 @@ function VisaoGeral({
 }) {
   const [dia, setDia] = useState(hojeDow);
   const blocos = vendedores.map((v) => ({ v, b: blocosDoDia(dia, v, plantoes) }));
-  // Faixas do dia: quem está no expediente recebe; sem expediente, quem está de sobreaviso.
+  // Faixas do dia: data especial manda; depois o expediente; sem expediente, o sobreaviso.
   const cortes = [
     ...new Set([0, 1440, ...blocos.flatMap((x) => x.b.flatMap((b) => [b.de, b.ate]))]),
   ].sort((a, b) => a - b);
@@ -317,13 +355,8 @@ function VisaoGeral({
       blocos
         .filter((x) => x.b.some((b) => b.tipo === t && b.de <= de && b.ate >= ate))
         .map((x) => primeiroNome(x.v.nome));
-    const e = em("expediente");
-    const so = e.length ? [] : em("sobreaviso");
-    const item = e.length
-      ? { de, ate, tipo: "expediente" as const, nomes: e }
-      : so.length
-        ? { de, ate, tipo: "sobreaviso" as const, nomes: so }
-        : { de, ate, tipo: "vazio" as const, nomes: [] };
+    const tipo = (["especial", "expediente", "sobreaviso"] as const).find((t) => em(t).length);
+    const item = { de, ate, tipo: tipo ?? ("vazio" as const), nomes: tipo ? em(tipo) : [] };
     const u = faixas[faixas.length - 1];
     if (u && u.tipo === item.tipo && u.nomes.join() === item.nomes.join()) u.ate = ate;
     else faixas.push(item);
@@ -391,12 +424,14 @@ function VisaoGeral({
               {b.map((x, i) => (
                 <span
                   key={i}
-                  title={`${x.tipo === "expediente" ? "Expediente" : "Sobreaviso"} ${faixaTxt(x)}`}
+                  title={`${TIPO_TXT[x.tipo]} ${faixaTxt(x)}`}
                   className={cn(
                     "absolute inset-y-1 rounded",
                     x.tipo === "expediente"
                       ? "bg-primary"
-                      : "border border-primary/60 bg-primary/25",
+                      : x.tipo === "especial"
+                        ? "bg-sky-400"
+                        : "border border-primary/60 bg-primary/25",
                   )}
                   style={{
                     left: `${(x.de / 1440) * 100}%`,
@@ -420,6 +455,11 @@ function VisaoGeral({
           <span className="flex items-center gap-1.5">
             <span className="size-3 rounded-sm border border-primary/60 bg-primary/25" /> Sobreaviso
           </span>
+          {blocos.some((x) => x.b.some((b) => b.tipo === "especial")) ? (
+            <span className="flex items-center gap-1.5">
+              <span className="size-3 rounded-sm bg-sky-400" /> Data especial
+            </span>
+          ) : null}
           {ehHoje ? (
             <span className="flex items-center gap-1.5">
               <span className="h-3 w-0.5 bg-amber-400" /> Agora
@@ -449,9 +489,7 @@ function VisaoGeral({
               ) : (
                 <span className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">{juntar(f.nomes)}</span>
-                  <span className="text-xs text-muted-foreground">
-                    {f.tipo === "expediente" ? "expediente" : "sobreaviso"}
-                  </span>
+                  <span className="text-xs text-muted-foreground">{TIPO_TXT[f.tipo]}</span>
                 </span>
               )}
             </li>
@@ -717,11 +755,13 @@ function EscalaPessoa({
 function AgoraCard({
   vendedores,
   plantaoAgora,
+  especialAgora,
   cobreAntigo,
   carregando,
 }: {
   vendedores: VendedorPlantao[];
   plantaoAgora: string[];
+  especialAgora: string[];
   cobreAntigo: string[];
   carregando: boolean;
 }) {
@@ -729,7 +769,10 @@ function AgoraCard({
   let titulo: string;
   let texto: string;
   let alerta = false;
-  if (noHorario.length) {
+  if (especialAgora.length) {
+    titulo = "Agora vale a data especial";
+    texto = `Os leads vão para ${juntar(especialAgora.map(primeiroNome))}, no lugar da escala padrão.`;
+  } else if (noHorario.length) {
     titulo = "Agora é expediente";
     texto = `Rodízio normal entre ${noHorario.join(", ")}. O sobreaviso só entra quando ninguém estiver no expediente.`;
   } else if (plantaoAgora.length) {
@@ -765,13 +808,14 @@ function AgoraCard({
 type ItemAgenda = {
   de: number;
   ate: number;
-  tipo: "expediente" | "sobreaviso" | "vazio";
+  tipo: "expediente" | "sobreaviso" | "especial" | "vazio";
   nomes: string[];
   fontes: Plantao[];
 };
 
 /**
- * Agenda das 24 h do dia `d` nesta semana: expediente (horário programado), sobreaviso ou buraco.
+ * Agenda das 24 h do dia `d` nesta semana: data especial (no lugar do resto), expediente (horário
+ * programado), sobreaviso ou buraco.
  * Faixas que atravessam a meia-noite aparecem cortadas em cada dia (22:30–24:00 hoje, 00:00–08:00
  * amanhã); pessoas na mesma faixa ficam juntas; o revezamento só mostra quem vale nesta semana.
  */
@@ -806,15 +850,17 @@ function agendaDoDia(
     const de = cortes[i]!;
     const ate = cortes[i + 1]!;
     if (ate <= de) continue;
-    const e = exp.filter((x) => x.de <= de && x.ate >= ate);
-    const p = e.length ? [] : pl.filter((x) => x.de <= de && x.ate >= ate);
+    const cobre = (x: Seg) => x.de <= de && x.ate >= ate;
+    const especial = pl.filter((x) => x.p.data && cobre(x));
+    const e = especial.length ? [] : exp.filter(cobre);
+    const p = especial.length ? especial : e.length ? [] : pl.filter(cobre);
     const item: ItemAgenda = e.length
       ? { de, ate, tipo: "expediente", nomes: e.map((x) => x.nome), fontes: [] }
       : p.length
         ? {
             de,
             ate,
-            tipo: "sobreaviso",
+            tipo: especial.length ? "especial" : "sobreaviso",
             nomes: [...new Set(p.map((x) => x.nome))].sort(),
             fontes: [...new Set(p.map((x) => x.p))],
           }
@@ -824,7 +870,7 @@ function agendaDoDia(
     if (
       u &&
       u.tipo === item.tipo &&
-      (item.tipo !== "sobreaviso" || u.nomes.join() === item.nomes.join())
+      (item.tipo === "expediente" || u.nomes.join() === item.nomes.join())
     ) {
       u.ate = ate;
       for (const n of item.nomes) if (!u.nomes.includes(n)) u.nomes.push(n);
@@ -841,12 +887,14 @@ const juntar = (n: string[]) =>
 
 /** Como a faixa foi cadastrada, por extenso: "Segunda 22:30 → terça 08:00". */
 function fonteTxt(p: Plantao): string {
+  if (p.data)
+    return `${ddmm(p.data)} ${p.ini} → ${atravessa(p) ? `${ddmm(addDias(p.data, 1))} ` : ""}${p.fim}`;
   const d = p.dia ?? 0;
   const fim = atravessa(p) ? `${DIA_LONGO[(d + 1) % 7]!.toLowerCase()} ${p.fim}` : p.fim;
   return `${DIA_LONGO[d]} ${p.ini} → ${fim}${p.alternar_ref ? " · semana sim, semana não" : ""}`;
 }
 
-function DiaLinha({
+export function DiaLinha({
   dia,
   vendedores,
   plantoes,
@@ -921,13 +969,17 @@ function DiaLinha({
                 <span className="flex min-w-0 items-center gap-2">
                   {it.tipo === "expediente" ? (
                     <span className="shrink-0 text-muted-foreground">Expediente</span>
+                  ) : it.tipo === "especial" ? (
+                    <span className="shrink-0 text-sky-300">Especial</span>
                   ) : null}
                   <span
                     className={cn(
                       "truncate rounded-full border px-2.5 py-0.5 font-medium",
                       it.tipo === "sobreaviso"
                         ? "border-primary/40 bg-primary/15 text-foreground"
-                        : "border-border text-muted-foreground",
+                        : it.tipo === "especial"
+                          ? "border-sky-500/30 bg-sky-500/15 text-foreground"
+                          : "border-border text-muted-foreground",
                     )}
                   >
                     {juntar(it.nomes)}
@@ -979,7 +1031,7 @@ function DiaLinha({
                 })}
               </ul>
             ) : null}
-            {ajustando === i && it.tipo === "sobreaviso" ? (
+            {ajustando === i && (it.tipo === "sobreaviso" || it.tipo === "especial") ? (
               <ul className="ml-[7.5rem] space-y-1 rounded-lg border bg-background/60 p-2">
                 {it.fontes.map((f) => (
                   <li key={f.id} className="space-y-2 text-sm">
@@ -1010,7 +1062,7 @@ function DiaLinha({
                         key={`${f.id}-${f.vendedor_id}-${f.ini}-${f.fim}-${f.alternar_ref}`}
                         vendedores={vendedores}
                         api={api}
-                        alvo={{ dia: f.dia ?? dia }}
+                        alvo={f.data ? { data: f.data } : { dia: f.dia ?? dia }}
                         sugestao={{ ini: f.ini, fim: f.fim }}
                         editando={f}
                         onCancelar={() => setEditando(null)}
@@ -1526,7 +1578,8 @@ function Especiais({
         <div className="space-y-1">
           <h2 className="font-medium text-foreground">Feriados e datas especiais</h2>
           <p className="text-sm text-muted-foreground">
-            No dia cadastrado, esta escala vale no lugar da semanal.
+            Nos horários cadastrados, só esta escala recebe: ela substitui o expediente e o
+            sobreaviso.
           </p>
         </div>
         <Button
