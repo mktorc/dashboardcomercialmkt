@@ -27,6 +27,10 @@ const INCERTO = "INCERTO: tempo esgotado no envio, pode ter saído";
 const CONEXAO_HISPANA = 93;
 /** Contatos sem card no funil que também recebem a mensagem da nota 5 (teste da Thayanne, 22/12). */
 const CONTATOS_TESTE_NPS5 = [276965];
+/** Foto do ORC Clube (a mesma da prévia do link): vai anexada, com o texto da nota 5 na legenda. */
+const FOTO_NPS5 = "https://orc-clube.pages.dev/assets/img/og-clube.jpg";
+/** true = foto só para CONTATOS_TESTE_NPS5; os clientes seguem recebendo só o texto. */
+export const FOTO_NPS5_SO_TESTE = true;
 const PULADO_ESPANHOL = "pulado: canal hispano (mensagem só em português)";
 export const resultadoDe = (erro: string | null) =>
   erro && erro !== INCERTO && erro !== PULADO_ESPANHOL ? "erro" : "ok";
@@ -66,12 +70,37 @@ async function acharTemplate(c: Ctx, nome: string, whatsappId: number): Promise<
   );
 }
 
+/** Baixa a foto; null se não der (a mensagem então sai só com o texto). */
+async function baixarFoto(url: string): Promise<Blob | null> {
+  try {
+    const r = await fetch(url, tempo());
+    if (!r.ok || !(r.headers.get("content-type") ?? "").startsWith("image/")) return null;
+    return await r.blob();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Corpo multipart com a foto em "medias". A CONFIRMAR no teste: o formato vem do padrão
+ * Whaticket/Izing, que a API do ClickMassa parece seguir; ele não tem documentação pública.
+ */
+export function corpoComFoto(foto: Blob, legenda: string): FormData {
+  const f = new FormData();
+  f.append("read", "1");
+  f.append("fromMe", "true");
+  f.append("idFront", randomUUID());
+  f.append("body", legenda);
+  f.append("medias", foto, "orc-clube.jpg");
+  return f;
+}
+
 /** Envia um template (com o primeiro nome em {{1}}) ou um texto livre ao contato. */
 export async function enviarAoContato(
   c: Ctx,
   contactId: number,
   nomeContato: string,
-  m: { template: string } | { texto: string },
+  m: { template: string } | { texto: string; foto?: string },
   numero?: string | null,
 ): Promise<string | null> {
   let enviando = false;
@@ -103,6 +132,18 @@ export async function enviarAoContato(
       };
     } else msg = { ...msg, body: m.texto };
 
+    const foto = "foto" in m && m.foto ? await baixarFoto(m.foto) : null;
+    const postFoto = async (ticketId: unknown, legenda: string) => {
+      const p = await fetch(`${c.base}/messages/${ticketId}`, {
+        method: "POST",
+        headers: c.headers, // sem Content-Type: o fetch põe o boundary do multipart
+        body: corpoComFoto(foto!, legenda),
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!p.ok) console.warn(`foto recusada: HTTP ${p.status}`, (await p.text()).slice(0, 200));
+      return p.ok;
+    };
+
     enviando = true;
     const post = async (ticketId: unknown) => {
       const p = await fetch(`${c.base}/messages/${ticketId}`, {
@@ -115,7 +156,11 @@ export async function enviarAoContato(
         ? null
         : `messages HTTP ${p.status}: ${(await p.text().catch(() => "")).slice(0, 200)}`;
     };
-    if (t["status"] === "open" || t["status"] === "pending") return await post(t["id"]);
+    if (t["status"] === "open" || t["status"] === "pending") {
+      // Foto com o texto na legenda; se o ClickMassa recusar, sai só o texto, como antes.
+      if (foto && (await postFoto(t["id"], String(msg["body"])))) return null;
+      return await post(t["id"]);
+    }
 
     const novo = await fetch(`${c.base}/tickets`, {
       method: "POST",
@@ -134,7 +179,21 @@ export async function enviarAoContato(
       }),
       signal: AbortSignal.timeout(60_000),
     });
-    if (novo.ok) return null;
+    if (novo.ok) {
+      // O atendimento novo já nasce com o texto; a foto vai em seguida, sem legenda. O texto já
+      // saiu: falha na foto não vira erro (senão a próxima rodada mandaria tudo de novo).
+      if (foto) {
+        try {
+          const criado = (await novo.json()) as Obj;
+          const id = criado["id"] ?? (criado["ticket"] as Obj | undefined)?.["id"];
+          if (id) await postFoto(id, "");
+          else console.warn("foto não enviada: POST /tickets não devolveu o id");
+        } catch (e) {
+          console.warn("foto não enviada:", e instanceof Error ? e.message : e);
+        }
+      }
+      return null;
+    }
     // 409: já há atendimento aberto (aberto entre a leitura e agora); manda nele.
     const txt = await novo.text().catch(() => "");
     if (novo.status === 409) {
@@ -242,6 +301,7 @@ export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
       nome,
       {
         texto: TEXTO_NPS5(primeiroNome(nome)),
+        ...(!FOTO_NPS5_SO_TESTE || contatoTeste ? { foto: FOTO_NPS5 } : {}),
       },
       String((o["contact"] as Obj | undefined)?.["number"] ?? ""),
     );
@@ -262,4 +322,28 @@ export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
       return { ok: false, resumo: { erro: `cs_automacao_log (card ${id}): ${logErr.message}` } };
   }
   return { ok: erros === 0, resumo: { candidatos: ids.size, lidos, enviados, erros } };
+}
+
+/** Teste manual da foto: manda a mensagem da nota 5 agora, só aos contatos de teste, sem log. */
+export async function testarFotoNps5(): Promise<Obj[]> {
+  const c = await ctxClickMassa();
+  const out: Obj[] = [];
+  for (const id of CONTATOS_TESTE_NPS5) {
+    const r = await fetch(`${c.base}/contacts/${id}`, { headers: c.headers, ...tempo() });
+    if (!r.ok) {
+      out.push({ id, erro: `contacts HTTP ${r.status}` });
+      continue;
+    }
+    const contato = (await r.json()) as Obj;
+    const nome = String(contato["name"] ?? "");
+    const erro = await enviarAoContato(
+      c,
+      id,
+      nome,
+      { texto: TEXTO_NPS5(primeiroNome(nome)), foto: FOTO_NPS5 },
+      String(contato["number"] ?? ""),
+    );
+    out.push({ id, erro });
+  }
+  return out;
 }
