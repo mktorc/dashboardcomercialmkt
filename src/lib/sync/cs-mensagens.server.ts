@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { readFile } from "fs/promises";
 import { clickMassaBase, getClickMassaToken } from "@/lib/clickmassa-auth.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { MSG_NPS5, notaCinco, nps5Devida, primeiroNome, TEXTO_NPS5 } from "@/lib/sucesso-cliente";
@@ -27,8 +28,8 @@ const INCERTO = "INCERTO: tempo esgotado no envio, pode ter saído";
 const CONEXAO_HISPANA = 93;
 /** Contatos sem card no funil que também recebem a mensagem da nota 5 (teste da Thayanne, 22/12). */
 const CONTATOS_TESTE_NPS5 = [276965];
-/** Foto do ORC Clube (a mesma da prévia do link): vai anexada, com o texto da nota 5 na legenda. */
-const FOTO_NPS5 = "https://orc-clube.pages.dev/assets/img/og-clube.jpg";
+/** Arte "vale prêmios" (a mesma dos templates do CS), anexada com o texto da nota 5 na legenda. */
+export const FOTO_NPS5 = "scripts/sync/imagens/orc-clube-vale-premios.jpg";
 /** true = foto só para CONTATOS_TESTE_NPS5; os clientes seguem recebendo só o texto. */
 export const FOTO_NPS5_SO_TESTE = true;
 const PULADO_ESPANHOL = "pulado: canal hispano (mensagem só em português)";
@@ -70,20 +71,19 @@ async function acharTemplate(c: Ctx, nome: string, whatsappId: number): Promise<
   );
 }
 
-/** Baixa a foto; null se não der (a mensagem então sai só com o texto). */
-async function baixarFoto(url: string): Promise<Blob | null> {
+/** Lê a foto do repositório; null se não der (a mensagem então sai só com o texto). */
+async function lerFoto(caminho: string): Promise<Blob | null> {
   try {
-    const r = await fetch(url, tempo());
-    if (!r.ok || !(r.headers.get("content-type") ?? "").startsWith("image/")) return null;
-    return await r.blob();
-  } catch {
+    return new Blob([new Uint8Array(await readFile(caminho))], { type: "image/jpeg" });
+  } catch (e) {
+    console.warn("foto não lida:", e instanceof Error ? e.message : e);
     return null;
   }
 }
 
 /**
- * Corpo multipart com a foto em "medias". A CONFIRMAR no teste: o formato vem do padrão
- * Whaticket/Izing, que a API do ClickMassa parece seguir; ele não tem documentação pública.
+ * Corpo multipart com a foto em "medias" (padrão Whaticket/Izing). O ClickMassa não documenta;
+ * confirmado em 27/12/2026 com um envio real ao contato de teste.
  */
 export function corpoComFoto(foto: Blob, legenda: string): FormData {
   const f = new FormData();
@@ -132,7 +132,7 @@ export async function enviarAoContato(
       };
     } else msg = { ...msg, body: m.texto };
 
-    const foto = "foto" in m && m.foto ? await baixarFoto(m.foto) : null;
+    const foto = "foto" in m && m.foto ? await lerFoto(m.foto) : null;
     const postFoto = async (ticketId: unknown, legenda: string) => {
       const p = await fetch(`${c.base}/messages/${ticketId}`, {
         method: "POST",
