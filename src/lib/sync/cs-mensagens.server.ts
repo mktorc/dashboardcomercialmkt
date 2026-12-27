@@ -30,8 +30,6 @@ const CONEXAO_HISPANA = 93;
 const CONTATOS_TESTE_NPS5 = [276965];
 /** Arte "vale prêmios" (a mesma dos templates do CS), anexada com o texto da nota 5 na legenda. */
 export const FOTO_NPS5 = "scripts/sync/imagens/orc-clube-vale-premios.jpg";
-/** true = foto só para CONTATOS_TESTE_NPS5; os clientes seguem recebendo só o texto. */
-export const FOTO_NPS5_SO_TESTE = true;
 const PULADO_ESPANHOL = "pulado: canal hispano (mensagem só em português)";
 export const resultadoDe = (erro: string | null) =>
   erro && erro !== INCERTO && erro !== PULADO_ESPANHOL ? "erro" : "ok";
@@ -301,7 +299,7 @@ export async function rodarNps5(): Promise<{ ok: boolean; resumo: Obj }> {
       nome,
       {
         texto: TEXTO_NPS5(primeiroNome(nome)),
-        ...(!FOTO_NPS5_SO_TESTE || contatoTeste ? { foto: FOTO_NPS5 } : {}),
+        foto: FOTO_NPS5,
       },
       String((o["contact"] as Obj | undefined)?.["number"] ?? ""),
     );
