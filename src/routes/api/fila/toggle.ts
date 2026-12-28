@@ -11,6 +11,9 @@ export const Route = createFileRoute("/api/fila/toggle")({
         const id = intId((await readJson(request))?.["id"]);
         if (!id) return fail("Informe id");
         const { data, error } = await db.rpc("fila_alternar", { p_id: id });
+        // fila_alternar desfaz a troca se ela deixar a fila sem ninguém.
+        if (error?.message?.includes("FILA_VAZIA"))
+          return fail("É o último recebendo leads. Ligue outra pessoa antes de desligar.", 409);
         if (error) return fail("Falha ao atualizar", 500);
         if (data == null) return fail("Vendedor não encontrado", 404);
         // Registro de quem mexeu na chave. A troca já valeu: falha aqui não vira erro na tela.
