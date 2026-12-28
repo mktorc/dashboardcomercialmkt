@@ -300,7 +300,9 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
       .select("ticket_id, contact_id, nome, telefone, criado_em, sinais")
       .is("dono_cm_user_id", null)
       .is("atribuicao_status", null)
-      .gte("criado_em", new Date(Date.now() - 6 * 3_600_000).toISOString())
+      // 24 h (janela do WhatsApp): com 6 h, quem chegava à noite sem vendedor na fila ficava
+      // para trás quando o turno abria (28/12: 16 leads das 22:15 à 01:35).
+      .gte("criado_em", new Date(Date.now() - 24 * 3_600_000).toISOString())
       .order("criado_em");
     for (const l of (linhas ?? []) as LinhaSim[]) {
       if (!ehLead(l.nome, l.sinais?.queueId)) continue;
