@@ -30,6 +30,7 @@ import {
   type ResultadoSimulacao,
   type Ticket,
 } from "@/lib/sync/fila-atribuicao.server";
+import { avisarFilaVazia } from "@/lib/sync/fila-alerta.server";
 import { notaDatasPendentes, notaDicaAposTransferir } from "@/lib/sync/fila-nota-dica.server";
 import { toRow } from "@/lib/sync/clickmassa-opportunities.server";
 import { formasDoNumero } from "@/lib/fila-dois-canais";
@@ -399,6 +400,11 @@ export async function filaVarrer(): Promise<{ transferidos: string[]; erros: str
       } catch (e) {
         out.erros.push(`ticket ${l.ticket_id}: ${e instanceof Error ? e.message : String(e)}`);
       }
+    }
+    try {
+      await avisarFilaVazia();
+    } catch (e) {
+      out.erros.push(`aviso de fila vazia: ${e instanceof Error ? e.message : String(e)}`);
     }
     await orcClube(out);
   } finally {

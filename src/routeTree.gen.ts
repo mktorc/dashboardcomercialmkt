@@ -40,6 +40,7 @@ import { Route as AuthenticatedCrmConsultaRouteImport } from './routes/_authenti
 import { Route as AuthenticatedCrmContatosRouteImport } from './routes/_authenticated/crm.contatos'
 import { Route as AuthenticatedCrmPipelineRouteImport } from './routes/_authenticated/crm.pipeline'
 import { Route as AuthenticatedCrmTarefasRouteImport } from './routes/_authenticated/crm.tarefas'
+import { Route as ApiFilaAlertaRouteImport } from './routes/api/fila/alerta'
 import { Route as ApiFilaExternoRouteImport } from './routes/api/fila/externo'
 import { Route as ApiFilaHistoricoRouteImport } from './routes/api/fila/historico'
 import { Route as ApiFilaProximoRouteImport } from './routes/api/fila/proximo'
@@ -251,6 +252,11 @@ const AuthenticatedCrmTarefasRoute = AuthenticatedCrmTarefasRouteImport.update({
   id: '/tarefas',
   path: '/tarefas',
   getParentRoute: () => AuthenticatedCrmRoute,
+} as any)
+const ApiFilaAlertaRoute = ApiFilaAlertaRouteImport.update({
+  id: '/api/fila/alerta',
+  path: '/api/fila/alerta',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiFilaExternoRoute = ApiFilaExternoRouteImport.update({
   id: '/api/fila/externo',
@@ -518,6 +524,7 @@ export interface FileRoutesByFullPath {
   '/crm/contatos': typeof AuthenticatedCrmContatosRoute
   '/crm/pipeline': typeof AuthenticatedCrmPipelineRoute
   '/crm/tarefas': typeof AuthenticatedCrmTarefasRoute
+  '/api/fila/alerta': typeof ApiFilaAlertaRoute
   '/api/fila/externo': typeof ApiFilaExternoRoute
   '/api/fila/historico': typeof ApiFilaHistoricoRoute
   '/api/fila/proximo': typeof ApiFilaProximoRoute
@@ -592,6 +599,7 @@ export interface FileRoutesByTo {
   '/crm/contatos': typeof AuthenticatedCrmContatosRoute
   '/crm/pipeline': typeof AuthenticatedCrmPipelineRoute
   '/crm/tarefas': typeof AuthenticatedCrmTarefasRoute
+  '/api/fila/alerta': typeof ApiFilaAlertaRoute
   '/api/fila/externo': typeof ApiFilaExternoRoute
   '/api/fila/historico': typeof ApiFilaHistoricoRoute
   '/api/fila/proximo': typeof ApiFilaProximoRoute
@@ -670,6 +678,7 @@ export interface FileRoutesById {
   '/_authenticated/crm/contatos': typeof AuthenticatedCrmContatosRoute
   '/_authenticated/crm/pipeline': typeof AuthenticatedCrmPipelineRoute
   '/_authenticated/crm/tarefas': typeof AuthenticatedCrmTarefasRoute
+  '/api/fila/alerta': typeof ApiFilaAlertaRoute
   '/api/fila/externo': typeof ApiFilaExternoRoute
   '/api/fila/historico': typeof ApiFilaHistoricoRoute
   '/api/fila/proximo': typeof ApiFilaProximoRoute
@@ -748,6 +757,7 @@ export interface FileRouteTypes {
     | '/crm/contatos'
     | '/crm/pipeline'
     | '/crm/tarefas'
+    | '/api/fila/alerta'
     | '/api/fila/externo'
     | '/api/fila/historico'
     | '/api/fila/proximo'
@@ -822,6 +832,7 @@ export interface FileRouteTypes {
     | '/crm/contatos'
     | '/crm/pipeline'
     | '/crm/tarefas'
+    | '/api/fila/alerta'
     | '/api/fila/externo'
     | '/api/fila/historico'
     | '/api/fila/proximo'
@@ -899,6 +910,7 @@ export interface FileRouteTypes {
     | '/_authenticated/crm/contatos'
     | '/_authenticated/crm/pipeline'
     | '/_authenticated/crm/tarefas'
+    | '/api/fila/alerta'
     | '/api/fila/externo'
     | '/api/fila/historico'
     | '/api/fila/proximo'
@@ -960,6 +972,7 @@ export interface RootRouteChildren {
   OauthConsentRoute: typeof OauthConsentRoute
   AppIndexRoute: typeof AppIndexRoute
   DotlovableOauthConsentRoute: typeof DotlovableOauthConsentRoute
+  ApiFilaAlertaRoute: typeof ApiFilaAlertaRoute
   ApiFilaExternoRoute: typeof ApiFilaExternoRoute
   ApiFilaHistoricoRoute: typeof ApiFilaHistoricoRoute
   ApiFilaProximoRoute: typeof ApiFilaProximoRoute
@@ -1215,6 +1228,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/crm/tarefas'
       preLoaderRoute: typeof AuthenticatedCrmTarefasRouteImport
       parentRoute: typeof AuthenticatedCrmRoute
+    }
+    '/api/fila/alerta': {
+      id: '/api/fila/alerta'
+      path: '/api/fila/alerta'
+      fullPath: '/api/fila/alerta'
+      preLoaderRoute: typeof ApiFilaAlertaRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/fila/externo': {
       id: '/api/fila/externo'
@@ -1639,6 +1659,7 @@ const rootRouteChildren: RootRouteChildren = {
   OauthConsentRoute: OauthConsentRoute,
   AppIndexRoute: AppIndexRoute,
   DotlovableOauthConsentRoute: DotlovableOauthConsentRoute,
+  ApiFilaAlertaRoute: ApiFilaAlertaRoute,
   ApiFilaExternoRoute: ApiFilaExternoRoute,
   ApiFilaHistoricoRoute: ApiFilaHistoricoRoute,
   ApiFilaProximoRoute: ApiFilaProximoRoute,

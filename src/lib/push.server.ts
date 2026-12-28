@@ -1,7 +1,48 @@
 import { buildPushPayload } from "@block65/webcrypto-web-push";
 import { VAPID_PUBLIC_KEY } from "@/lib/push-config";
 
-type Sub = { endpoint: string; p256dh: string; auth: string };
+export type Sub = { endpoint: string; p256dh: string; auth: string };
+export type MensagemPush = { title: string; body: string; url: string; tag: string };
+
+/** Envia cada mensagem a cada aparelho. Devolve quantas saíram e as inscrições que não existem mais. */
+export async function enviarPush(
+  subs: Sub[],
+  mensagens: MensagemPush[],
+): Promise<{ sent: number; expired: string[] }> {
+  const privateKey = process.env["VAPID_PRIVATE_KEY"];
+  if (!privateKey) return { sent: 0, expired: [] };
+  const vapid = {
+    subject: process.env["VAPID_SUBJECT"] ?? "mailto:contato@orlandorentcar.com",
+    publicKey: VAPID_PUBLIC_KEY,
+    privateKey,
+  };
+  const expired: string[] = [];
+  let sent = 0;
+  await Promise.all(
+    subs
+      .flatMap((s) => mensagens.map((m) => ({ s, m })))
+      .map(async ({ s, m }) => {
+        try {
+          const payload = await buildPushPayload(
+            { data: JSON.stringify(m), options: { ttl: 6 * 3600 } },
+            {
+              endpoint: s.endpoint,
+              expirationTime: null,
+              keys: { p256dh: s.p256dh, auth: s.auth },
+            },
+            vapid,
+          );
+          const res = await fetch(s.endpoint, payload);
+          if (res.status === 404 || res.status === 410) expired.push(s.endpoint);
+          else if (res.ok) sent++;
+          else console.error("[push] HTTP", res.status, s.endpoint.slice(0, 60));
+        } catch (e) {
+          console.error("[push] envio falhou:", (e as Error).message);
+        }
+      }),
+  );
+  return { sent, expired };
+}
 
 /**
  * Notifica os aparelhos inscritos sobre reservas que passaram de pending para confirmed (open no HQ) ou que estavam
@@ -11,8 +52,7 @@ type Sub = { endpoint: string; p256dh: string; auth: string };
  */
 export async function notifyReservationsOpened(): Promise<{ sent: number; reservations: number }> {
   try {
-    const privateKey = process.env["VAPID_PRIVATE_KEY"];
-    if (!privateKey) return { sent: 0, reservations: 0 };
+    if (!process.env["VAPID_PRIVATE_KEY"]) return { sent: 0, reservations: 0 };
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const db = supabaseAdmin;
 
@@ -108,35 +148,7 @@ export async function notifyReservationsOpened(): Promise<{ sent: number; reserv
     const ids = [...opened, ...canceled];
 
     const { data: subs } = await db.from("push_subscriptions").select("endpoint, p256dh, auth");
-    const vapid = {
-      subject: process.env["VAPID_SUBJECT"] ?? "mailto:contato@orlandorentcar.com",
-      publicKey: VAPID_PUBLIC_KEY,
-      privateKey,
-    };
-    const expired: string[] = [];
-    let sent = 0;
-    const targets = ((subs ?? []) as Sub[]).flatMap((s) => messages.map((m) => ({ s, m })));
-    await Promise.all(
-      targets.map(async ({ s, m }) => {
-        try {
-          const payload = await buildPushPayload(
-            { data: JSON.stringify(m), options: { ttl: 6 * 3600 } },
-            {
-              endpoint: s.endpoint,
-              expirationTime: null,
-              keys: { p256dh: s.p256dh, auth: s.auth },
-            },
-            vapid,
-          );
-          const res = await fetch(s.endpoint, payload);
-          if (res.status === 404 || res.status === 410) expired.push(s.endpoint);
-          else if (res.ok) sent++;
-          else console.error("[push] HTTP", res.status, s.endpoint.slice(0, 60));
-        } catch (e) {
-          console.error("[push] envio falhou:", (e as Error).message);
-        }
-      }),
-    );
+    const { sent, expired } = await enviarPush((subs ?? []) as Sub[], messages);
     if (expired.length) await db.from("push_subscriptions").delete().in("endpoint", expired);
     return { sent, reservations: ids.length };
   } catch (e) {

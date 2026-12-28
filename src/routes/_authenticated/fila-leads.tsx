@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeft, Clock, Info, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AlertaFilaToggle } from "@/components/fila/AlertaFilaToggle";
 import { PlantaoTab, type Receptor } from "@/components/fila/PlantaoTab";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
@@ -70,6 +71,16 @@ type Historico = {
   origem: string | null;
   vendedor_nome: string | null;
   status: string | null;
+};
+
+type Pausa = {
+  id: number;
+  criado_em: string;
+  vendedor_nome: string;
+  acao: "ligou" | "desligou";
+  por_email: string | null;
+  volta_em: string | null;
+  recebendo_depois: number | null;
 };
 
 type Aviso = { ticket_id: number; doisCanais: AvisoDoisCanais };
@@ -404,6 +415,7 @@ function AvisosDoisCanais({ avisos }: { avisos: Aviso[] }) {
 }
 
 function FilaLeadsPage() {
+  const { access } = Route.useRouteContext();
   const qc = useQueryClient();
   const vendedores = useQuery({
     queryKey: ["fila-vendedores"],
@@ -411,7 +423,7 @@ function FilaLeadsPage() {
   });
   const historico = useQuery({
     queryKey: ["fila-historico"],
-    queryFn: () => api<{ historico: Historico[]; avisos: Aviso[] }>("historico"),
+    queryFn: () => api<{ historico: Historico[]; avisos: Aviso[]; pausas: Pausa[] }>("historico"),
     refetchInterval: 120_000,
   });
   const refresh = () => {
@@ -449,6 +461,11 @@ function FilaLeadsPage() {
                 ? `${fila.length} recebendo agora${especial ? " pela data especial" : ""} · próximo lead vai para ${fila[0]!.nome}`
                 : "Ninguém recebendo leads agora."}
           </p>
+          {access.admin ? (
+            <div className="pt-2">
+              <AlertaFilaToggle api={api} />
+            </div>
+          ) : null}
         </header>
         <AvisosDoisCanais avisos={historico.data?.avisos ?? []} />
         <Tabs value={aba} onValueChange={setAba}>
@@ -489,6 +506,7 @@ function FilaLeadsPage() {
             <PlantaoTab vendedores={lista} api={api} />
           </TabsContent>
           <TabsContent value="historico">
+            <PausasRecentes pausas={historico.data?.pausas ?? []} />
             <HistoricoTab
               rows={historico.data?.historico ?? []}
               loading={historico.isLoading}
@@ -866,6 +884,36 @@ function EquipeTab({
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** Quem ligou ou desligou a chave de cada vendedor, e quando. */
+function PausasRecentes({ pausas }: { pausas: Pausa[] }) {
+  if (!pausas.length) return null;
+  return (
+    <details className="mt-4 rounded-xl border bg-card p-4">
+      <summary className="cursor-pointer text-sm font-medium text-foreground">
+        Quem ligou ou desligou a chave
+      </summary>
+      <ul className="mt-3 divide-y">
+        {pausas.map((p) => (
+          <li key={p.id} className="space-y-0.5 py-2 text-sm">
+            <p className="text-foreground">
+              <strong className="font-medium">{p.vendedor_nome}</strong>{" "}
+              {p.acao === "ligou" ? "ligado" : "desligado"} por{" "}
+              {p.por_email ?? "usuário sem e-mail"}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {fmt(p.criado_em)}
+              {p.volta_em ? ` · volta em ${fmt(p.volta_em)}` : ""}
+              {p.recebendo_depois === 0 ? (
+                <span className="font-medium text-rose-300"> · a fila ficou sem ninguém</span>
+              ) : null}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

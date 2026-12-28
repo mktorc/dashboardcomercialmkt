@@ -20,8 +20,16 @@ export function checkApiKey(request: Request): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+export type Usuario = { id: string; email: string | null; admin: boolean };
+
 /** Demais endpoints: login do PWA (Bearer do Supabase) com o módulo Fila de Leads (ou Admin). */
 export async function requireUser(request: Request): Promise<Response | null> {
+  const u = await autenticar(request);
+  return u instanceof Response ? u : null;
+}
+
+/** Igual a requireUser, mas devolve quem é (ou a resposta de recusa). */
+export async function autenticar(request: Request): Promise<Usuario | Response> {
   const auth = request.headers.get("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return fail("Não autenticado", 401);
@@ -34,7 +42,7 @@ export async function requireUser(request: Request): Promise<Response | null> {
     .maybeSingle();
   if (!acc || !(acc.is_admin || acc.modules.includes("fila-leads")))
     return fail("Acesso negado", 403);
-  return null;
+  return { id: data.user.id, email: data.user.email ?? null, admin: acc.is_admin };
 }
 
 export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
