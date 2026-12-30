@@ -1066,12 +1066,13 @@ function Conteudo({
             ]}
           />
           <p>
-            A aba Resultados acompanha cada preço mudado pelo Aplicar no HQ: soma o que entrou de
-            reserva desde o dia seguinte e compara com o previsto ao preço antigo. O previsto é o
-            que o ano mais parecido vendeu nos mesmos dias, ajustado pelo ritmo da categoria nas
-            datas em que ninguém mexeu. O veredito sai em {AVALIAR_APOS_DIAS} dias, ou na retirada.
-            Diferença de até {FOLGA_CARROS} carro por data é tratada como acaso: fica “dentro do
-            previsto”. É uma estimativa, porque a procura também muda sozinha.
+            A aba Resultados acompanha cada preço mudado pelo Aplicar no HQ, ou aceito na fila e
+            mudado direto lá: soma o que entrou de reserva desde o dia seguinte e compara com o
+            previsto ao preço antigo. O previsto é o que o ano mais parecido vendeu nos mesmos dias,
+            ajustado pelo ritmo da categoria nas datas em que ninguém mexeu. O veredito sai em{" "}
+            {AVALIAR_APOS_DIAS} dias, ou na retirada. Diferença de até {FOLGA_CARROS} carro por data
+            é tratada como acaso: fica “dentro do previsto”. É uma estimativa, porque a procura
+            também muda sozinha.
           </p>
         </>
       );

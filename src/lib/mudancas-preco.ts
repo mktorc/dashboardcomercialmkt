@@ -16,7 +16,15 @@ import {
   soldAt,
   type PaceModel,
 } from "./occupancy-pace";
-import { AVALIAR_APOS_DIAS, type Avaliacao } from "./resultado-decisoes";
+import {
+  AVALIAR_APOS_DIAS,
+  MOV_MIN,
+  precoDepois,
+  type Avaliacao,
+  type LeituraTarifa,
+  type LinhaClique,
+  type Sugestao,
+} from "./resultado-decisoes";
 
 /**
  * Diferença contra o previsto (carros por data, na diária antiga) que ainda é acaso. Medido em 30/12/2026 com ~1.360 sugestões
@@ -33,6 +41,8 @@ export type LinhaHq = {
   at: string;
   category: string;
   applied: { date: string; de: number; para: number }[];
+  /** Mudado direto no HQ (ver mudancasDiretas). */
+  direta?: boolean;
 };
 
 export type Mudanca = {
@@ -44,6 +54,7 @@ export type Mudanca = {
   para: number;
   /** Dia em que o preço mudou de novo; null se ainda é o que vale. */
   trocadaEm: string | null;
+  direta: boolean;
 };
 
 /** Uma linha por data × dia de mudança; duas mudanças no mesmo dia viram uma (primeiro preço → último). */
@@ -59,12 +70,72 @@ export function listarMudancas(linhas: LinhaHq[]): Mudanca[] {
       if (ultima?.dia === dia) ultima.para = a.para;
       else {
         if (ultima) ultima.trocadaEm = dia;
-        xs.push({ date: a.date, category, dia, de: a.de, para: a.para, trocadaEm: null });
+        xs.push({
+          date: a.date,
+          category,
+          dia,
+          de: a.de,
+          para: a.para,
+          trocadaEm: null,
+          direta: !!l.direta,
+        });
       }
       porData.set(k, xs);
     }
   }
   return [...porData.values()].flat().filter((m) => m.para !== m.de);
+}
+
+/**
+ * Preços aceitos na fila e mudados direto no HQ: o clique não tem registro do "Aplicar no HQ" para a data, mas o preço lido no HQ
+ * andou na direção pedida. Vale o preço do HQ, não o aceito. O dia da mudança é o do clique (o HQ não diz quando mudou).
+ */
+export function mudancasDiretas(
+  cliques: LinhaClique[],
+  sugestoes: Sugestao[],
+  historico: LeituraTarifa[],
+  log: LinhaHq[],
+  hoje: string,
+): LinhaHq[] {
+  const registradas = listarMudancas(log);
+  return cliques.flatMap((c) => {
+    if (c.decision === "ignorou" || c.applied_price == null) return [];
+    const dia = horaNY(c.decided_at).slice(0, 10);
+    const baixar = c.recommended_action.startsWith("baixar");
+    const applied: LinhaHq["applied"] = [];
+    for (let d = c.pickup_date_start; d <= c.pickup_date_end; d = addDays(d, 1)) {
+      const daData = registradas.filter((m) => m.date === d && m.category === c.category);
+      if (daData.some((m) => m.dia === dia)) continue;
+      const de =
+        sugestoes.find(
+          (s) =>
+            s.pickupDate === d &&
+            s.category === c.category &&
+            s.clique != null &&
+            s.grupo === (baixar ? "baixar" : "subir"),
+        )?.tarifa ?? c.current_rate;
+      if (!de) continue;
+      const para =
+        daData.find((m) => m.dia > dia)?.de ??
+        precoDepois(
+          historico,
+          {
+            pickupDate: d,
+            category: c.category,
+            fonteTarifa: "hq_rate_calendar",
+            snapshotDate: dia,
+            tarifa: null,
+          },
+          hoje,
+        );
+      if (para == null) continue;
+      const mov = para / de - 1;
+      if (baixar ? mov <= -MOV_MIN : mov >= MOV_MIN) applied.push({ date: d, de, para });
+    }
+    return applied.length
+      ? [{ at: c.decided_at, category: c.category, applied, direta: true }]
+      : [];
+  });
 }
 
 export type Medida = {
@@ -162,6 +233,7 @@ export type GrupoMudanca = {
   de: string;
   ate: string;
   dia: string;
+  direta: boolean;
   direcao: "baixar" | "subir";
   itens: Medida[];
   dias: number;
@@ -211,6 +283,7 @@ function fechar(itens: Medida[]): GrupoMudanca {
     de: m.date,
     ate,
     dia: m.dia,
+    direta: m.direta,
     direcao: m.para < m.de ? "baixar" : "subir",
     itens,
     dias,
@@ -242,6 +315,7 @@ export function agruparMudancas(medidas: Medida[]): GrupoMudanca[] {
       u.m.dia === x.m.dia &&
       u.m.category === x.m.category &&
       u.m.trocadaEm === x.m.trocadaEm &&
+      u.m.direta === x.m.direta &&
       lado(u) === lado(x) &&
       addDays(u.m.date, 1) === x.m.date
     )

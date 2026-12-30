@@ -19,6 +19,7 @@ import {
   deixadasPassar,
   listarMudancas,
   medirTodas,
+  mudancasDiretas,
   type Deixada,
   type GrupoMudanca,
   type LinhaHq,
@@ -71,7 +72,7 @@ function useDados(ligado: boolean | undefined) {
         supabase
           .from("pricing_decisions")
           .select(
-            "decided_at,pickup_date_start,pickup_date_end,category,recommended_action,decision,current_rate",
+            "decided_at,pickup_date_start,pickup_date_end,category,recommended_action,decision,current_rate,applied_price",
           )
           .order("decided_at")
           .order("id")
@@ -109,7 +110,12 @@ function useDados(ligado: boolean | undefined) {
             collectedAt: x.collected_at,
           });
       }
-      return { sugestoes, historico, primeiroRegistro: registro[0]?.snapshot_date ?? null };
+      return {
+        sugestoes,
+        historico,
+        cliques,
+        primeiroRegistro: registro[0]?.snapshot_date ?? null,
+      };
     },
     staleTime: 5 * 60_000,
   });
@@ -144,8 +150,8 @@ export function useAvaliacoes() {
   return { pace, ligado, dados, avs, model, hoje };
 }
 
-/** Tarifas mudadas pelo botão "Aplicar no HQ". */
-function useMudancasHq() {
+/** Registro do botão "Aplicar no HQ". */
+function useLogHq() {
   return useQuery({
     queryKey: ["pricing-hq-log"],
     queryFn: async () => {
@@ -153,7 +159,7 @@ function useMudancasHq() {
         supabase.from("pricing_hq_log").select("at,category,applied").order("id").range(a, b),
       );
       if (r.error) throw r.error;
-      return listarMudancas(r.data as LinhaHq[]);
+      return r.data as LinhaHq[];
     },
   });
 }
@@ -162,20 +168,35 @@ type Abrir = (cat: string | null, r: Range) => void;
 
 export function ResultadoDecisoes({ onAbrirPrioridades }: { onAbrirPrioridades: Abrir }) {
   const { pace, ligado, dados, avs, model, hoje } = useAvaliacoes();
-  const mudancas = useMudancasHq();
-  const grupos = useMemo(
+  const log = useLogHq();
+  const mudancas = useMemo(
     () =>
-      model && hoje && mudancas.data ? agruparMudancas(medirTodas(model, mudancas.data, hoje)) : [],
-    [model, hoje, mudancas.data],
+      log.data && dados.data && hoje
+        ? listarMudancas([
+            ...log.data,
+            ...mudancasDiretas(
+              dados.data.cliques,
+              dados.data.sugestoes,
+              dados.data.historico,
+              log.data,
+              hoje,
+            ),
+          ])
+        : [],
+    [log.data, dados.data, hoje],
+  );
+  const grupos = useMemo(
+    () => (model && hoje ? agruparMudancas(medirTodas(model, mudancas, hoje)) : []),
+    [model, hoje, mudancas],
   );
   const deixadas = useMemo(
-    () => (model && hoje ? deixadasPassar(model, avs, mudancas.data ?? [], hoje) : []),
-    [model, hoje, avs, mudancas.data],
+    () => (model && hoje ? deixadasPassar(model, avs, mudancas, hoje) : []),
+    [model, hoje, avs, mudancas],
   );
 
-  if (pace.isLoading || ligado.isLoading || dados.isLoading || mudancas.isLoading)
+  if (pace.isLoading || ligado.isLoading || dados.isLoading || log.isLoading)
     return <Carregando texto="Carregando…" />;
-  if (pace.error || dados.error || mudancas.error || !hoje)
+  if (pace.error || dados.error || log.error || !hoje)
     return (
       <Card className="p-6 text-sm text-destructive">Não foi possível carregar os resultados.</Card>
     );
@@ -224,8 +245,8 @@ function Resumo({ grupos }: { grupos: GrupoMudanca[] }) {
         </p>
         <Ajuda titulo="Como esta conta é feita">
           <p>
-            Entram só os preços mudados pelo botão Aplicar no HQ, contando as reservas a partir do
-            dia seguinte.
+            Entram os preços mudados pelo botão Aplicar no HQ e os aceitos na fila que você mudou
+            direto no HQ (vale o preço lido lá). As reservas contam a partir do dia seguinte.
           </p>
           <p>
             O previsto é o que o ano mais parecido vendeu nos mesmos dias, ao preço antigo, ajustado
@@ -344,7 +365,11 @@ function Mudancas({
                   {g.direcao === "baixar" ? "Baixou" : "Subiu"} de US${" "}
                   {faixa(g.itens.map((x) => x.m.de))} para{" "}
                   <b>{faixa(g.itens.map((x) => x.m.para))}</b>
-                  <span className="text-muted-foreground"> em {dia(g.dia)}</span>
+                  <span className="text-muted-foreground">
+                    {" "}
+                    em {dia(g.dia)}
+                    {g.direta ? ", direto no HQ" : ""}
+                  </span>
                 </p>
               </div>
               <div className="tabular-nums">

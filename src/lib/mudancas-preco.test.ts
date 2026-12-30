@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { agruparMudancas, deixadasPassar, listarMudancas, medirTodas } from "./mudancas-preco";
+import {
+  agruparMudancas,
+  deixadasPassar,
+  listarMudancas,
+  medirTodas,
+  mudancasDiretas,
+} from "./mudancas-preco";
 import { addDays, buildModel, type PacePayload } from "./occupancy-pace";
 import type { Avaliacao } from "./resultado-decisoes";
 
@@ -96,6 +102,44 @@ describe("mudanças aplicadas no HQ", () => {
       { de: 85, para: 95, trocadaEm: null },
     ]);
     expect(agruparMudancas(medirTodas(modelo([70]), [ms[0]!], HOJE))[0]!.veredito).toBe("trocada");
+  });
+});
+
+describe("aceito na fila e mudado direto no HQ", () => {
+  const clique = {
+    decided_at: `${DIA}T18:00:00Z`,
+    pickup_date_start: ALVO,
+    pickup_date_end: ALVO,
+    category: "SUV",
+    recommended_action: "baixar",
+    decision: "aceitou" as const,
+    current_rate: 70,
+    applied_price: 63,
+  };
+  const leitura = (rate: number) => [
+    {
+      pickupDate: ALVO,
+      category: "SUV",
+      rate,
+      source: "hq_temporada",
+      collectedAt: `${DIA}T19:00:00Z`,
+    },
+  ];
+  it("entra com o preço do HQ, não com o aceito", () => {
+    const l = mudancasDiretas([clique], [], leitura(60.5), [], HOJE);
+    expect(listarMudancas(l)).toMatchObject([{ de: 70, para: 60.5, dia: DIA, direta: true }]);
+  });
+  it("fica de fora se o HQ não andou na direção, se já está no registro ou se foi ignorado", () => {
+    expect(mudancasDiretas([clique], [], leitura(70), [], HOJE)).toEqual([]);
+    expect(mudancasDiretas([clique], [], leitura(75), [], HOJE)).toEqual([]);
+    expect(mudancasDiretas([clique], [], [], [], HOJE)).toEqual([]);
+    const log = [
+      { at: clique.decided_at, category: "SUV", applied: [{ date: ALVO, de: 70, para: 63 }] },
+    ];
+    expect(mudancasDiretas([clique], [], leitura(63), log, HOJE)).toEqual([]);
+    expect(
+      mudancasDiretas([{ ...clique, decision: "ignorou" }], [], leitura(63), [], HOJE),
+    ).toEqual([]);
   });
 });
 

@@ -69,6 +69,8 @@ export type LinhaClique = {
   recommended_action: string;
   decision: Clique;
   current_rate: number | null;
+  /** Preço aceito na fila; null quando não houve preço (ex.: Revisar canais). */
+  applied_price?: number | null;
 };
 
 export type LeituraTarifa = {
