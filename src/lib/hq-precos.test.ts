@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   diariasDoDia,
+  itensDaLeitura,
   juntarDiarias,
   juntarPlanos,
   lerDiarias,
@@ -206,5 +207,32 @@ describe("tarifasDaResposta", () => {
     expect(tarifasDaResposta({ data: [tarifa()] })).toHaveLength(1);
     expect(tarifasDaResposta({ data: { data: [tarifa()] } })).toHaveLength(1);
     expect(tarifasDaResposta({ success: false })).toEqual([]);
+  });
+});
+
+describe("itensDaLeitura: o que a confirmação mostra", () => {
+  const lidas = [
+    { date: "2027-02-10", hq: 100 },
+    { date: "2027-02-11", hq: 80, trava: "já mudou" },
+    { date: "2027-02-12", hq: null, motivo: "sem tarifa" },
+  ];
+  const pct = new Map([
+    ["2027-02-10", -10],
+    ["2027-02-11", -10],
+    ["2027-02-12", -10],
+  ]);
+  it("aplica o % (e o ajuste do padrão) na diária do HQ; trava e motivo ficam de fora", () => {
+    expect(itensDaLeitura(lidas, pct)).toEqual({
+      itens: [{ date: "2027-02-10", atual: 100, novo: 90 }],
+      fora: [
+        { date: "2027-02-11", motivo: "já mudou" },
+        { date: "2027-02-12", motivo: "sem tarifa" },
+      ],
+    });
+    expect(itensDaLeitura(lidas, pct, 1.1).itens[0]!.novo).toBe(99);
+  });
+  it("preço digitado passa pela trava; sem preço, nada", () => {
+    expect(itensDaLeitura(lidas, pct, 1, { preco: 95 }).itens.map((x) => x.novo)).toEqual([95, 95]);
+    expect(itensDaLeitura(lidas, pct, 1, { preco: null }).itens).toEqual([]);
   });
 });

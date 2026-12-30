@@ -223,6 +223,28 @@ export function planejar(itens: ItemPreco[], tarifas: TarifaHq[], classId: numbe
   });
 }
 
+/**
+ * O que a confirmação mostra: a diária lida no HQ com o % da sugestão de cada data (ou um preço fixo, "Outro preço"), e as
+ * datas que ficam de fora com o motivo. Um preço digitado passa pela trava da sugestão.
+ */
+export function itensDaLeitura(
+  lidas: DiariaHq[],
+  pct: Map<string, number | null>,
+  razao = 1,
+  livre: { preco: number | null } | null = null,
+): { itens: ItemPreco[]; fora: { date: string; motivo: string }[] } {
+  const itens: ItemPreco[] = [];
+  const fora: { date: string; motivo: string }[] = [];
+  for (const x of lidas) {
+    const motivo = x.motivo ?? (livre ? undefined : x.trava);
+    if (motivo) fora.push({ date: x.date, motivo });
+    if (motivo || x.hq == null || (livre && livre.preco == null)) continue;
+    const novo = livre?.preco ?? Math.round(x.hq * (1 + (pct.get(x.date) ?? 0) / 100) * razao);
+    if (novo > 0 && Math.abs(novo - x.hq) >= 0.5) itens.push({ date: x.date, atual: x.hq, novo });
+  }
+  return { itens, fora };
+}
+
 /** Uma data numa categoria com mais de uma classe no HQ (SUV Executive): só vale se todas as classes tiverem a mesma diária. */
 export function juntarDiarias(porClasse: DiariaHq[][]): DiariaHq[] {
   return porClasse[0]!.map((primeira, i) => {

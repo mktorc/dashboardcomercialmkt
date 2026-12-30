@@ -1050,6 +1050,10 @@ function Conteudo({
                 `Lê no HQ a diária de cada dia, aplica nela o percentual sugerido, mostra o preço atual e o novo e só muda depois da sua confirmação. Reservas já feitas não mudam. Mudança acima de ${Math.round(MUDANCA_MAX * 100)}% de uma vez não é enviada.`,
               ],
               [
+                "Várias de uma vez",
+                "Marque a caixa das decisões e clique em Conferir e aplicar. Uma janela mostra todas as datas, com o preço atual e o novo, e só muda depois da sua confirmação.",
+              ],
+              [
                 "Outro preço",
                 "Você escolhe o valor. A fila registra a diferença e aprende com ela.",
               ],

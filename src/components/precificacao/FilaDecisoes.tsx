@@ -20,6 +20,7 @@ import {
   lerDiariasHq,
   type ResultadoPreco,
 } from "@/lib/hq-precos.functions";
+import { itensDaLeitura, MAX_DATAS, type DiariaHq } from "@/lib/hq-precos";
 import {
   AlertTriangle,
   ArrowDown,
@@ -34,6 +35,14 @@ import {
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -592,6 +601,18 @@ export function itensParaHq(
     .filter((x) => x.novo > 0 && x.novo !== Math.round(x.atual));
 }
 
+/** "Vou aplicar" grava a ponta da sugestão mais próxima da tarifa atual (o movimento mais conservador). */
+const precoAceito = (b: Bloco) =>
+  b.sugMin == null ? null : grupoDe(b.acao) === "baixar" ? b.sugMax : b.sugMin;
+
+/** Baixar/Subir com alguma data no Rate Calendar: dá para mudar a tarifa no HQ daqui. */
+const mudaNoHq = (b: Bloco, ajuste: AjustePreco | null, inicio: string | null): inicio is string =>
+  ["baixar", "subir"].includes(grupoDe(b.acao)) && itensParaHq(b, ajuste, inicio).length > 0;
+
+/** Datas do bloco a ler no HQ antes de confirmar. */
+const datasNoHq = (b: Bloco, inicio: string, livre = false) =>
+  b.itens.filter((x) => x.date >= inicio && x.tarifa != null && (livre || pctDe(x) != null));
+
 /**
  * Aplicar no HQ (sugestão ou outro preço): ao abrir, lê a diária de cada dia no HQ e aplica nela o % da sugestão (a tarifa do
  * painel é a média de 7 diárias, não serve de base para mudar um dia); confirmação com cada data (de → para); só muda a tarifa depois do clique em
@@ -627,9 +648,7 @@ function AplicarHq({
   const aplicar = useServerFn(aplicarPrecoNoHq);
   const fixo = livre ? (Number(preco) > 0 ? Number(preco) : null) : null;
   const lerHq = useServerFn(lerDiariasHq);
-  const datas = b.itens.filter(
-    (x) => x.date >= inicio && x.tarifa != null && (livre || pctDe(x) != null),
-  );
+  const datas = datasNoHq(b, inicio, livre);
   const leitura = useMutation({
     mutationFn: () =>
       lerHq({
@@ -639,16 +658,12 @@ function AplicarHq({
         },
       }),
   });
-  const pct = new Map(b.itens.map((x) => [x.date, pctDe(x)]));
-  const lidas = leitura.data ?? [];
-  const foraDe = (x: (typeof lidas)[number]) => x.motivo ?? (livre ? undefined : x.trava);
-  const itens = lidas.flatMap((x) => {
-    if (x.hq == null || foraDe(x) || (livre && fixo == null)) return [];
-    const novo =
-      fixo ?? Math.round(x.hq * (1 + (pct.get(x.date) ?? 0) / 100) * (ajuste?.razao ?? 1));
-    return novo > 0 && Math.abs(novo - x.hq) >= 0.5 ? [{ date: x.date, atual: x.hq, novo }] : [];
-  });
-  const fora = lidas.filter((x) => foraDe(x));
+  const { itens, fora } = itensDaLeitura(
+    leitura.data ?? [],
+    new Map(b.itens.map((x) => [x.date, pctDe(x)])),
+    ajuste?.razao,
+    livre ? { preco: fixo } : null,
+  );
   const antes = b.itens.filter((x) => x.date < inicio).length;
   const tomada: Tomada = livre || ajuste ? "ajustou" : "aceitou";
   const confirmar = async () => {
@@ -661,7 +676,7 @@ function AplicarHq({
           b,
           tomada,
           // Sugestão: grava na base do painel (média de 7 diárias), a mesma de suggested_min/max que o Seu padrão compara.
-          fixo ?? (grupoDe(b.acao) === "baixar" ? b.sugMax : b.sugMin),
+          fixo ?? precoAceito(b),
           [`aplicado no HQ: ${r.aplicados.length} data(s)`, motivo].filter(Boolean).join(" · "),
           tarifaEm,
           original,
@@ -765,7 +780,7 @@ function AplicarHq({
           <ul className="max-h-24 space-y-0.5 overflow-y-auto text-xs text-warning">
             {fora.map((x) => (
               <li key={x.date}>
-                {dataCurta(x.date)} fica de fora: {foraDe(x)}
+                {dataCurta(x.date)} fica de fora: {x.motivo}
               </li>
             ))}
           </ul>
@@ -822,6 +837,250 @@ function avisoMudanca(
     "",
     "Já vale para o site e para novas reservas.",
   ].join("\n");
+}
+
+type ItemLote = { b: Bloco; original: Bloco; ajuste: AjustePreco | null };
+const fatias = <T,>(l: T[]) =>
+  Array.from({ length: Math.ceil(l.length / MAX_DATAS) }, (_, i) =>
+    l.slice(i * MAX_DATAS, (i + 1) * MAX_DATAS),
+  );
+
+/**
+ * Várias decisões de uma vez: lê o HQ, mostra todas as datas (de → para) e, com uma confirmação, aplica uma decisão por vez
+ * (mesmas travas e registro do botão de cada linha). O que não muda no HQ (temporada, canais, manter) só é registrado.
+ */
+function AplicarVarias({
+  lote,
+  inicio,
+  tarifaEm,
+  moeda,
+  onFechar,
+}: {
+  lote: ItemLote[];
+  inicio: string;
+  tarifaEm: string | null;
+  moeda: string;
+  onFechar: (mexeu: boolean) => void;
+}) {
+  const [abertoEm] = useState(() => Date.now());
+  const [enviando, setEnviando] = useState(false);
+  const [terminou, setTerminou] = useState(false);
+  const [res, setRes] = useState<Record<string, { ok: boolean; texto: string }>>({});
+  const [aplicados, setAplicados] = useState<Record<string, ResultadoPreco["aplicados"]>>({});
+  const ler = useServerFn(lerDiariasHq);
+  const aplicar = useServerFn(aplicarPrecoNoHq);
+  // Lida uma vez ao abrir: os valores confirmados são os que estão na tela.
+  const leitura = useQuery({
+    queryKey: ["hq-lote", abertoEm],
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    queryFn: async () => {
+      const porCategoria = new Map<string, { date: string; tarifa: number }[]>();
+      for (const { b, ajuste } of lote)
+        if (mudaNoHq(b, ajuste, inicio))
+          porCategoria.set(b.category, [
+            ...(porCategoria.get(b.category) ?? []),
+            ...datasNoHq(b, inicio).map((x) => ({ date: x.date, tarifa: x.tarifa! })),
+          ]);
+      const lidas = new Map<string, DiariaHq>();
+      for (const [category, datas] of porCategoria)
+        for (const itens of fatias(datas))
+          for (const x of await ler({ data: { category, itens } }))
+            lidas.set(`${category}|${x.date}`, x);
+      return lidas;
+    },
+  });
+  const linhas = lote.map((x) => {
+    const { b, ajuste } = x;
+    const noHq = mudaNoHq(b, ajuste, inicio);
+    const lidas = noHq
+      ? datasNoHq(b, inicio).flatMap((d) => leitura.data?.get(`${b.category}|${d.date}`) ?? [])
+      : [];
+    return {
+      ...x,
+      noHq,
+      antes: noHq ? b.itens.filter((d) => d.date < inicio).length : 0,
+      ...itensDaLeitura(lidas, new Map(b.itens.map((d) => [d.date, pctDe(d)])), ajuste?.razao),
+    };
+  });
+  const nHq = linhas.reduce((n, l) => n + l.itens.length, 0);
+  const nRegistro = linhas.filter((l) => !l.noHq).length;
+  const confirmar = async () => {
+    setEnviando(true);
+    for (const l of linhas) {
+      const { b, original, ajuste } = l;
+      const marcar = (ok: boolean, texto: string) =>
+        setRes((r) => ({ ...r, [b.key]: { ok, texto } }));
+      if (!l.noHq) {
+        try {
+          await salvar(b, "aceitou", precoAceito(b), null, tarifaEm, original, ajuste);
+          marcar(true, "Decisão registrada");
+        } catch (e) {
+          marcar(false, `Não foi registrada: ${(e as Error).message}`);
+        }
+        continue;
+      }
+      if (!l.itens.length) continue;
+      const feitas: ResultadoPreco["aplicados"] = [];
+      const falhas: ResultadoPreco["falhas"] = [];
+      let mensagem = "";
+      let caiu: string | null = null;
+      try {
+        for (const itens of fatias(l.itens)) {
+          const r = await aplicar({ data: { category: b.category, itens } });
+          feitas.push(...r.aplicados);
+          falhas.push(...r.falhas);
+          mensagem = r.message;
+        }
+      } catch (e) {
+        caiu = (e as Error).message;
+      }
+      let semRegistro = "";
+      if (feitas.length) {
+        setAplicados((a) => ({ ...a, [b.category]: [...(a[b.category] ?? []), ...feitas] }));
+        await salvar(
+          b,
+          ajuste ? "ajustou" : "aceitou",
+          precoAceito(b),
+          `aplicado no HQ: ${feitas.length} data(s)`,
+          tarifaEm,
+          original,
+          ajuste,
+        ).catch(() => {
+          semRegistro = ". O preço mudou, mas a decisão não foi registrada";
+        });
+      }
+      // Sem resposta não dá para saber o que o HQ gravou: para aqui, sem seguir para as próximas.
+      if (caiu != null) {
+        marcar(
+          false,
+          `Sem resposta (${caiu}): confira no HQ. As decisões seguintes não foram aplicadas`,
+        );
+        break;
+      }
+      marcar(
+        feitas.length > 0 && !falhas.length && !semRegistro,
+        feitas.length
+          ? `${feitas.length} data${feitas.length === 1 ? "" : "s"} no HQ${falhas.map((f) => `; ${dataCurta(f.date)}: ${f.motivo}`).join("")}${semRegistro}`
+          : mensagem,
+      );
+    }
+    setEnviando(false);
+    setTerminou(true);
+  };
+  return (
+    <Dialog open onOpenChange={(v) => !v && !enviando && onFechar(terminou)}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>
+            Aplicar {lote.length} {lote.length === 1 ? "decisão" : "decisões"}
+          </DialogTitle>
+          <DialogDescription>
+            A diária de cada dia no HQ, lida agora, e a nova. Vale para o site e para novas
+            reservas. Mudança acima de 30% fica de fora.
+          </DialogDescription>
+        </DialogHeader>
+        {leitura.isPending ? (
+          <p className="text-sm text-muted-foreground">Lendo as diárias no HQ…</p>
+        ) : leitura.isError ? (
+          <p className="text-sm text-destructive">
+            Não foi possível ler o HQ: {leitura.error.message}. Nada foi alterado.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border text-sm">
+            {linhas.map((l) => {
+              const r = res[l.b.key];
+              return (
+                <li key={l.b.key} className="space-y-1 py-2">
+                  <p className="font-medium">
+                    {l.b.category} · {dataCurta(l.b.de)}
+                    {l.b.ate === l.b.de ? "" : ` a ${dataCurta(l.b.ate)}`} ·{" "}
+                    {GRUPO_TXT[grupoDe(l.b.acao)]}
+                  </p>
+                  {l.noHq ? (
+                    <>
+                      <p className="text-xs tabular-nums">
+                        {l.itens.length
+                          ? l.itens.map((x, i) => (
+                              <span key={x.date} className="inline-block pr-3">
+                                {dataCurta(x.date)}: {dinheiro(x.atual, moeda)} →{" "}
+                                <b>{dinheiro(x.novo, moeda)}</b>
+                                {i < l.itens.length - 1 ? ";" : ""}
+                              </span>
+                            ))
+                          : "Nenhuma data para mudar: esta decisão continua na fila."}
+                      </p>
+                      {l.fora.map((x) => (
+                        <p key={x.date} className="text-xs text-warning">
+                          {dataCurta(x.date)} fica de fora: {x.motivo}
+                        </p>
+                      ))}
+                      {l.antes ? (
+                        <p className="text-xs text-warning">
+                          {l.antes} data{l.antes === 1 ? "" : "s"} antes de {dataCurta(inicio)} de
+                          fora: tarifa de temporada.
+                        </p>
+                      ) : null}
+                      {l.ajuste ? (
+                        <p className="text-xs text-info">Com o ajuste do seu padrão.</p>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {["baixar", "subir"].includes(grupoDe(l.b.acao))
+                        ? "Só registra e sai da fila: a tarifa de temporada você muda direto no HQ."
+                        : "Só registra que você vai seguir a recomendação."}
+                    </p>
+                  )}
+                  {r ? (
+                    <p className={`text-xs ${r.ok ? "text-success" : "text-destructive"}`}>
+                      {r.texto}.
+                    </p>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {terminou ? (
+          <>
+            {Object.keys(aplicados).length ? (
+              <AvisoTime
+                texto={Object.entries(aplicados)
+                  .map(([c, l]) =>
+                    avisoMudanca(
+                      c,
+                      [...l].sort((x, y) => x.date.localeCompare(y.date)),
+                      moeda,
+                      "",
+                    ),
+                  )
+                  .join("\n\n")}
+              />
+            ) : null}
+            <Button variant="outline" onClick={() => onFechar(true)}>
+              Concluir
+            </Button>
+          </>
+        ) : (
+          <Button
+            disabled={enviando || !leitura.isSuccess || nHq + nRegistro === 0}
+            onClick={() => void confirmar()}
+          >
+            {enviando
+              ? `Aplicando ${Object.keys(res).length + 1} de ${lote.length}… não feche a página`
+              : [
+                  nHq ? `Confirmar e mudar ${nHq} data${nHq === 1 ? "" : "s"} no HQ` : "Confirmar",
+                  nRegistro ? `registrar ${nRegistro}` : "",
+                ]
+                  .filter(Boolean)
+                  .join(" e ")}
+          </Button>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function AvisoTime({ texto }: { texto: string }) {
@@ -889,8 +1148,7 @@ function Acoes({
   const [aviso, setAviso] = useState<{ t: Tomada; texto: string } | null>(null);
   const inicioQ = useInicioCalendarioHq();
   const inicio = inicioQ.data ?? null;
-  // "Vou aplicar" grava a ponta da sugestão mais próxima da tarifa atual (o movimento mais conservador).
-  const aceitoPreco = b.sugMin == null ? null : grupoDe(b.acao) === "baixar" ? b.sugMax : b.sugMin;
+  const aceitoPreco = precoAceito(b);
   const go = async (t: Tomada, p: number | null, m: string | null) => {
     setEnviando(true);
     try {
@@ -958,10 +1216,7 @@ function Acoes({
       : null;
   // Baixar/Subir com alguma data no Rate Calendar: os botões já mudam a tarifa no HQ (e registram a decisão).
   const g = grupoDe(b.acao);
-  const noHq =
-    (g === "baixar" || g === "subir") &&
-    inicio != null &&
-    itensParaHq(b, ajuste, inicio).length > 0;
+  const noHq = mudaNoHq(b, ajuste, inicio);
   const soTemporada = inicio != null && (g === "baixar" || g === "subir") && !noHq;
   const naoMexer = (
     <Popover>
@@ -1188,7 +1443,12 @@ function Linha({
   promo,
   infoDia,
   onPorque,
+  marcada,
+  onMarcar,
 }: {
+  /** Seleção para aplicar várias de uma vez; sem onMarcar, a linha não tem caixa. */
+  marcada: boolean;
+  onMarcar?: ((v: boolean) => void) | undefined;
   aberta: boolean;
   onAbrir: () => void;
   onPorque?: AbrirPorque | undefined;
@@ -1225,21 +1485,33 @@ function Linha({
   return (
     <div className="border-b border-border last:border-0">
       <div onClick={onAbrir} className={`cursor-pointer py-3 text-sm hover:bg-muted/40 ${COLUNAS}`}>
-        <div className="col-span-2 min-w-0 md:col-span-1">
-          <button
-            type="button"
-            aria-expanded={aberta}
-            className="flex items-center gap-2 text-left font-medium"
-          >
-            <span
-              className={`size-2 shrink-0 rounded-full ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
-              title={b.janela ? JANELA_TXT[b.janela] : undefined}
-            />
-            {b.category}
-          </button>
-          <div className="pl-4 text-xs text-muted-foreground">
-            {b.de === b.ate ? dataCurta(b.de) : `${dataCurta(b.de)} a ${dataCurta(b.ate)}`} ·{" "}
-            {b.lead === 1 ? "falta 1 dia" : `faltam ${b.lead} dias`}
+        <div className="col-span-2 flex min-w-0 items-start gap-1 md:col-span-1">
+          {onMarcar ? (
+            <label className="-my-2 cursor-pointer p-2" onClick={(e) => e.stopPropagation()}>
+              <Checkbox
+                className="block"
+                checked={marcada}
+                onCheckedChange={(v) => onMarcar(v === true)}
+                aria-label={`Selecionar ${b.category}, ${dataCurta(b.de)} a ${dataCurta(b.ate)}`}
+              />
+            </label>
+          ) : null}
+          <div className="min-w-0">
+            <button
+              type="button"
+              aria-expanded={aberta}
+              className="flex items-center gap-2 text-left font-medium"
+            >
+              <span
+                className={`size-2 shrink-0 rounded-full ${b.janela ? JANELA_BARRA[b.janela] : "bg-border"}`}
+                title={b.janela ? JANELA_TXT[b.janela] : undefined}
+              />
+              {b.category}
+            </button>
+            <div className="pl-4 text-xs text-muted-foreground">
+              {b.de === b.ate ? dataCurta(b.de) : `${dataCurta(b.de)} a ${dataCurta(b.ate)}`} ·{" "}
+              {b.lead === 1 ? "falta 1 dia" : `faltam ${b.lead} dias`}
+            </div>
           </div>
         </div>
         <div className="min-w-0">
@@ -1611,6 +1883,9 @@ export function FilaDecisoes({
   const [limite, setLimite] = useState(PAGINA);
   // undefined = ninguém mexeu ainda: a primeira decisão vem aberta, para mostrar o que o clique faz.
   const [aberta, setAberta] = useState<string | null | undefined>(undefined);
+  const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
+  const [lote, setLote] = useState<ItemLote[] | null>(null);
+  const inicioHq = useInicioCalendarioHq().data ?? null;
   const pad = usePadraoAceite();
   const recarregarPadrao = useRecarregarPadrao();
   // Cliques + o que a tarifa mostrou que foi seguido ou não (sem clique nenhum o padrão também aprende).
@@ -1656,9 +1931,26 @@ export function FilaDecisoes({
   const abre = proximaAbertura(blocos);
   const compacta = atual === "cedo" || atual === "passou";
   const chaveAberta = aberta === undefined ? blocosDaLista[0]?.key : aberta;
+  const podeMarcar =
+    REGISTRO_DECISOES_ATIVO && !!reg.data && inicioHq != null && atual !== "decididas";
+  // Só o que está na tela: trocar de lista ou de filtro nunca aplica algo que você não vê.
+  const visiveis = blocosDaLista.slice(0, limite).filter((b) => !feitos[b.key]);
+  const selecionadas = podeMarcar && !compacta ? visiveis.filter((b) => marcadas.has(b.key)) : [];
   const linha = (b: Bloco) => (
     <Linha
       key={b.key}
+      marcada={marcadas.has(b.key)}
+      onMarcar={
+        podeMarcar && !feitos[b.key]
+          ? (v) =>
+              setMarcadas((m) => {
+                const n = new Set(m);
+                if (v) n.add(b.key);
+                else n.delete(b.key);
+                return n;
+              })
+          : undefined
+      }
       b={b}
       aberta={chaveAberta === b.key}
       onAbrir={() => setAberta(chaveAberta === b.key ? null : b.key)}
@@ -1756,7 +2048,12 @@ export function FilaDecisoes({
             <Segmented
               label="Qual lista da fila"
               value={atual}
-              onChange={(v) => (setLista(v), setLimite(PAGINA), setAberta(null))}
+              onChange={(v) => (
+                setLista(v),
+                setLimite(PAGINA),
+                setAberta(null),
+                setMarcadas(new Set())
+              )}
               options={comItens.map((k) => ({
                 value: k,
                 label: `${LISTA_TXT[k]} ${listas[k].length}`,
@@ -1778,7 +2075,24 @@ export function FilaDecisoes({
                 <div
                   className={`hidden border-b border-border pb-1 text-xs text-muted-foreground md:grid ${COLUNAS}`}
                 >
-                  <span className="pl-4">Categoria e datas</span>
+                  {podeMarcar ? (
+                    <label className="flex cursor-pointer items-center gap-2 pl-2">
+                      <Checkbox
+                        checked={
+                          selecionadas.length === 0
+                            ? false
+                            : selecionadas.length === visiveis.length || "indeterminate"
+                        }
+                        onCheckedChange={(v) =>
+                          setMarcadas(new Set(v === true ? visiveis.map((b) => b.key) : []))
+                        }
+                        aria-label="Selecionar todas as que estão na tela"
+                      />
+                      Categoria e datas
+                    </label>
+                  ) : (
+                    <span className="pl-4">Categoria e datas</span>
+                  )}
                   <span>Decisão</span>
                   <span>Previsto</span>
                   <span>Sinais</span>
@@ -1796,6 +2110,46 @@ export function FilaDecisoes({
             ) : null}
           </div>
         )}
+        {selecionadas.length ? (
+          <div className="sticky bottom-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background p-3 shadow-md">
+            <span className="text-sm font-medium">
+              {selecionadas.length} selecionada{selecionadas.length === 1 ? "" : "s"}
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setMarcadas(new Set())}>
+                Limpar
+              </Button>
+              <Button
+                size="sm"
+                onClick={() =>
+                  setLote(
+                    selecionadas.map((b) => ({
+                      b,
+                      original: originais.get(b.key) ?? b,
+                      ajuste: ajustados.get(b.key)?.ajuste ?? null,
+                    })),
+                  )
+                }
+              >
+                Conferir e aplicar
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {lote && inicioHq ? (
+          <AplicarVarias
+            lote={lote}
+            inicio={inicioHq}
+            tarifaEm={tarifaEm}
+            moeda={moeda}
+            onFechar={(mexeu) => {
+              setLote(null);
+              if (!mexeu) return;
+              setMarcadas(new Set());
+              void recarregarPadrao().then(() => setAberta(undefined));
+            }}
+          />
+        ) : null}
         {pad.data && REGISTRO_DECISOES_ATIVO ? (
           <SeuPadrao
             key={JSON.stringify(pad.data.config)}
