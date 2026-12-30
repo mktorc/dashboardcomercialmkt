@@ -141,33 +141,39 @@ export function montarSugestoes(registro: LinhaRegistro[], cliques: LinhaClique[
   return [...porChave.values()];
 }
 
+/** Desde este dia a tarifa do painel é a diária do dia no HQ (antes, a cotação de 7 diárias do site). */
+const PAINEL_NO_HQ = "2026-12-31";
+
 /**
  * Leitura de tarifa DEPOIS da sugestão: a mais recente da mesma fonte, coletada depois da data da sugestão e até a retirada.
- * Sem fonte conhecida (sugestão vinda de clique), prefere a cotação do site, como a tela (useOurRates); sem ela, o calendário do
+ * O HQ só grava quando muda: vale a partir do próprio dia da sugestão, e sem linha nova a tarifa continua a mesma.
+ * Sem fonte conhecida (sugestão vinda de clique antes de 31/12/2026), prefere a cotação do site, como a tela (useOurRates); sem ela, o calendário do
  * HQ. Sem leitura nova, null (não se adivinha).
  */
 export function precoDepois(
   hist: LeituraTarifa[],
-  s: Pick<Sugestao, "pickupDate" | "category" | "fonteTarifa" | "snapshotDate">,
+  s: Pick<Sugestao, "pickupDate" | "category" | "fonteTarifa" | "snapshotDate" | "tarifa">,
   hoje: string,
 ): number | null {
   const ate = s.pickupDate < hoje ? s.pickupDate : hoje;
   const pref = (src: string) => (src === "site_cotacao" ? 1 : 0);
+  const doHq = s.fonteTarifa ? s.fonteTarifa.startsWith("hq_") : s.snapshotDate >= PAINEL_NO_HQ;
   let best: LeituraTarifa | null = null;
   for (const h of hist) {
     if (h.pickupDate !== s.pickupDate || h.category !== s.category) continue;
-    if (s.fonteTarifa && h.source !== s.fonteTarifa) continue;
+    if (doHq ? !h.source.startsWith("hq_") : s.fonteTarifa && h.source !== s.fonteTarifa) continue;
     const dia = h.collectedAt.slice(0, 10);
-    if (dia <= s.snapshotDate || dia > ate) continue;
+    if ((doHq ? dia < s.snapshotDate : dia <= s.snapshotDate) || dia > ate) continue;
     if (
       !best ||
-      (!s.fonteTarifa && pref(h.source) !== pref(best.source)
+      (!doHq && !s.fonteTarifa && pref(h.source) !== pref(best.source)
         ? pref(h.source) > pref(best.source)
         : h.collectedAt > best.collectedAt)
     )
       best = h;
   }
-  return best ? best.rate : null;
+  if (best) return best.rate;
+  return doHq && hoje > s.snapshotDate ? s.tarifa : null;
 }
 
 export type Seguida = "sim" | "nao" | "sem-leitura";

@@ -1,3 +1,5 @@
+import { diariasDoDia, type TarifaHq, type TemporadaHq } from "./hq-precos";
+
 /** Rate Calendar do HQ: cada dia programado é uma "temporada" de um dia (início = fim) com a diária de cada categoria. */
 
 export type OurRateRow = {
@@ -6,7 +8,8 @@ export type OurRateRow = {
   daily_rate: number;
   season: string;
   currency: string;
-  source: "hq_rate_calendar";
+  /** hq_temporada: antes do calendário, tarifa base × fator da temporada. */
+  source: "hq_rate_calendar" | "hq_temporada";
 };
 
 type Rec = Record<string, unknown>;
@@ -40,6 +43,30 @@ export function dailyRatesOf(season: unknown, categories: Map<number, string>): 
   }
   for (const c of dup) out.delete(c); // duas tarifas para a mesma data e categoria: ambíguo, não publica
   return [...out.values()];
+}
+
+/** Diária de cada data antes do calendário (tarifa base × fator da temporada) numa categoria; sem certeza, a data fica de fora. */
+export function temporadaRatesOf(
+  datas: string[],
+  category: string,
+  classId: number,
+  tarifas: TarifaHq[],
+  temporadas: TemporadaHq[],
+): OurRateRow[] {
+  return diariasDoDia(datas, tarifas, temporadas, classId).flatMap((x) =>
+    x.hq == null
+      ? []
+      : [
+          {
+            pickup_date: x.date,
+            category,
+            daily_rate: x.hq,
+            season: "temporada",
+            currency: "USD",
+            source: "hq_temporada" as const,
+          },
+        ],
+  );
 }
 
 /** Só grava o que mudou desde a última tarifa guardada de cada data e categoria (preserva o histórico sem repetir linhas iguais). */

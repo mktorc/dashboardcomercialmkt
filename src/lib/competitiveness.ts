@@ -88,7 +88,7 @@ export type OurRate = {
   currency: string;
   /** Extras lidos na cotação do nosso site (season); sem leitura, null: nosso site não cobra esses extras. */
   extras?: Extras | null;
-  /** Fonte da leitura (site_cotacao ou calendário do HQ) e quando foi lida. */
+  /** Fonte da leitura (calendário ou temporada do HQ; sem elas, site_cotacao) e quando foi lida (só no site). */
   source?: string;
   collectedAt?: string;
   /** Mudança de 5% ou mais na nossa tarifa nos últimos dias (mesma fonte): % e quando a nova tarifa apareceu. */

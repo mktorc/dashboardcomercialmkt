@@ -20,10 +20,8 @@ import {
   planejar,
   tarifasDaResposta,
   validarItens,
-  type AplicacaoHq,
   type DiariaHq,
   type ItemPreco,
-  type LeituraTarifa,
   type PassoPlano,
   type TarifaHq,
   type TemporadaHq,
@@ -114,50 +112,12 @@ export const lerDiariasHq = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }): Promise<DiariaHq[]> => {
     if (!(await podePrecificar(context))) throw new Error("Sem acesso ao módulo Precificação.");
-    const datas = data.itens.map((x) => x.date);
-    const [lidas, snaps, log] = await Promise.all([
-      lerTarifas(hq(), data.category),
-      // Mais novo primeiro; 1.000 linhas cobrem as 31 datas (2 leituras por dia no máximo, 14 dias).
-      supabaseAdmin
-        .from("our_rate_snapshots" as never)
-        .select("pickup_date,source,season,collected_at")
-        .in("category", nomesHq(data.category))
-        .in("pickup_date", datas)
-        .order("collected_at", { ascending: false })
-        .limit(1000),
-      supabaseAdmin
-        .from("pricing_hq_log" as never)
-        .select("at,applied")
-        .in("category", [data.category, ...nomesHq(data.category)])
-        .order("at", { ascending: false })
-        .limit(200),
-    ]);
+    const lidas = await lerTarifas(hq(), data.category);
     if ("erro" in lidas) throw new Error(lidas.erro);
-    // Sem o registro ou as leituras não dá para saber se a data já mudou: não arrisca descontar duas vezes.
-    if (snaps.error || log.error)
-      throw new Error("não deu para conferir as mudanças anteriores; tente de novo");
-    const leituras = new Map<string, LeituraTarifa>();
-    const linhas = (snaps.data ?? []) as unknown as {
-      pickup_date: string;
-      source: string;
-      season: string | null;
-      collected_at: string;
-    }[];
-    // Mesma preferência do painel (carregarNossas): cotação do site; sem ela, o calendário do HQ.
-    for (const doSite of [true, false])
-      for (const r of linhas)
-        if ((r.source === "site_cotacao") === doSite && !leituras.has(r.pickup_date))
-          leituras.set(r.pickup_date, {
-            em: r.collected_at,
-            dias: doSite ? Number(/(\d+) diárias/.exec(r.season ?? "")?.[1] ?? 7) : 1,
-          });
-    const aplicacoes = (log.data ?? []) as unknown as AplicacaoHq[];
-    return juntarDiarias(
-      lidas.classes.map((c) => lerDiarias(data.itens, c.tarifas, c.classId, leituras, aplicacoes)),
-    );
+    return juntarDiarias(lidas.classes.map((c) => lerDiarias(data.itens, c.tarifas, c.classId)));
   });
 
-/** Diária de cada dia no HQ para mostrar no cartão, ao lado da média de 7 diárias (só leitura; inclui as temporadas). */
+/** Diária de cada dia no HQ agora, para o cartão avisar se mudou depois da leitura do painel (só leitura; inclui as temporadas). */
 export const diariasDoCartao = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { category: string; datas: string[] }) => {

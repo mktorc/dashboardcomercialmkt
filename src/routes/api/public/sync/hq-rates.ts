@@ -1,10 +1,19 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { isSyncAuthorized } from "@/lib/sync-auth";
 import { recordSyncRun } from "@/lib/sync-runs";
-import { changedRates, dailyRatesOf, type OurRateRow } from "@/lib/hq-rate-calendar";
+import {
+  changedRates,
+  dailyRatesOf,
+  temporadaRatesOf,
+  type OurRateRow,
+} from "@/lib/hq-rate-calendar";
+import { tarifasDaResposta, type TemporadaHq } from "@/lib/hq-precos";
+import { addDays } from "@/lib/occupancy-pace";
+import { horaNY } from "@/lib/demanda-preco";
 
 // Sincronização do Rate Calendar do HQ -> tabela `our_rate_snapshots` (nossa tarifa de tabela por categoria e data de retirada).
 // Cada dia programado é uma temporada de um dia; GET car-rental/seasons/{id} já traz as tarifas aninhadas (~1 chamada por dia).
+// Antes do primeiro dia programado, a diária é a tarifa base × o fator da temporada (1 chamada por categoria).
 // Só insere o que mudou desde a última tarifa guardada (histórico preservado, nunca sobrescreve).
 // Proteção: Authorization: Bearer <segredo do cron>.
 
@@ -65,9 +74,7 @@ export const Route = createFileRoute("/api/public/sync/hq-rates")({
           const list = await get("car-rental/seasons?limit=100");
           const seasons = (
             Array.isArray(list) ? list : ((list as { data?: unknown[] } | null)?.data ?? [])
-          ) as {
-            id: number;
-          }[];
+          ) as TemporadaHq[];
           let id = Math.max(0, ...seasons.map((s) => Number(s.id))) + 1;
 
           const fresh: OurRateRow[] = [];
@@ -93,6 +100,17 @@ export const Route = createFileRoute("/api/public/sync/hq-rates")({
                 } else misses += 1;
               }
             }
+            const inicio = fresh.map((r) => r.pickup_date).sort()[0];
+            const datas: string[] = [];
+            for (let d = horaNY(new Date()).slice(0, 10); inicio && d < inicio; d = addDays(d, 1))
+              datas.push(d);
+            if (datas.length)
+              for (const [classId, category] of categories) {
+                const t = await get(`car-rental/rates?vehicle_class_id=${classId}`);
+                fresh.push(
+                  ...temporadaRatesOf(datas, category, classId, tarifasDaResposta(t), seasons),
+                );
+              }
           } catch (e) {
             scanError = (e as Error).message;
           }
@@ -105,7 +123,7 @@ export const Route = createFileRoute("/api/public/sync/hq-rates")({
             const { data, error } = await supabaseAdmin
               .from("our_rate_snapshots" as never)
               .select("pickup_date,category,daily_rate,currency")
-              .eq("source", "hq_rate_calendar")
+              .in("source", ["hq_rate_calendar", "hq_temporada"])
               .order("collected_at", { ascending: false })
               .order("id")
               .range(from, from + 999);

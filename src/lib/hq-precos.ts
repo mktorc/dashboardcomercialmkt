@@ -43,8 +43,8 @@ export type PassoPlano =
 export const MUDANCA_MAX = 0.3;
 /** Diferença aceita entre a tarifa do HQ e a que a confirmação mostrou. */
 export const TOL_ATUAL = 0.03;
-/** Diferença aceita entre a média das diárias do HQ e a cotação do site: mudar um só dia em 5% já move a média 0,7%. */
-const TOL_MEDIA = 0.005;
+/** Diferença aceita entre a diária no HQ agora e a que o painel usou na sugestão (só arredondamento). */
+const TOL_LEITURA = 0.005;
 /** Máximo de datas por aplicação (um bloco da fila). */
 export const MAX_DATAS = 31;
 
@@ -143,47 +143,27 @@ export function diariasDoDia(
 
 /** Diária de hoje no HQ; `motivo`: não dá para mudar; `trava`: a sugestão não vale mais (um preço digitado ainda vale). */
 export type DiariaHq = { date: string; hq: number | null; motivo?: string; trava?: string };
-/** Última leitura da nossa tarifa numa data: quando e de quantas diárias é a média (1 = calendário do HQ). */
-export type LeituraTarifa = { em: string; dias: number };
-/** Aplicação já feita pelo botão (pricing_hq_log). */
-export type AplicacaoHq = { at: string; applied: { date: string; de: number }[] };
 
 /**
- * A tarifa do painel é a média da cotação do site (7 diárias a partir da retirada); a do HQ é a do próprio dia. A sugestão
- * (em %) incide sobre a do dia. Para não descontar duas vezes, trava a data que já mudou depois da última leitura do painel:
- * pelo botão (registro) ou direto no HQ (a média das diárias do HQ não bate mais com a cotação).
+ * Diária de cada data no HQ agora. Se não é a que o painel usou na sugestão (mudou pelo botão ou direto no HQ depois da última
+ * leitura), trava: o % sairia de outro preço e poderia descontar duas vezes.
  */
 export function lerDiarias(
   itens: { date: string; tarifa: number }[],
   tarifas: TarifaHq[],
   classId: number,
-  leituras: Map<string, LeituraTarifa>,
-  aplicacoes: AplicacaoHq[],
 ): DiariaHq[] {
   const achar = porDia(tarifas, classId);
-  const ord = [...aplicacoes].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   return itens.map(({ date, tarifa }): DiariaHq => {
     const r = achar(date);
     if (!r.t) return { date, hq: null, motivo: r.motivo };
     const hq = Math.round(r.diaria * 100) / 100;
-    const leitura = leituras.get(date);
-    if (!leitura) return { date, hq, trava: "sem leitura recente da nossa tarifa no painel" };
-    // Diária que valia quando o painel leu: a primeira mudança pelo botão depois da leitura guarda o valor antigo.
-    const antes = new Map<string, number>();
-    for (const a of ord)
-      if (Date.parse(a.at) > Date.parse(leitura.em))
-        for (const x of a.applied) if (!antes.has(x.date)) antes.set(x.date, x.de);
-    if (antes.has(date))
-      return { date, hq, trava: "já mudou pelo painel; espere a próxima leitura do site" };
-    const diarias: number[] = [];
-    for (let i = 0; i < leitura.dias; i++) {
-      const d = new Date(Date.parse(`${date}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10);
-      const v = antes.get(d) ?? achar(d).diaria;
-      if (v != null) diarias.push(v);
-    }
-    const media = diarias.reduce((s, v) => s + v, 0) / diarias.length;
-    if (Math.abs(media / tarifa - 1) > TOL_MEDIA)
-      return { date, hq, trava: "a tarifa mudou no HQ depois da última leitura do painel" };
+    if (Math.abs(hq / tarifa - 1) > TOL_LEITURA)
+      return {
+        date,
+        hq,
+        trava: `no HQ está ${usd(hq)}, diferente do painel (${usd(tarifa)}); espere o painel atualizar`,
+      };
     return { date, hq };
   });
 }

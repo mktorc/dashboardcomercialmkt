@@ -923,7 +923,7 @@ def coleta_nosso(pickups, dias):
 
 
 def datas_faltantes(ini, fim, cobertas):
-    """Retiradas diárias de `ini` a `fim` (inclusive) que ainda não têm tarifa em our_rate_snapshots (`cobertas` = conjunto de datas)."""
+    """Retiradas diárias de `ini` a `fim` (inclusive) que ainda não têm cotação em our_rate_snapshots (`cobertas` = conjunto de datas)."""
     return [d for d in (ini + timedelta(days=i) for i in range((fim - ini).days + 1)) if d not in cobertas]
 
 
@@ -933,7 +933,7 @@ def datas_sem_tarifa(chamar, ini, semanas):
     fim = date.fromisoformat(hq[0]["pickup_date"]) - timedelta(days=1) if hq else ini + timedelta(days=7 * semanas)
     cobertas, pos = set(), 0
     while True:
-        pag = chamar("GET", f"our_rate_snapshots?select=pickup_date&pickup_date=gte.{ini}&pickup_date=lte.{fim}&order=pickup_date.asc&limit=1000&offset={pos}") or []
+        pag = chamar("GET", f"our_rate_snapshots?select=pickup_date&source=neq.hq_temporada&pickup_date=gte.{ini}&pickup_date=lte.{fim}&order=pickup_date.asc&limit=1000&offset={pos}") or []
         cobertas |= {date.fromisoformat(r["pickup_date"]) for r in pag}
         if len(pag) < 1000:
             break

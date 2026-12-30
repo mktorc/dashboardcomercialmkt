@@ -1102,7 +1102,10 @@ function Conteudo({
               "Ponto percentual (p.p.)",
               "Diferença entre duas porcentagens. De 50% para 40% de ocupação são 10 pontos.",
             ],
-            ["Tarifa", "O preço que está no nosso site."],
+            [
+              "Tarifa",
+              "A diária do próprio dia no HQ. A dos concorrentes é a média de uma locação de 7 diárias.",
+            ],
             ["Diária paga", "O que o cliente pagou de fato, com desconto, sem taxas e extras."],
             ["Ocupação esperada", "O que o ano da meta tinha vendido a esta mesma altura."],
             ["Mediana", "O preço do meio, com metade dos concorrentes acima e metade abaixo."],

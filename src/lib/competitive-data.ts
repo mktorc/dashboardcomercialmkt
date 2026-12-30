@@ -3,6 +3,7 @@ import { rateKey, unirCategoria } from "@/lib/categoria";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase as typedClient } from "@/integrations/supabase/client";
 import { fetchAll } from "./fetch-all";
+import { addDays } from "./occupancy-pace";
 import {
   MAX_AGE_DAYS,
   emprestarRentcars,
@@ -153,9 +154,10 @@ export async function carregarNossas(db: SupabaseClient = supabase): Promise<Our
   );
   if (error) throw error;
   for (const r of (data ?? []) as { category: string }[]) r.category = unirCategoria(r.category);
-  // Por data e categoria vale a cotação do nosso site (mesma base dos concorrentes: N diárias, sem taxas e seguros); sem ela,
-  // a tarifa do calendário do HQ. Dentro da mesma fonte, a mais recente (a lista já vem do mais novo para o mais antigo).
-  const prefer = (source: string) => (source === "site_cotacao" ? 1 : 0);
+  // Por data e categoria vale a diária do próprio dia no HQ (a que se muda no HQ): calendário, depois temporada. Sem ela, a
+  // cotação do site, que é a média de 7 diárias. Dentro da mesma fonte, a mais recente (a lista vem do mais novo para o mais antigo).
+  const prefer = (source: string) =>
+    source === "hq_rate_calendar" ? 2 : source === "hq_temporada" ? 1 : 0;
   const best = new Map<string, { rate: OurRate; source: string }>();
   for (const r of (data ?? []) as {
     pickup_date: string;
@@ -178,7 +180,8 @@ export async function carregarNossas(db: SupabaseClient = supabase): Promise<Our
         currency: r.currency,
         extras: parseExtras(r.season),
         source: r.source,
-        collectedAt: r.collected_at,
+        // O HQ só grava quando muda: a data da linha é a da mudança, não a da última leitura.
+        ...(r.source === "site_cotacao" ? { collectedAt: r.collected_at } : {}),
       },
     });
   }
@@ -193,21 +196,32 @@ export async function carregarNossas(db: SupabaseClient = supabase): Promise<Our
     source: string;
     collected_at: string;
   }[]) {
-    const b = best.get(rateKey(r.pickup_date, r.category));
-    if (!b || b.source !== r.source) continue;
-    const k = rateKey(r.pickup_date, r.category);
+    const k = `${rateKey(r.pickup_date, r.category)}|${r.source}`;
     const l = hist.get(k) ?? [];
     l.push({ rate: Number(r.daily_rate), at: r.collected_at });
     hist.set(k, l);
   }
   for (const [k, b] of best) {
-    const l = hist.get(k) ?? []; // do mais novo para o mais antigo
-    const ref = l.find((x) => x.at < desde);
+    const antiga = (fonte: string) => {
+      const l = hist.get(`${k}|${fonte}`) ?? []; // do mais novo para o mais antigo
+      return { l, ref: l.find((x) => x.at < desde) };
+    };
+    let { l, ref } = antiga(b.source);
+    // HQ recém-gravado, sem leitura de antes da janela: vale a cotação do site, a média de 7 diárias. Com a semana toda no mesmo
+    // preço, a média é a diária e dá para comparar direto (pega a mudança que o site ainda não leu).
+    const semHistorico = !ref;
+    if (semHistorico) ({ l, ref } = antiga("site_cotacao"));
     if (!ref || !(ref.rate > 0)) continue;
-    const pct = (b.rate.dailyRate / ref.rate - 1) * 100;
+    const { pickupDate, category, dailyRate } = b.rate;
+    const semanaIgual = Array.from({ length: 7 }, (_, i) => addDays(pickupDate, i)).every(
+      (d) => best.get(rateKey(d, category))?.rate.dailyRate === dailyRate,
+    );
+    const agora = semHistorico && !semanaIgual ? l[0]!.rate : dailyRate;
+    const pct = (agora / ref.rate - 1) * 100;
     if (Math.abs(pct) < 5) continue;
     const janela = l.filter((x) => x.at >= desde).reverse();
-    const em = janela.find((x) => Math.abs(x.rate / ref.rate - 1) * 100 >= 5)?.at ?? null;
+    const de = ref.rate;
+    const em = janela.find((x) => Math.abs(x.rate / de - 1) * 100 >= 5)?.at ?? null;
     b.rate.mudancaPct = pct;
     b.rate.mudancaEm = em;
   }

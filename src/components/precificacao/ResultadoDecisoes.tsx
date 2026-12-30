@@ -120,7 +120,7 @@ function useDados(ligado: boolean | undefined) {
             .from("our_rate_snapshots")
             .select("pickup_date,category,daily_rate,source,collected_at")
             .in("pickup_date", datas.slice(i, i + 100))
-            .gt("collected_at", `${desde}T23:59:59Z`)
+            .gte("collected_at", `${desde}T00:00:00Z`)
             .order("id")
             .range(a, b),
         );

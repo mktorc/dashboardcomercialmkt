@@ -614,8 +614,7 @@ const datasNoHq = (b: Bloco, inicio: string, livre = false) =>
   b.itens.filter((x) => x.date >= inicio && x.tarifa != null && (livre || pctDe(x) != null));
 
 /**
- * Aplicar no HQ (sugestão ou outro preço): ao abrir, lê a diária de cada dia no HQ e aplica nela o % da sugestão (a tarifa do
- * painel é a média de 7 diárias, não serve de base para mudar um dia); confirmação com cada data (de → para); só muda a tarifa depois do clique em
+ * Aplicar no HQ (sugestão ou outro preço): ao abrir, lê a diária de cada dia no HQ e aplica nela o % da sugestão; confirmação com cada data (de → para); só muda a tarifa depois do clique em
  * confirmar, e já registra a decisão (Seu padrão e Resultados).
  */
 function AplicarHq({
@@ -675,7 +674,6 @@ function AplicarHq({
         await salvar(
           b,
           tomada,
-          // Sugestão: grava na base do painel (média de 7 diárias), a mesma de suggested_min/max que o Seu padrão compara.
           fixo ?? precoAceito(b),
           [`aplicado no HQ: ${r.aplicados.length} data(s)`, motivo].filter(Boolean).join(" · "),
           tarifaEm,
@@ -740,8 +738,7 @@ function AplicarHq({
         ) : null}
         <p className="text-xs text-muted-foreground">
           Muda a diária no Rate Calendar do HQ (vale para o site e para novas reservas). Os valores
-          são a diária de cada dia no HQ, lida agora; a tarifa do cartão é a média de 7 diárias.
-          Mudança acima de 30% fica de fora.
+          são a diária de cada dia no HQ, lida agora. Mudança acima de 30% fica de fora.
         </p>
         {leitura.isPending ? (
           <p className="text-xs text-muted-foreground">Lendo as diárias no HQ…</p>
@@ -1375,7 +1372,7 @@ const DOC_DA_ACAO: Record<GrupoAcao, string> = {
 const diaDe = (iso: string) =>
   new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 
-/** De onde vem a tarifa do cartão e, quando for diferente, a diária do próprio dia no HQ (lida ao abrir o cartão). */
+/** Avisa quando a diária no HQ agora já não é a do cartão (mudou depois da última leitura do painel). */
 function DiariaNoHq({ b, moeda }: { b: Bloco; moeda: string }) {
   const ler = useServerFn(diariasDoCartao);
   const itens = b.itens.filter((x) => x.tarifa != null);
@@ -1401,25 +1398,16 @@ function DiariaNoHq({ b, moeda }: { b: Bloco; moeda: string }) {
     if (u && u.v === v && Date.parse(d) - Date.parse(u.ate) === 86400000) u.ate = d;
     else trechos.push({ de: d, ate: d, v });
   }
+  if (!difere) return null;
   return (
-    <p className="text-xs tabular-nums text-muted-foreground">
-      Tarifa do cartão: média de 7 diárias a partir da retirada.
-      {q.isPending ? " Lendo a diária do dia no HQ…" : null}
-      {q.isError ? " Não deu para ler a diária do dia no HQ agora." : null}
-      {difere ? (
-        <>
-          {" "}
-          Diária do dia no HQ:{" "}
-          <span className="text-foreground">
-            {trechos
-              .map(
-                (t) =>
-                  `${t.de === t.ate ? dataCurta(t.de) : `${dataCurta(t.de)} a ${dataCurta(t.ate)}`} ${t.v == null ? "sem leitura" : dinheiro(t.v, moeda)}`,
-              )
-              .join(" · ")}
-          </span>
-        </>
-      ) : null}
+    <p className="text-xs tabular-nums text-warning">
+      O preço mudou no HQ e o painel ainda não atualizou. Agora no HQ:{" "}
+      {trechos
+        .map(
+          (t) =>
+            `${t.de === t.ate ? dataCurta(t.de) : `${dataCurta(t.de)} a ${dataCurta(t.ate)}`} ${t.v == null ? "sem leitura" : dinheiro(t.v, moeda)}`,
+        )
+        .join(" · ")}
     </p>
   );
 }
@@ -1519,10 +1507,7 @@ function Linha({
             <IconeAcao className="size-4 shrink-0" aria-hidden />
             {grupo === "acao-comercial" ? "Revisar canais" : l.titulo}
           </div>
-          <div
-            className="text-xs tabular-nums text-muted-foreground"
-            title="Média de 7 diárias a partir da retirada. Abra para ver a diária do dia no HQ."
-          >
+          <div className="text-xs tabular-nums text-muted-foreground" title="Diária do dia no HQ">
             {l.para ? (
               <>
                 {l.de} → <b className="text-foreground">{l.para}</b>

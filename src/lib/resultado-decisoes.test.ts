@@ -89,6 +89,17 @@ describe("montarSugestoes", () => {
 });
 
 describe("precoDepois", () => {
+  it("HQ (só grava quando muda): conta a mudança do próprio dia; sem linha nova, a tarifa é a mesma", () => {
+    const s = sug({ fonteTarifa: "hq_temporada", tarifa: 138 });
+    const mesmoDia = leitura({
+      rate: 120,
+      source: "hq_rate_calendar",
+      collectedAt: `${s.snapshotDate}T20:00:00Z`,
+    });
+    expect(precoDepois([mesmoDia], s, "2026-12-10")).toBe(120);
+    expect(precoDepois([leitura({ rate: 99 })], s, "2026-12-10")).toBe(138);
+    expect(precoDepois([], s, s.snapshotDate)).toBeNull();
+  });
   it("só aceita leitura da mesma fonte, depois da sugestão e até a retirada", () => {
     const h = [
       leitura({ rate: 80, source: "hq", collectedAt: "2026-12-08T00:00:00Z" }),

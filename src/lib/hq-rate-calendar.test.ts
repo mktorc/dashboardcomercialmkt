@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedRates, dailyRatesOf } from "./hq-rate-calendar";
+import { changedRates, dailyRatesOf, temporadaRatesOf } from "./hq-rate-calendar";
 
 const CATS = new Map([
   [2, "Midsize Suv"],
@@ -62,5 +62,36 @@ describe("calendário de tarifas do HQ", () => {
     expect(changedRates(fresh, latest).map((x) => x.category)).toEqual(["Midsize Sedan"]);
     latest.set("2027-02-01|Midsize Suv", { daily_rate: 70, currency: "USD" });
     expect(changedRates(fresh, latest)).toHaveLength(2);
+  });
+});
+
+describe("diária da temporada (antes do calendário)", () => {
+  it("base × fator da temporada; sem temporada na data, fica de fora", () => {
+    const base = {
+      id: 1,
+      season_id: 6,
+      vehicle_class_id: 3,
+      rate_type_id: null,
+      daily_rate: "100",
+      season: { id: 6, date_start: "2023-05-01", date_end: "2023-06-05", calendar_group_id: null },
+    };
+    const jan = {
+      id: 33,
+      date_start: "2027-01-06",
+      date_end: "2027-01-31",
+      multiplier: { "3": "1.38" },
+    };
+    expect(
+      temporadaRatesOf(["2027-01-05", "2027-01-29"], "Midsize Sedan", 3, [base], [jan]),
+    ).toEqual([
+      {
+        pickup_date: "2027-01-29",
+        category: "Midsize Sedan",
+        daily_rate: 138,
+        season: "temporada",
+        currency: "USD",
+        source: "hq_temporada",
+      },
+    ]);
   });
 });
