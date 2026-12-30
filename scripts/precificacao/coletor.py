@@ -227,13 +227,15 @@ def coleta_ally(pickups, dias):
         for d in pickups:
             fim = d + timedelta(days=dias)
             agora = datetime.now(timezone.utc)
-            pg.goto("https://allycar.com/", wait_until="networkidle", timeout=90000)
-            pg.fill("#bq-d1", d.isoformat())
-            pg.fill("#bq-d2", fim.isoformat())
-            pg.select_option("#bq-h1", "10:00")
-            pg.select_option("#bq-h2", "10:00")
-            pg.click(".bq-painel button[type=submit]")
-            pg.wait_for_load_state("networkidle", timeout=60000)
+            # A home deixou de repassar as datas ao motor HQ (dez/2026): abre o motor direto e preenche a etapa 1.
+            pg.goto("https://allycar.com/booking.html", wait_until="load", timeout=90000)
+            fr1 = pg.frame_locator("iframe[src*='hqrentals']")
+            fr1.locator("[name=pick_up_date]").wait_for(state="attached", timeout=60000)
+            pg.wait_for_timeout(2000)
+            f1 = next(f for f in pg.frames if "reservations/step1" in f.url)
+            f1.evaluate("v => { for (const [n, x] of v) document.querySelector(`[name=${n}]`).value = x; }",
+                        [["pick_up_date", d.isoformat()], ["pick_up_time", "10:00"], ["return_date", fim.isoformat()], ["return_time", "10:00"]])
+            f1.locator("text=/Próximo Passo|Next Step/").first.click()
             pg.wait_for_timeout(8000)
             texto, f2 = "", None
             for fr in pg.frames:
