@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import {
   DECISAO_PADRAO,
   regrasDe,
+  SUBIR_MEDIO_CARROS,
   SUBIR_MEDIO_PCT,
   SUBIR_MEDIO_PP,
   SUBIR_PASSO_PCT,
@@ -261,8 +262,8 @@ export function RegrasPrecificacao() {
           A partir de {campo("subirFortePp")} pontos, sobe pelo menos {campo("subirFortePct")}%
         </Degrau>
         <Degrau>
-          Sem meta do melhor ano, o degrau de cima só vale com {campo("subirForteCarros")} carros a
-          mais
+          Os degraus de cima também pedem carros a mais: {SUBIR_MEDIO_CARROS} no do meio e{" "}
+          {campo("subirForteCarros")} no mais alto
         </Degrau>
       </Card>
       <Card className="p-4">
@@ -378,7 +379,7 @@ const ROTULO: Record<Campo, string> = {
   travaAtrasoPp: "Atraso que libera baixar em época que costuma lotar",
   pickupMuitoAtras: "Reservas do mês contra o ano passado, em %",
   subirFortePp: "Adiantamento do degrau mais alto, em pontos",
-  subirForteCarros: "Carros a mais, sem meta do melhor ano",
+  subirForteCarros: "Carros a mais do degrau mais alto",
   subirFortePct: "Aumento do degrau mais alto",
   minMudancaPct: "Menor mudança sugerida",
 };

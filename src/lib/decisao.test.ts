@@ -1629,7 +1629,7 @@ describe("meta de faturamento (passar o melhor ano)", () => {
     expect(s(32).sugerido!.min).toBe(115);
   });
   it("sobra demanda com sensibilidade estável: sobe o quanto ela diz (o teto não trava), no máximo 25%", () => {
-    const m = { n: 4, idadeDias: 1, pct: 20, mediana: 83 };
+    const m = { n: 4, idadeDias: 1, pct: 0, mediana: 100 };
     const sobra = { ...meta(1.2), occLivre: 1.08, tetoTarifa: 115 };
     const d = (x: typeof sobra) =>
       decidir(ent({ occ: "acima", gapPp: 8, gapCarros: 5, mercado: m, meta: x }))!.sugerido!.min;
@@ -1648,6 +1648,47 @@ describe("meta de faturamento (passar o melhor ano)", () => {
     expect(
       decidir(ent({ ...base, meta: { ...sobra, tetoTarifa: 90 }, mercado: m(95) }))!.sugerido!.min,
     ).toBe(108);
+  });
+  it("menos de 1 carro faltando: só o degrau, sem saltar para o teto", () => {
+    const d = (occLivre: number) =>
+      decidir(
+        ent({
+          occ: "acima",
+          gapPp: 8,
+          gapCarros: 5,
+          mercado: { n: 4, idadeDias: 1, pct: 0, mediana: 100 },
+          meta: { ...meta(1.2), occLivre, elasticidade: null, tetoTarifa: 118 },
+        }),
+      )!;
+    // Frota 32: 0,9 carro não conta; 1 carro inteiro conta.
+    expect(d(1 + 0.9 / 32).sugerido!.min).toBe(108);
+    expect(d(1 + 1 / 32).sugerido!.min).toBe(118);
+    expect(d(1 + 1 / 32).metaMotivo).toContain("faltariam ~1 carro ");
+  });
+  it("mercado confiável segura o salto em 30% acima dele, pelo preço de destino; o degrau continua", () => {
+    const d = (mercado: DecisaoEntrada["mercado"]) =>
+      decidir(
+        ent({
+          occ: "acima",
+          gapPp: 8,
+          gapCarros: 5,
+          mercado,
+          meta: { ...meta(1.2), occLivre: 1.2, elasticidade: null, tetoTarifa: 124 },
+        }),
+      )!;
+    const perto = d({ n: 4, idadeDias: 1, pct: 11, mediana: 90 });
+    expect(perto.sugerido!.min).toBe(117); // 90 + 30%, não 124
+    expect(perto.metaMotivo).toContain("muito acima do mercado");
+    expect(d({ n: 4, idadeDias: 1, pct: 50, mediana: 67 }).sugerido!.min).toBe(108);
+    // Só 1 concorrente: não é base para segurar.
+    expect(d({ n: 1, idadeDias: 1, pct: 11, mediana: 90 }).sugerido!.min).toBe(124);
+  });
+  it("frota pequena: 1 carro a mais não vale o degrau de 10% nem o de 15%", () => {
+    const d = (gapPp: number, gapCarros: number) =>
+      decidir(ent({ occ: "acima", gapPp, gapCarros, meta: meta(1.2) }))!.sugerido!.min;
+    expect(d(40, 1)).toBe(108);
+    expect(d(40, 2)).toBe(110);
+    expect(d(40, 3)).toBe(115);
   });
   it("data esgotada (sem carro livre): Manter, subir não muda nada", () => {
     // 35 p.p. acima: nem o "subir forte" volta a subir uma data esgotada

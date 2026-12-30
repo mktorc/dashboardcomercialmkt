@@ -21,6 +21,7 @@ import {
   pisoBaixar,
   regraAcao,
   regrasDe,
+  SUBIR_MEDIO_CARROS,
   SUBIR_MEDIO_PCT,
   SUBIR_MEDIO_PP,
   SUBIR_PASSO_PCT,
@@ -776,10 +777,21 @@ function Conteudo({
             }))}
           />
           <p>
-            <b>Quando vai faltar carro</b>, ou seja, quando o ritmo aponta mais procura do que
-            frota, o aumento pode ser maior. Nas categorias em que conhecemos a reação do cliente ao
-            preço, subimos até a procura caber na frota. Nas outras, vamos até o que os 10% que mais
-            pagaram já pagaram nesta época, ou até o preço do mercado, o que for maior.
+            Os dois degraus de cima também pedem carros de verdade a mais: {SUBIR_MEDIO_CARROS} no
+            do meio e {d.subirForteCarros} no mais alto. Em frota pequena, 1 carro já dá muitos
+            pontos.
+          </p>
+          <p>
+            <b>Quando vai faltar carro</b>, ou seja, quando o ritmo aponta pelo menos 1 carro
+            inteiro de procura além da frota, o aumento pode ser maior. Nas categorias em que
+            conhecemos a reação do cliente ao preço, subimos até a procura caber na frota. Nas
+            outras, vamos até o que os 10% que mais pagaram já pagaram nesta época, ou até o preço
+            do mercado, o que for maior.
+          </p>
+          <p>
+            <b>O mercado segura esse salto.</b> Com cotação confiável, ele não leva o preço a mais
+            de {d.mercadoMuitoPct}% acima dos concorrentes. Se já estamos acima disso, vale só o
+            degrau.
           </p>
           <p>
             À frente, todo aumento é de pelo menos US$ {SUBIR_MIN_USD} e no máximo {SUBIR_MAX_PCT}%

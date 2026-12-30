@@ -2,7 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { Ajuda, AjudaItem } from "@/components/precificacao/Ajuda";
 import { JANELA_PADRAO } from "@/lib/captura-categoria";
 import { MAX_AGE_DAYS } from "@/lib/competitiveness";
-import { regrasDe, SUBIR_MEDIO_PCT, SUBIR_MEDIO_PP, SUBIR_PASSO_PCT } from "@/lib/decisao";
+import {
+  regrasDe,
+  SUBIR_MEDIO_CARROS,
+  SUBIR_MEDIO_PCT,
+  SUBIR_MEDIO_PP,
+  SUBIR_PASSO_PCT,
+} from "@/lib/decisao";
 import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
 import { CFG, MIN_BASE_SEMANA } from "@/lib/demanda-preco";
 import { DEFAULT_BANDS } from "@/lib/occupancy-pace";
@@ -89,10 +95,12 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
         </AjudaItem>
         <AjudaItem nome="Subir">
           vendendo à frente do melhor ano e com carro livre, mesmo já acima do mercado: pelo menos{" "}
-          {SUBIR_PASSO_PCT}%, {SUBIR_MEDIO_PCT}% a partir de {SUBIR_MEDIO_PP} p.p. e{" "}
-          {d.subirFortePct}% a partir de {d.subirFortePp} p.p. Vendendo no ritmo, mas com a diária
-          abaixo da do melhor ano: até {SUBIR_PASSO_PCT}%, se nem o mercado nem o histórico pedem
-          baixar.
+          {SUBIR_PASSO_PCT}%, {SUBIR_MEDIO_PCT}% a partir de {SUBIR_MEDIO_PP} p.p. (com{" "}
+          {SUBIR_MEDIO_CARROS}+ carros a mais) e {d.subirFortePct}% a partir de {d.subirFortePp}{" "}
+          p.p. (com {d.subirForteCarros}+ carros). Só passa disso quando vai faltar pelo menos 1
+          carro, e sem ficar mais de {d.mercadoMuitoPct}% acima do mercado. Vendendo no ritmo, mas
+          com a diária abaixo da do melhor ano: até {SUBIR_PASSO_PCT}%, se nem o mercado nem o
+          histórico pedem baixar.
         </AjudaItem>
         <AjudaItem nome="Manter">
           ocupação dentro da esperada sem diária para recuperar, ou abaixo dela com o faturamento

@@ -163,7 +163,10 @@ export type MetaFaturamento = {
   entra: number;
   occAtual: number;
   occPrevista: number;
-  /** Procura prevista em fração da frota, sem o limite da frota: acima de 1 = mais procura do que carros (não é ocupação). */
+  /**
+   * Procura em fração da frota, sem o limite dela: acima de 1 = vai faltar carro (não é ocupação). Conta o que ainda entra pelo
+   * MENOR entre % da frota e nº de carros do ano parecido: com a frota maior hoje, 3 de 13 carros não viram 4 de 17.
+   */
   occLivre: number;
   /** Carros da categoria na data. */
   frota: number;
@@ -227,6 +230,7 @@ export function metaFaturamento(
     .map(([k, ano]) => {
       const dist: number[] = [];
       const entra: number[] = [];
+      const carros: number[] = [];
       for (const w of janela.dias) {
         const cur = model.byKey.get(`${w}|${row.c}`);
         const hd = refsDe(w).find((r) => r.k === k)?.hd;
@@ -237,7 +241,9 @@ export function metaFaturamento(
         if (addDays(hd, -lw) < de) continue;
         const fh = histFleet(h);
         // Ocupação limitada a 100% (diárias além da frota cadastrada não contam).
-        entra.push(Math.min(1, activeAt(h, 0) / fh) - Math.min(1, activeAt(h, lw) / fh));
+        const e = Math.min(1, activeAt(h, 0) / fh) - Math.min(1, activeAt(h, lw) / fh);
+        entra.push(e);
+        carros.push(e * fh);
         for (const o of PARECENCA_MOMENTOS) {
           const L = lw + o;
           if (addDays(hd, -L) < de || addDays(w, -L) < de) continue;
@@ -246,15 +252,17 @@ export function metaFaturamento(
           );
         }
       }
-      return { ano, dist: media(dist), entra: media(entra) };
+      return { ano, dist: media(dist), entra: media(entra), carros: media(carros) };
     })
     .filter(
-      (a): a is { ano: string; dist: number; entra: number } => a.dist != null && a.entra != null,
+      (a): a is { ano: string; dist: number; entra: number; carros: number } =>
+        a.dist != null && a.entra != null && a.carros != null,
     );
   if (!anos.length) return null;
   anos.sort((a, b) => a.dist - b.dist);
   const empate = anos.length > 1 && anos[1]!.dist - anos[0]!.dist < PARECENCA_EMPATE;
   const entra = Math.max(0, empate ? (anos[0]!.entra + anos[1]!.entra) / 2 : anos[0]!.entra);
+  const carros = Math.max(0, empate ? (anos[0]!.carros + anos[1]!.carros) / 2 : anos[0]!.carros);
 
   const occAtual = Math.min(1, soldAt(row, lead) / row.f);
   const occPrevista = Math.min(1, occAtual + entra);
@@ -267,7 +275,8 @@ export function metaFaturamento(
   const mes = Number(date.slice(5, 7));
   const teto = perfil?.tetoPago.get(`${mes}|${faixaAntec(lead)}`) ?? perfil?.tetoPago.get(`${mes}`);
   return {
-    occLivre: occAtual + entra,
+    // Só a falta de carro usa a conta prudente; a previsão fica no % (no histórico, erra −0,1 carro em média; em carros, −1,8).
+    occLivre: occAtual + Math.min(entra, carros / row.f),
     frota: row.f,
     elasticidade: perfil?.elasticidade ?? null,
     tetoTarifa: teto != null ? Math.round(teto / fator) : null,
@@ -306,11 +315,16 @@ export function textoMeta(m: MetaFaturamento): string {
   return `Previsão: termina em ${p100(m.occPrevista)} (${curva}, +${Math.round(m.entra * 100)} p.p. até a data) → ${usd(m.revPrevista)}/carro/dia contra ${usd(m.revMeta)} de ${m.anoMeta} (${Math.round(m.razao * 100)}%): ${fim}`;
 }
 
+/** Carros inteiros que faltariam para atender a procura prevista. */
+const carrosFaltando = (m: MetaFaturamento) =>
+  Math.max(0, Math.floor((m.occLivre - 1) * m.frota + 1e-9));
+
 /**
  * Tarifa sugerida para Subir (ocupação à frente do melhor ano). O teto não trava: só define o tamanho do primeiro salto.
- *  - Sobrando demanda (previsão sem limite de frota acima de 100%):
+ *  - Vai faltar carro (pelo menos 1 inteiro):
  *     · categoria com sensibilidade estável: sobe o quanto ela diz que a sobra some (sobra ÷ |sensibilidade|);
  *     · senão: vai até o que o cliente já pagou (10% mais caros, mesmo mês e antecedência) ou até o mercado, o que for maior.
+ *  - O que passa do degrau não leva o preço além de `limiteMercado` (mercado confiável + 30%).
  *  - Sempre pelo menos o degrau do adiantamento (8/10/15%) e US$ 8; no máximo 25% de uma vez. Na rodada seguinte, se a venda
  *    continuar à frente, sobe de novo (mesmo acima do teto e do mercado).
  */
@@ -319,12 +333,19 @@ export function tarifaSubir(
   tarifa: number,
   degrauPct: number,
   mercado: number | null = null,
-): { valor: number; pct: number; porque: "sensibilidade" | "teto" | "mercado" | "degrau" } {
+  limiteMercado: number | null = null,
+): {
+  valor: number;
+  pct: number;
+  porque: "sensibilidade" | "teto" | "mercado" | "degrau";
+  /** O preço do mercado encurtou o aumento. */
+  mercadoSegurou: boolean;
+} {
   const base = tarifa * (1 + degrauPct / 100);
   const sobra = m.occLivre - 1;
   let alvo = base;
   let porque: "sensibilidade" | "teto" | "mercado" | "degrau" = "degrau";
-  if (sobra > 0) {
+  if (carrosFaltando(m) >= 1) {
     if (m.elasticidade != null) {
       const v = tarifa * (1 + sobra / Math.abs(m.elasticidade));
       if (v > alvo) [alvo, porque] = [v, "sensibilidade"];
@@ -335,11 +356,14 @@ export function tarifaSubir(
     }
   }
   const max = Math.max(base, tarifa * (1 + SUBIR_MAX_PCT / 100));
+  const mercadoSegurou =
+    limiteMercado != null && Math.min(alvo, max) > Math.max(base, limiteMercado);
+  if (mercadoSegurou) alvo = Math.max(base, limiteMercado!);
   const bruto = Math.max(Math.min(alvo, max), tarifa + SUBIR_MIN_USD);
   // % inteiro (a fila agrupa as datas pelo %), arredondado para cima: o valor final nunca fica abaixo de US$ 8 de aumento.
   let pct = Math.ceil((bruto / tarifa - 1) * 100 - 1e-9);
   while (Math.round(tarifa * (1 + pct / 100)) - tarifa < SUBIR_MIN_USD - 0.5) pct++;
-  return { valor: Math.round(tarifa * (1 + pct / 100)), pct, porque };
+  return { valor: Math.round(tarifa * (1 + pct / 100)), pct, porque, mercadoSegurou };
 }
 
 /** Frase do Subir com os números que definiram o tamanho. */
@@ -350,8 +374,10 @@ export function textoSubir(
 ): string {
   const de = `de ${usd(tarifa)} a ${usd(r.valor)} (+${r.pct}%)`;
   const max = r.pct >= SUBIR_MAX_PCT ? `; o máximo de uma vez é ${SUBIR_MAX_PCT}%` : "";
-  const faltam = Math.max(1, Math.round((m.occLivre - 1) * m.frota));
+  const faltam = carrosFaltando(m);
   const sobra = `Procura maior que a frota: pelo ritmo, faltariam ~${faltam} ${faltam === 1 ? "carro" : "carros"} para atender todos`;
+  if (r.mercadoSegurou)
+    return `${sobra}. Subir ${de} e parar aí: mais do que isso ficaria muito acima do mercado`;
   if (r.porque === "sensibilidade")
     return `${sobra}: subir 10% derruba as vendas ~${Math.round(Math.abs(m.elasticidade!) * 10)}% nesta categoria, dá para ir ${de}${max}`;
   if (r.porque === "teto")

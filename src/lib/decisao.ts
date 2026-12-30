@@ -18,7 +18,7 @@ import {
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-12.4"; // 12-12.4: uma quantidade só de carros por entrar (a do previsto, ano mais parecido) também no dinheiro em jogo; a média das datas encerradas só diz quando; desconto e limite calculados pelo grupo de dias seguidos que pedem baixar. 12-12.3: ocupação no ritmo com faturamento previsto abaixo da meta → Subir até 8% rumo à diária do melhor ano, só quando a falta vem da diária (mesma quantidade de carros, sem mercado nem histórico pedindo baixar). 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-30.1"; // 12-30.1: Subir além do degrau só com pelo menos 1 carro inteiro faltando (menor conta entre % da frota e nº de carros do ano parecido) e sem passar de 30% acima do mercado confiável; degraus de 10% e 15% pedem 2 e 3 carros a mais. 12-12.4: uma quantidade só de carros por entrar (a do previsto, ano mais parecido) também no dinheiro em jogo; a média das datas encerradas só diz quando; desconto e limite calculados pelo grupo de dias seguidos que pedem baixar. 12-12.3: ocupação no ritmo com faturamento previsto abaixo da meta → Subir até 8% rumo à diária do melhor ano, só quando a falta vem da diária (mesma quantidade de carros, sem mercado nem histórico pedindo baixar). 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -405,6 +405,8 @@ export const SUBIR_FORTE_PCT = 15;
 export const SUBIR_PASSO_PCT = 8;
 export const SUBIR_MEDIO_PP = 15;
 export const SUBIR_MEDIO_PCT = 10;
+/** Carros a mais para o degrau do meio: em frota pequena, 1 carro já passa de 15 p.p. */
+export const SUBIR_MEDIO_CARROS = 2;
 /** Pickup da categoria no mês nesta fração do ano anterior ou menos: reforça o Baixar (sobe um degrau). */
 export const PICKUP_MUITO_ATRAS = 0.6;
 /** Piso do Baixar (%) pelo atraso e pelo pickup; null = sem piso (vale o passo normal rumo ao alvo). */
@@ -1009,19 +1011,23 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       subirPelaMeta = true; // a meta já decidiu: nenhuma regra de subir (forte, padrão) volta a subir
     } else if (e.occ === "acima") {
       subirPelaMeta = true;
+      const aMais = e.gapCarros ?? Infinity;
       const pct =
-        e.gapPp != null && e.gapPp >= R.subirFortePp
+        e.gapPp != null && e.gapPp >= R.subirFortePp && aMais >= R.subirForteCarros
           ? R.subirFortePct
-          : e.gapPp != null && e.gapPp >= SUBIR_MEDIO_PP
+          : e.gapPp != null && e.gapPp >= SUBIR_MEDIO_PP && aMais >= SUBIR_MEDIO_CARROS
             ? SUBIR_MEDIO_PCT
             : SUBIR_PASSO_PCT;
+      const mediana =
+        sinalMerc !== "sem-mercado" && !problemasMercado(e.mercado, cfg).length
+          ? e.mercado.mediana
+          : null;
       const ts = tarifaSubir(
         e.meta,
         e.tarifa,
         pct,
-        sinalMerc !== "sem-mercado" && !problemasMercado(e.mercado, cfg).length
-          ? e.mercado.mediana
-          : null,
+        mediana,
+        mediana != null ? mediana * (1 + cfg.mercadoMuitoPct / 100) : null,
       );
       const v = ts.valor;
       regra = { acao: "subir", forca: "media", umPilar: regra.umPilar };
