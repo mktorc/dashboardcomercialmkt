@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planejar, tarifasDaResposta, validarItens, type TarifaHq } from "./hq-precos";
+import { lerDiarias, planejar, tarifasDaResposta, validarItens, type TarifaHq } from "./hq-precos";
 
 // Formato real de GET /car-rental/rates?include_rate_calendar=1 (Midsize Sedan = classe 3, 09/02/2027 = season 60).
 const tarifa = (o: Partial<TarifaHq> & { dia?: string } = {}): TarifaHq => ({
@@ -78,6 +78,70 @@ describe("planejar", () => {
     );
     expect(r.map((x) => x.ok)).toEqual([true, true]);
     expect(r[1]).toMatchObject({ rateId: 1700, seasonId: 61 });
+  });
+});
+
+describe("lerDiarias", () => {
+  // Caso real da Mini Van 8 Seats: 96,76 até 20/02 e 89,47 de 21/02 em diante; a cotação do site é a média de 7 diárias.
+  const dia = (n: number) => `2027-02-${n}`;
+  const cal = (mudou: Record<number, number> = {}) =>
+    Array.from({ length: 14 }, (_, i) => 15 + i).map((n) =>
+      tarifa({ id: n, dia: dia(n), daily_rate: mudou[n] ?? (n <= 20 ? 96.76 : 89.47) }),
+    );
+  const itens = [
+    { date: dia(15), tarifa: 95.72 },
+    { date: dia(17), tarifa: 93.64 },
+    { date: dia(20), tarifa: 90.51 },
+  ];
+  const lidoEm = (em: string) => new Map(itens.map((x) => [x.date, { em, dias: 7 }]));
+  const log = [
+    {
+      at: "2026-12-30T19:03:01+00:00",
+      applied: [15, 16, 21, 22, 23].map((n) => ({ date: dia(n), de: n <= 20 ? 96.76 : 89.47 })),
+    },
+  ];
+  const depois = { 15: 91, 16: 90, 21: 85, 22: 85, 23: 84 };
+
+  it("devolve a diária do dia mesmo com a média de 7 diárias mais baixa", () => {
+    expect(lerDiarias(itens, cal(), 3, lidoEm("2026-12-30T10:00:00Z"), [])).toEqual(
+      itens.map((x) => ({ date: x.date, hq: 96.76 })),
+    );
+  });
+  it("não desconta de novo o que o botão já mudou; as outras datas do bloco seguem livres", () => {
+    const r = lerDiarias(itens, cal(depois), 3, lidoEm("2026-12-30T10:00:00Z"), log);
+    expect(r[0]).toMatchObject({ hq: 91, trava: expect.stringContaining("já mudou") });
+    expect(r.slice(1)).toEqual([
+      { date: dia(17), hq: 96.76 },
+      { date: dia(20), hq: 96.76 },
+    ]);
+  });
+  it("libera depois que o site é lido de novo", () => {
+    const [r] = lerDiarias(
+      [{ date: dia(15), tarifa: 93.33 }],
+      cal(depois),
+      3,
+      lidoEm("2026-12-31T10:00:00Z"),
+      log,
+    );
+    expect(r).toEqual({ date: dia(15), hq: 91 });
+  });
+  it("trava mudança direta em poucos dias e tela com a tarifa velha depois de o site ser relido", () => {
+    const em = "2026-12-30T10:00:00Z";
+    const direto = cal({ 17: 92, 18: 92, 19: 92, 20: 92 });
+    expect(lerDiarias(itens, direto, 3, lidoEm(em), []).every((x) => x.trava)).toBe(true);
+    const velha = lerDiarias(itens, cal(depois), 3, lidoEm("2026-12-31T10:00:00Z"), log);
+    expect(velha.every((x) => x.trava)).toBe(true);
+  });
+  it("trava mudança feita direto no HQ, data sem leitura e data sem tarifa", () => {
+    const direto = Object.fromEntries(Array.from({ length: 14 }, (_, i) => [15 + i, 85]));
+    expect(
+      lerDiarias(itens, cal(direto), 3, lidoEm("2026-12-30T10:00:00Z"), [])[0]!.trava,
+    ).toContain("mudou no HQ");
+    expect(lerDiarias(itens, cal(), 3, new Map(), [])[0]!.trava).toContain("sem leitura");
+    expect(lerDiarias(itens, [], 3, lidoEm("2026-12-30T10:00:00Z"), [])[0]).toMatchObject({
+      hq: null,
+      motivo: expect.stringContaining("sem tarifa"),
+    });
   });
 });
 

@@ -1,20 +1,27 @@
 // "Aplicar no HQ" da Precificação: muda a diária de uma categoria em dias do Rate Calendar do HQ Rentals, a partir de um
 // bloco da Fila de decisões. Só pelo botão do painel, com a confirmação do usuário (lista de dias, de → para).
 // Antes de escrever: confere o acesso à Precificação, lê as tarifas da categoria na hora e monta o plano (src/lib/hq-precos.ts):
-// dia sem tarifa, tarifa do HQ diferente da que o painel mostrou ou mudança acima de 30% ficam de fora, com o motivo.
+// dia sem tarifa, tarifa do HQ diferente da que a confirmação mostrou (lerDiariasHq, lida ao abrir) ou mudança acima de 30% ficam de fora, com o motivo.
 // Cada PUT é conferido (mesmo id, valor gravado). Tudo vai para pricing_hq_log (quem, o quê, o que o HQ respondeu).
 
 import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { PRICING_STUDY_EMAIL } from "@/lib/roles";
 import { horaNY } from "@/lib/demanda-preco";
 import {
+  lerDiarias,
   planejar,
   tarifasDaResposta,
   validarItens,
+  type AplicacaoHq,
+  type DiariaHq,
   type ItemPreco,
+  type LeituraTarifa,
   type PassoPlano,
+  type TarifaHq,
 } from "@/lib/hq-precos";
 
 type HqResp = Record<string, unknown> & {
@@ -69,6 +76,85 @@ function errText(j: unknown, http: number): string {
   return `erro ${sc} do HQ`;
 }
 
+/** Mesmo acesso da página: módulo Precificação (nem o admin entra sem ele) ou o e-mail do estudo. */
+async function podePrecificar(context: {
+  supabase: SupabaseClient<Database>;
+  userId: string;
+  claims: unknown;
+}) {
+  const email = (context.claims as { email?: string } | undefined)?.email ?? "";
+  if (email.trim().toLowerCase() === PRICING_STUDY_EMAIL) return true;
+  const { data } = await context.supabase
+    .from("user_access")
+    .select("modules")
+    .eq("user_id", context.userId)
+    .maybeSingle();
+  return (data?.modules ?? []).includes("precificacao");
+}
+
+/** Diária de cada data no HQ, lida na hora (só leitura): é sobre ela que a confirmação aplica o % da sugestão. */
+export const lerDiariasHq = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { category: string; itens: { date: string; tarifa: number }[] }) => {
+    if (typeof d?.category !== "string" || !d.category.trim())
+      throw new Error("Categoria inválida");
+    const itens = validarItens(
+      (d.itens ?? []).map((x) => ({ date: x.date, atual: x.tarifa, novo: x.tarifa })),
+      horaNY(new Date()).slice(0, 10),
+    );
+    return {
+      category: d.category.trim(),
+      itens: itens.map((x) => ({ date: x.date, tarifa: x.atual })),
+    };
+  })
+  .handler(async ({ data, context }): Promise<DiariaHq[]> => {
+    if (!(await podePrecificar(context))) throw new Error("Sem acesso ao módulo Precificação.");
+    const datas = data.itens.map((x) => x.date);
+    const [lidas, snaps, log] = await Promise.all([
+      lerTarifas(hq(), data.category),
+      // Mais novo primeiro; 1.000 linhas cobrem as 31 datas (2 leituras por dia no máximo, 14 dias).
+      supabaseAdmin
+        .from("our_rate_snapshots" as never)
+        .select("pickup_date,source,season,collected_at")
+        .eq("category", data.category)
+        .in("pickup_date", datas)
+        .order("collected_at", { ascending: false })
+        .limit(1000),
+      supabaseAdmin
+        .from("pricing_hq_log" as never)
+        .select("at,applied")
+        .eq("category", data.category)
+        .order("at", { ascending: false })
+        .limit(200),
+    ]);
+    if ("erro" in lidas) throw new Error(lidas.erro);
+    // Sem o registro ou as leituras não dá para saber se a data já mudou: não arrisca descontar duas vezes.
+    if (snaps.error || log.error)
+      throw new Error("não deu para conferir as mudanças anteriores; tente de novo");
+    const leituras = new Map<string, LeituraTarifa>();
+    const linhas = (snaps.data ?? []) as unknown as {
+      pickup_date: string;
+      source: string;
+      season: string | null;
+      collected_at: string;
+    }[];
+    // Mesma preferência do painel (carregarNossas): cotação do site; sem ela, o calendário do HQ.
+    for (const doSite of [true, false])
+      for (const r of linhas)
+        if ((r.source === "site_cotacao") === doSite && !leituras.has(r.pickup_date))
+          leituras.set(r.pickup_date, {
+            em: r.collected_at,
+            dias: doSite ? Number(/(\d+) diárias/.exec(r.season ?? "")?.[1] ?? 7) : 1,
+          });
+    return lerDiarias(
+      data.itens,
+      lidas.tarifas,
+      lidas.classId,
+      leituras,
+      (log.data ?? []) as unknown as AplicacaoHq[],
+    );
+  });
+
 export const aplicarPrecoNoHq = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { category: string; itens: ItemPreco[] }) => {
@@ -81,16 +167,7 @@ export const aplicarPrecoNoHq = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }): Promise<ResultadoPreco> => {
     const email = (context.claims as { email?: string } | undefined)?.email ?? null;
-    // Mesmo acesso da página: módulo Precificação (nem o admin entra sem ele) ou o e-mail do estudo.
-    const { data: acc } = await context.supabase
-      .from("user_access")
-      .select("modules")
-      .eq("user_id", context.userId)
-      .maybeSingle();
-    const pode =
-      (email ?? "").trim().toLowerCase() === PRICING_STUDY_EMAIL ||
-      (acc?.modules ?? []).includes("precificacao");
-    if (!pode)
+    if (!(await podePrecificar(context)))
       return {
         ok: false,
         message: "Sem acesso ao módulo Precificação.",
@@ -119,6 +196,34 @@ export const aplicarPrecoNoHq = createServerFn({ method: "POST" })
     return res;
   });
 
+/** Classe de veículo da categoria no HQ e as tarifas dela, com os dias do calendário. */
+async function lerTarifas(
+  call: ReturnType<typeof hq>,
+  category: string,
+): Promise<{ classId: number; tarifas: TarifaHq[] } | { erro: string }> {
+  const erro = (msg: string) => ({ erro: msg });
+  // 1) Categoria do painel → classe de veículo do HQ (mesmo nome que o sync do calendário grava).
+  const cls = await call("/fleets/vehicle-classes?limit=100");
+  const lista = ((cls.j as { fleets_vehicle_classes?: unknown[] } | null)?.fleets_vehicle_classes ??
+    []) as { id: number; name: string; active: boolean }[];
+  const norm = (s: string) => s.trim().toLowerCase();
+  const classes = lista.filter((c) => c.active && norm(c.name) === norm(category));
+  if (classes.length !== 1)
+    return erro(
+      cls.ok
+        ? `Categoria "${category}" não encontrada (ou repetida) no HQ.`
+        : `Não deu para ler as categorias do HQ: ${errText(cls.j, cls.http)}.`,
+    );
+  const classId = Number(classes[0]!.id);
+
+  // 2) Tarifas da categoria, com os dias do calendário, lidas agora (o id da tarifa sempre vem daqui).
+  const tr = await call(`/car-rental/rates?include_rate_calendar=1&vehicle_class_id=${classId}`);
+  const tarifas = tarifasDaResposta(tr.j);
+  if (!tr.ok || (tr.j as HqResp | null)?.success === false || tarifas.length === 0)
+    return erro(`Não deu para ler as tarifas do HQ: ${errText(tr.j, tr.http)}.`);
+  return { classId, tarifas };
+}
+
 async function aplicar(data: { category: string; itens: ItemPreco[] }): Promise<ResultadoPreco> {
   const call = hq();
   const vazio = (message: string, falhas: ResultadoPreco["falhas"] = []): ResultadoPreco => ({
@@ -128,27 +233,10 @@ async function aplicar(data: { category: string; itens: ItemPreco[] }): Promise<
     falhas,
   });
 
-  // 1) Categoria do painel → classe de veículo do HQ (mesmo nome que o sync do calendário grava).
-  const cls = await call("/fleets/vehicle-classes?limit=100");
-  const lista = ((cls.j as { fleets_vehicle_classes?: unknown[] } | null)?.fleets_vehicle_classes ??
-    []) as { id: number; name: string; active: boolean }[];
-  const norm = (s: string) => s.trim().toLowerCase();
-  const classes = lista.filter((c) => c.active && norm(c.name) === norm(data.category));
-  if (classes.length !== 1)
-    return vazio(
-      cls.ok
-        ? `Categoria "${data.category}" não encontrada (ou repetida) no HQ. Nada foi alterado.`
-        : `Não deu para ler as categorias do HQ: ${errText(cls.j, cls.http)}. Nada foi alterado.`,
-    );
-  const classId = Number(classes[0]!.id);
-
-  // 2) Tarifas da categoria, com os dias do calendário, lidas agora (o id da tarifa sempre vem daqui).
-  const tr = await call(`/car-rental/rates?include_rate_calendar=1&vehicle_class_id=${classId}`);
-  const tarifas = tarifasDaResposta(tr.j);
-  if (!tr.ok || (tr.j as HqResp | null)?.success === false || tarifas.length === 0)
-    return vazio(
-      `Não deu para ler as tarifas do HQ: ${errText(tr.j, tr.http)}. Nada foi alterado.`,
-    );
+  // 1 e 2) Classe da categoria e tarifas, lidas agora (o id da tarifa sempre vem daqui).
+  const lidas = await lerTarifas(call, data.category);
+  if ("erro" in lidas) return vazio(`${lidas.erro} Nada foi alterado.`);
+  const { classId, tarifas } = lidas;
 
   // 3) Plano: só os dias que passam em todas as travas.
   const plano = planejar(data.itens, tarifas, classId);

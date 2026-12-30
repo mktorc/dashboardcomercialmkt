@@ -1035,7 +1035,7 @@ function Conteudo({
             itens={[
               [
                 "Aplicar no HQ",
-                `Mostra cada data com o preço atual e o novo, e só muda depois da sua confirmação. Reservas já feitas não mudam. Mudança acima de ${Math.round(MUDANCA_MAX * 100)}% de uma vez não é enviada.`,
+                `Lê no HQ a diária de cada dia, aplica nela o percentual sugerido, mostra o preço atual e o novo e só muda depois da sua confirmação. Reservas já feitas não mudam. Mudança acima de ${Math.round(MUDANCA_MAX * 100)}% de uma vez não é enviada.`,
               ],
               [
                 "Outro preço",

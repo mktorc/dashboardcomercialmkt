@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { type AbrirPorque } from "@/components/precificacao/foco";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   BarraMeta,
   CorpoDecisao,
@@ -14,7 +14,7 @@ import { lerDecisao } from "@/lib/leitura-decisao";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useServerFn } from "@tanstack/react-start";
-import { aplicarPrecoNoHq, type ResultadoPreco } from "@/lib/hq-precos.functions";
+import { aplicarPrecoNoHq, lerDiariasHq, type ResultadoPreco } from "@/lib/hq-precos.functions";
 import {
   AlertTriangle,
   ArrowDown,
@@ -77,6 +77,7 @@ import {
   proximaAbertura,
   avisos,
   movimentoPct,
+  pctDe,
   etiquetaAcao,
   type IconeAcao,
   linhaCompacta,
@@ -587,7 +588,8 @@ export function itensParaHq(
 }
 
 /**
- * Aplicar no HQ (sugestão ou outro preço): confirmação com cada data (de → para); só muda a tarifa depois do clique em
+ * Aplicar no HQ (sugestão ou outro preço): ao abrir, lê a diária de cada dia no HQ e aplica nela o % da sugestão (a tarifa do
+ * painel é a média de 7 diárias, não serve de base para mudar um dia); confirmação com cada data (de → para); só muda a tarifa depois do clique em
  * confirmar, e já registra a decisão (Seu padrão e Resultados).
  */
 function AplicarHq({
@@ -619,7 +621,29 @@ function AplicarHq({
   const [resultado, setResultado] = useState<ResultadoPreco | null>(null);
   const aplicar = useServerFn(aplicarPrecoNoHq);
   const fixo = livre ? (Number(preco) > 0 ? Number(preco) : null) : null;
-  const itens = livre && fixo == null ? [] : itensParaHq(b, livre ? null : ajuste, inicio, fixo);
+  const lerHq = useServerFn(lerDiariasHq);
+  const datas = b.itens.filter(
+    (x) => x.date >= inicio && x.tarifa != null && (livre || pctDe(x) != null),
+  );
+  const leitura = useMutation({
+    mutationFn: () =>
+      lerHq({
+        data: {
+          category: b.category,
+          itens: datas.map((x) => ({ date: x.date, tarifa: x.tarifa! })),
+        },
+      }),
+  });
+  const pct = new Map(b.itens.map((x) => [x.date, pctDe(x)]));
+  const lidas = leitura.data ?? [];
+  const foraDe = (x: (typeof lidas)[number]) => x.motivo ?? (livre ? undefined : x.trava);
+  const itens = lidas.flatMap((x) => {
+    if (x.hq == null || foraDe(x) || (livre && fixo == null)) return [];
+    const novo =
+      fixo ?? Math.round(x.hq * (1 + (pct.get(x.date) ?? 0) / 100) * (ajuste?.razao ?? 1));
+    return novo > 0 && Math.abs(novo - x.hq) >= 0.5 ? [{ date: x.date, atual: x.hq, novo }] : [];
+  });
+  const fora = lidas.filter((x) => foraDe(x));
   const antes = b.itens.filter((x) => x.date < inicio).length;
   const tomada: Tomada = livre || ajuste ? "ajustou" : "aceitou";
   const confirmar = async () => {
@@ -631,7 +655,8 @@ function AplicarHq({
         await salvar(
           b,
           tomada,
-          fixo ?? r.aplicados[0]!.para,
+          // Sugestão: grava na base do painel (média de 7 diárias), a mesma de suggested_min/max que o Seu padrão compara.
+          fixo ?? (grupoDe(b.acao) === "baixar" ? b.sugMax : b.sugMin),
           [`aplicado no HQ: ${r.aplicados.length} data(s)`, motivo].filter(Boolean).join(" · "),
           tarifaEm,
           original,
@@ -652,7 +677,10 @@ function AplicarHq({
         setAberto(v);
         // Fica aberto depois de aplicar para dar tempo de mandar o aviso ao time; o cartão sai ao fechar.
         if (!v && resultado?.aplicados.length && !resultado.falhas.length) onFeito(tomada);
-        if (v) setResultado(null);
+        if (v) {
+          setResultado(null);
+          leitura.mutate();
+        }
       }}
     >
       <PopoverTrigger asChild>
@@ -675,7 +703,13 @@ function AplicarHq({
               type="number"
               min={1}
               value={preco}
-              onChange={(e) => (setPreco(e.target.value), setResultado(null))}
+              onChange={(e) => {
+                setPreco(e.target.value);
+                if (resultado) {
+                  setResultado(null);
+                  leitura.mutate();
+                }
+              }}
             />
             <Input
               placeholder="Motivo (opcional)"
@@ -685,11 +719,17 @@ function AplicarHq({
           </>
         ) : null}
         <p className="text-xs text-muted-foreground">
-          Muda a diária no Rate Calendar do HQ (vale para o site e para novas reservas). Antes de
-          mudar, o sistema lê o HQ de novo: data com tarifa diferente da daqui ou mudança acima de
-          30% fica de fora.
+          Muda a diária no Rate Calendar do HQ (vale para o site e para novas reservas). Os valores
+          são a diária de cada dia no HQ, lida agora; a tarifa do cartão é a média de 7 diárias.
+          Mudança acima de 30% fica de fora.
         </p>
-        {itens.length ? (
+        {leitura.isPending ? (
+          <p className="text-xs text-muted-foreground">Lendo as diárias no HQ…</p>
+        ) : leitura.isError ? (
+          <p className="text-xs text-destructive">
+            Não foi possível ler o HQ: {leitura.error.message}
+          </p>
+        ) : itens.length ? (
           <ul className="max-h-48 space-y-0.5 overflow-y-auto text-xs tabular-nums">
             {itens.map((x) => {
               const f = resultado?.falhas.find((y) => y.date === x.date);
@@ -716,6 +756,15 @@ function AplicarHq({
         ) : livre ? null : (
           <p className="text-xs text-muted-foreground">Nenhuma data para mudar.</p>
         )}
+        {!leitura.isPending && fora.length ? (
+          <ul className="max-h-24 space-y-0.5 overflow-y-auto text-xs text-warning">
+            {fora.map((x) => (
+              <li key={x.date}>
+                {dataCurta(x.date)} fica de fora: {foraDe(x)}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {antes ? (
           <p className="text-xs text-warning">
             {antes} data{antes === 1 ? "" : "s"} antes de {dataCurta(inicio)} fica
@@ -737,7 +786,7 @@ function AplicarHq({
           <Button
             size="sm"
             className="w-full"
-            disabled={enviando || !itens.length}
+            disabled={enviando || leitura.isPending || leitura.isError || !itens.length}
             onClick={() => void confirmar()}
           >
             {enviando

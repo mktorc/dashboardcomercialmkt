@@ -1451,7 +1451,7 @@ const proximoDia = (iso: string) => {
 /** Agrupa datas consecutivas da mesma categoria com a mesma ação num bloco; ordena pela urgência. */
 /** `quebra`: chave extra que separa datas seguidas com a mesma ação (ex.: nível das Prioridades, para um trecho em Atenção não sumir dentro de um bloco maior). */
 /** % sugerido inteiro de uma data (null sem sugestão): bloco só junta dias com o mesmo %. */
-const pctDe = (d: Decisao) =>
+export const pctDe = (d: Decisao) =>
   // Mesmo grupo, mesmo desconto: o dólar cheio não pode separar o bloco (9% num dia, 10% no outro).
   d.grupo && d.sugerido && !d.pisoMotivo
     ? -d.grupo.pct

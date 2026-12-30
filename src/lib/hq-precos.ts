@@ -8,7 +8,7 @@
  *   Cuidado: PUT num id que não existe CRIA outra tarifa. Por isso o id sempre vem de uma leitura feita na hora.
  */
 
-/** Uma data do bloco: tarifa que o painel mostrou e a nova. */
+/** Uma data do bloco: diária do dia no HQ (a que a confirmação mostrou, de lerDiariasHq) e a nova. */
 export type ItemPreco = { date: string; atual: number; novo: number };
 
 /** Tarifa do HQ como vem em GET /car-rental/rates (só o que o plano usa). */
@@ -41,8 +41,10 @@ export type PassoPlano =
 
 /** Mudança máxima por vez (fração da tarifa do HQ): trava contra valor digitado errado. */
 export const MUDANCA_MAX = 0.3;
-/** Diferença aceita entre a tarifa do HQ e a que o painel mostrou (o site pode arredondar). */
+/** Diferença aceita entre a tarifa do HQ e a que a confirmação mostrou. */
 export const TOL_ATUAL = 0.03;
+/** Diferença aceita entre a média das diárias do HQ e a cotação do site: mudar um só dia em 5% já move a média 0,7%. */
+const TOL_MEDIA = 0.005;
 /** Máximo de datas por aplicação (um bloco da fila). */
 export const MAX_DATAS = 31;
 
@@ -67,11 +69,8 @@ export function validarItens(itens: ItemPreco[], hoje: string): ItemPreco[] {
   });
 }
 
-/**
- * Para cada data: a tarifa do calendário do HQ dessa categoria (dia único, sem tipo de tarifa, sem local nem operador),
- * a tarifa do HQ perto da que o painel mostrou e a mudança dentro do limite. O que não passar fica de fora com o motivo.
- */
-export function planejar(itens: ItemPreco[], tarifas: TarifaHq[], classId: number): PassoPlano[] {
+/** Tarifa do calendário do HQ em cada dia (dia único, sem tipo de tarifa, sem local nem operador), ou por que não dá para mudar. */
+function porDia(tarifas: TarifaHq[], classId: number) {
   const doDia = new Map<string, TarifaHq[]>();
   for (const t of tarifas) {
     const s = t.season;
@@ -81,22 +80,84 @@ export function planejar(itens: ItemPreco[], tarifas: TarifaHq[], classId: numbe
     l.push(t);
     doDia.set(dia(s.date_start), l);
   }
-  return itens.map((x): PassoPlano => {
-    const ts = doDia.get(x.date) ?? [];
-    if (ts.length === 0)
-      return { date: x.date, ok: false, motivo: "sem tarifa desta categoria no calendário do HQ" };
-    if (ts.length > 1)
-      return { date: x.date, ok: false, motivo: "mais de uma tarifa no HQ para este dia" };
+  return (
+    date: string,
+  ):
+    | { t: TarifaHq; diaria: number; motivo?: never }
+    | { t?: never; diaria?: never; motivo: string } => {
+    const ts = doDia.get(date) ?? [];
+    if (ts.length === 0) return { motivo: "sem tarifa desta categoria no calendário do HQ" };
+    if (ts.length > 1) return { motivo: "mais de uma tarifa no HQ para este dia" };
     const t = ts[0]!;
     if (!vazio(t.locations) || !vazio(t.tour_operators))
-      return { date: x.date, ok: false, motivo: "tarifa com local ou operador no HQ: alterar lá" };
-    const hqAtual = Number(t.daily_rate);
-    if (!(hqAtual > 0)) return { date: x.date, ok: false, motivo: "tarifa do HQ sem diária" };
+      return { motivo: "tarifa com local ou operador no HQ: alterar lá" };
+    const diaria = Number(t.daily_rate);
+    return diaria > 0 ? { t, diaria } : { motivo: "tarifa do HQ sem diária" };
+  };
+}
+
+/** Diária de hoje no HQ; `motivo`: não dá para mudar; `trava`: a sugestão não vale mais (um preço digitado ainda vale). */
+export type DiariaHq = { date: string; hq: number | null; motivo?: string; trava?: string };
+/** Última leitura da nossa tarifa numa data: quando e de quantas diárias é a média (1 = calendário do HQ). */
+export type LeituraTarifa = { em: string; dias: number };
+/** Aplicação já feita pelo botão (pricing_hq_log). */
+export type AplicacaoHq = { at: string; applied: { date: string; de: number }[] };
+
+/**
+ * A tarifa do painel é a média da cotação do site (7 diárias a partir da retirada); a do HQ é a do próprio dia. A sugestão
+ * (em %) incide sobre a do dia. Para não descontar duas vezes, trava a data que já mudou depois da última leitura do painel:
+ * pelo botão (registro) ou direto no HQ (a média das diárias do HQ não bate mais com a cotação).
+ */
+export function lerDiarias(
+  itens: { date: string; tarifa: number }[],
+  tarifas: TarifaHq[],
+  classId: number,
+  leituras: Map<string, LeituraTarifa>,
+  aplicacoes: AplicacaoHq[],
+): DiariaHq[] {
+  const achar = porDia(tarifas, classId);
+  const ord = [...aplicacoes].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  return itens.map(({ date, tarifa }): DiariaHq => {
+    const r = achar(date);
+    if (!r.t) return { date, hq: null, motivo: r.motivo };
+    const hq = Math.round(r.diaria * 100) / 100;
+    const leitura = leituras.get(date);
+    if (!leitura) return { date, hq, trava: "sem leitura recente da nossa tarifa no painel" };
+    // Diária que valia quando o painel leu: a primeira mudança pelo botão depois da leitura guarda o valor antigo.
+    const antes = new Map<string, number>();
+    for (const a of ord)
+      if (Date.parse(a.at) > Date.parse(leitura.em))
+        for (const x of a.applied) if (!antes.has(x.date)) antes.set(x.date, x.de);
+    if (antes.has(date))
+      return { date, hq, trava: "já mudou pelo painel; espere a próxima leitura do site" };
+    const diarias: number[] = [];
+    for (let i = 0; i < leitura.dias; i++) {
+      const d = new Date(Date.parse(`${date}T00:00:00Z`) + i * 86400000).toISOString().slice(0, 10);
+      const v = antes.get(d) ?? achar(d).diaria;
+      if (v != null) diarias.push(v);
+    }
+    const media = diarias.reduce((s, v) => s + v, 0) / diarias.length;
+    if (Math.abs(media / tarifa - 1) > TOL_MEDIA)
+      return { date, hq, trava: "a tarifa mudou no HQ depois da última leitura do painel" };
+    return { date, hq };
+  });
+}
+
+/**
+ * Para cada data: a tarifa do calendário do HQ dessa categoria (dia único, sem tipo de tarifa, sem local nem operador),
+ * a tarifa do HQ perto da que a confirmação mostrou e a mudança dentro do limite. O que não passar fica de fora com o motivo.
+ */
+export function planejar(itens: ItemPreco[], tarifas: TarifaHq[], classId: number): PassoPlano[] {
+  const achar = porDia(tarifas, classId);
+  return itens.map((x): PassoPlano => {
+    const r = achar(x.date);
+    if (!r.t) return { date: x.date, ok: false, motivo: r.motivo };
+    const { t, diaria: hqAtual } = r;
     if (Math.abs(hqAtual / x.atual - 1) > TOL_ATUAL)
       return {
         date: x.date,
         ok: false,
-        motivo: `a tarifa no HQ está ${usd(hqAtual)}, não ${usd(x.atual)} como no painel (mudou depois da última leitura?)`,
+        motivo: `a tarifa no HQ está ${usd(hqAtual)}, não ${usd(x.atual)} como mostrado aqui (mudou agora há pouco?)`,
       };
     if (Math.abs(x.novo / hqAtual - 1) > MUDANCA_MAX)
       return {
