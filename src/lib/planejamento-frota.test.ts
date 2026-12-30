@@ -1,3 +1,4 @@
+import { unirCategorias } from "./occupancy-pace";
 import { describe, expect, test } from "vitest";
 import {
   alertasFalta,
@@ -12,7 +13,6 @@ import {
   resumoAno,
   distribuir,
   faturamentoComFrota,
-  unirCategorias,
   esgotado,
   reservaMedia,
   realizado,

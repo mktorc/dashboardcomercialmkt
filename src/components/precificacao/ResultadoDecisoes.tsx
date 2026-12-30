@@ -1,3 +1,4 @@
+import { unirCategoria } from "@/lib/categoria";
 import { Ajuda } from "@/components/precificacao/Ajuda";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -70,6 +71,12 @@ const RESULTADO_TXT = {
 } as const;
 const SEGUIDA_TXT = { sim: "seguida", nao: "não seguida", "sem-leitura": "sem leitura" } as const;
 
+/** Registros antigos separavam a SUV Executive em 7 e 8 lugares. */
+const unida = <T extends { category: string }>(x: T): T => ({
+  ...x,
+  category: unirCategoria(x.category),
+});
+
 /** Dados da aba: registro diário, cliques e as leituras da nossa tarifa nas datas registradas. */
 function useDados(ligado: boolean | undefined) {
   return useQuery({
@@ -89,7 +96,7 @@ function useDados(ligado: boolean | undefined) {
             .range(a, b),
         );
         if (r.error) throw r.error;
-        registro.push(...(r.data as LinhaRegistro[]));
+        registro.push(...(r.data as LinhaRegistro[]).map(unida));
       }
       const c = await fetchAll((a, b) =>
         supabase
@@ -102,7 +109,7 @@ function useDados(ligado: boolean | undefined) {
           .range(a, b),
       );
       // Sem a tabela de cliques (migração 0060) segue só com o registro.
-      const cliques = c.error ? [] : (c.data as LinhaClique[]);
+      const cliques = c.error ? [] : (c.data as LinhaClique[]).map(unida);
       const sugestoes = montarSugestoes(registro, cliques);
       const datas = [...new Set(sugestoes.map((s) => s.pickupDate))].sort();
       const desde = sugestoes.map((s) => s.snapshotDate).sort()[0];
@@ -127,7 +134,7 @@ function useDados(ligado: boolean | undefined) {
         }[])
           historico.push({
             pickupDate: x.pickup_date,
-            category: x.category,
+            category: unirCategoria(x.category),
             rate: Number(x.daily_rate),
             source: x.source,
             collectedAt: x.collected_at,

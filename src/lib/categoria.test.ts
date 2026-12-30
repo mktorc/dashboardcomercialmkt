@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normCategoria, rateKey } from "./categoria";
+import { nomesHq, normCategoria, rateKey, unirCategoria } from "./categoria";
 
 describe("chave de categoria", () => {
   it("ignora caixa, espaços e acentos, mas não confunde categorias diferentes", () => {
@@ -13,5 +13,17 @@ describe("chave de categoria", () => {
   it("rateKey junta data e categoria normalizada", () => {
     expect(rateKey("2027-01-12", "Fullsize SUV")).toBe(rateKey("2027-01-12", "Fullsize Suv"));
     expect(rateKey("2027-01-12", "A")).not.toBe(rateKey("2027-01-13", "A"));
+  });
+});
+
+describe("SUV Executive unida", () => {
+  it("7 e 8 lugares viram uma; no HQ continuam duas", () => {
+    expect(unirCategoria("SUV Executive 7 Seats")).toBe("SUV Executive");
+    expect(unirCategoria("SUV Executive 8 Seats")).toBe("SUV Executive");
+    expect(unirCategoria("Mini Van 8 Seats")).toBe("Mini Van 8 Seats");
+    expect(unirCategoria(null)).toBeNull();
+    expect(nomesHq("SUV Executive")).toEqual(["SUV Executive 7 Seats", "SUV Executive 8 Seats"]);
+    expect(nomesHq("SUV Executive 8 Seats")).toHaveLength(2);
+    expect(nomesHq("Luxury")).toEqual(["Luxury"]);
   });
 });

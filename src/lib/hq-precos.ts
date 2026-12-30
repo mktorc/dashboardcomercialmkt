@@ -223,6 +223,40 @@ export function planejar(itens: ItemPreco[], tarifas: TarifaHq[], classId: numbe
   });
 }
 
+/** Uma data numa categoria com mais de uma classe no HQ (SUV Executive): só vale se todas as classes tiverem a mesma diária. */
+export function juntarDiarias(porClasse: DiariaHq[][]): DiariaHq[] {
+  return porClasse[0]!.map((primeira, i) => {
+    const xs = porClasse.map((c) => c[i]!);
+    const ruim = xs.find((x) => x.motivo);
+    if (ruim) return ruim;
+    if (xs.some((x) => x.hq !== primeira.hq))
+      return {
+        date: primeira.date,
+        hq: null,
+        motivo: `diárias diferentes no HQ (${xs.map((x) => usd(x.hq ?? 0)).join(" e ")}): iguale lá primeiro`,
+      };
+    return xs.find((x) => x.trava) ?? primeira;
+  });
+}
+
+/** Junta os planos das classes por data: ou todas mudam, ou a data fica de fora (senão os preços se separam). */
+export function juntarPlanos(
+  porClasse: PassoPlano[][],
+): (
+  | { date: string; ok: true; passos: Extract<PassoPlano, { ok: true }>[] }
+  | { date: string; ok: false; motivo: string }
+)[] {
+  return porClasse[0]!.map((primeiro, i) => {
+    const passos: Extract<PassoPlano, { ok: true }>[] = [];
+    for (const c of porClasse) {
+      const p = c[i]!;
+      if (!p.ok) return p;
+      passos.push(p);
+    }
+    return { date: primeiro.date, ok: true, passos };
+  });
+}
+
 /** Lista de tarifas da resposta do HQ (lista direta, `data` ou `car_rental_rates`). */
 export function tarifasDaResposta(j: unknown): TarifaHq[] {
   if (Array.isArray(j)) return j as TarifaHq[];

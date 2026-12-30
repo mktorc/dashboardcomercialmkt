@@ -8,6 +8,7 @@
  * - ADR = rack (locação já com desconto, sem taxas e extras) ÷ diárias, só nas pagas.
  * - Data da reserva = created_at do HQ, no horário de Orlando. Retirada: horário do HQ como está.
  */
+import { unirCategoria } from "./categoria";
 
 export const CFG = {
   lojasOrlando: [1, 4, 5, 7, 8, 9, 11, 12],
@@ -135,7 +136,7 @@ export function prepararReservas(rows: ReservaRow[]): Reserva[] {
     const antecedencia = Math.round((diaMs(retirada) - diaMs(criada)) / DIA);
     out.push({
       id: String(r.reservation_id ?? ""),
-      categoria: r.car_category ?? "(sem categoria)",
+      categoria: unirCategoria(r.car_category) ?? "(sem categoria)",
       mes: retirada.slice(0, 7),
       retirada,
       criada,

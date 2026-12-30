@@ -1,3 +1,4 @@
+import { unirCategoria } from "@/lib/categoria";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -20,8 +21,6 @@ import {
   frotaAtual,
   historico,
   realizado,
-  catPlano,
-  unirCategorias,
   type Modo,
   type ReservaCriada,
 } from "@/lib/planejamento-frota";
@@ -96,7 +95,7 @@ function PlanejamentoFrota() {
       if (error) throw error;
       return (data as ReservaCriada[]).map((r) => ({
         ...r,
-        car_category: catPlano(r.car_category),
+        car_category: unirCategoria(r.car_category),
       }));
     },
   });
@@ -116,7 +115,7 @@ function PlanejamentoFrota() {
           plate: string | null;
           label: string | null;
         }[]
-      ).map((v) => ({ ...v, class_label: catPlano(v.class_label) }));
+      ).map((v) => ({ ...v, class_label: unirCategoria(v.class_label) }));
     },
   });
   const premissas = useQuery({
@@ -192,11 +191,7 @@ function PlanejamentoFrota() {
     onError: (e) => toast.error(`Não apagou: ${(e as Error).message}`),
   });
 
-  // SUV Executive 7 e 8 lugares: uma categoria só em todo o módulo.
-  const payload = useMemo(
-    () => (pace.data?.payload ? unirCategorias(pace.data.payload) : undefined),
-    [pace.data],
-  );
+  const payload = pace.data?.payload;
   // A decisão (e o Simulador) usa sempre o faturamento por retirada: é quando o carro está na rua.
   // Por criação existe só para a Análise comparar.
   const montar = (m: Modo, rs: ReservaCriada[], total = false): Calculo | null => {

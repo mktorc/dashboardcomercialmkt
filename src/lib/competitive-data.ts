@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { rateKey } from "@/lib/categoria";
+import { rateKey, unirCategoria } from "@/lib/categoria";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase as typedClient } from "@/integrations/supabase/client";
 import { fetchAll } from "./fetch-all";
@@ -89,10 +89,8 @@ export async function carregarColetas(db: SupabaseClient = supabase): Promise<Sn
       id: r.id,
       competitor: nomeConcorrente(r.competitors?.name ?? "—"),
       sourceCategory: r.source_category,
-      category: overrideCategory(
-        r.competitors?.name ?? "—",
-        r.source_category,
-        r.normalized_category,
+      category: unirCategoria(
+        overrideCategory(r.competitors?.name ?? "—", r.source_category, r.normalized_category),
       ), // só categorias nossas: coleta sem categoria mapeada fica sem categoria e não entra na tela
       location: r.location,
       collectedAt: r.collected_at,
@@ -154,6 +152,7 @@ export async function carregarNossas(db: SupabaseClient = supabase): Promise<Our
     LOTE_PAGINAS,
   );
   if (error) throw error;
+  for (const r of (data ?? []) as { category: string }[]) r.category = unirCategoria(r.category);
   // Por data e categoria vale a cotação do nosso site (mesma base dos concorrentes: N diárias, sem taxas e seguros); sem ela,
   // a tarifa do calendário do HQ. Dentro da mesma fonte, a mais recente (a lista já vem do mais novo para o mais antigo).
   const prefer = (source: string) => (source === "site_cotacao" ? 1 : 0);

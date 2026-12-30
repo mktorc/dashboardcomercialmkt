@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   diariasDoDia,
+  juntarDiarias,
+  juntarPlanos,
   lerDiarias,
   planejar,
   tarifasDaResposta,
@@ -174,6 +176,27 @@ describe("diariasDoDia", () => {
     const sem = { ...jan, multiplier: { "3": "" } };
     for (const t of [[], [jan, jan], [sem]])
       expect(diariasDoDia(["2027-01-28"], [base], t, 3)[0]!.hq).toBeNull();
+  });
+});
+
+describe("categoria com duas classes no HQ (SUV Executive)", () => {
+  const d = "2027-02-09";
+  it("diária: igual nas duas vale; diferente ou com trava em uma, fica de fora", () => {
+    const a = [{ date: d, hq: 130 }];
+    expect(juntarDiarias([a, a])).toEqual(a);
+    expect(juntarDiarias([a, [{ date: d, hq: 120 }]])[0]).toMatchObject({
+      hq: null,
+      motivo: expect.stringContaining("diferentes"),
+    });
+    expect(juntarDiarias([a, [{ date: d, hq: 130, trava: "x" }]])[0]!.trava).toBe("x");
+  });
+  it("plano: muda as duas classes ou nenhuma", () => {
+    const item = [{ date: d, atual: 62.32, novo: 53 }];
+    const t8 = tarifa({ id: 8, vehicle_class_id: 8 });
+    const t9 = tarifa({ id: 9, vehicle_class_id: 9 });
+    const [ok] = juntarPlanos([planejar(item, [t8, t9], 8), planejar(item, [t8, t9], 9)]);
+    expect(ok!.ok && ok!.passos.map((p) => p.rateId)).toEqual([8, 9]);
+    expect(juntarPlanos([planejar(item, [t8], 8), planejar(item, [t8], 9)])[0]!.ok).toBe(false);
   });
 });
 

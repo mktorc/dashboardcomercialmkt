@@ -1,3 +1,4 @@
+import { nomesHq, unirCategoria } from "@/lib/categoria";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -66,7 +67,7 @@ function useHistorico(categoria: string, mes: string) {
           .select(
             "source_category,normalized_category,collected_at,pickup_at,return_at,daily_price,total_price,currency,available,equivalence,equivalence_notes,competitors(name)",
           )
-          .eq("normalized_category", categoria)
+          .in("normalized_category", nomesHq(categoria))
           .gte("pickup_at", mes)
           .lte("pickup_at", `${ate}T23:59:59`)
           .order("id")
@@ -79,7 +80,9 @@ function useHistorico(categoria: string, mes: string) {
           const nome = nomeConcorrente(r.competitors?.name ?? "—");
           return {
             competitor: nome,
-            category: overrideCategory(nome, r.source_category, r.normalized_category),
+            category: unirCategoria(
+              overrideCategory(nome, r.source_category, r.normalized_category),
+            ),
             sourceCategory: r.source_category,
             location: "",
             collectedAt: r.collected_at,
@@ -97,7 +100,7 @@ function useHistorico(categoria: string, mes: string) {
         supabase
           .from("our_rate_snapshots")
           .select("pickup_date,collected_at,daily_rate,source")
-          .eq("category", categoria)
+          .in("category", nomesHq(categoria))
           .gte("pickup_date", mes)
           .lte("pickup_date", ate)
           .order("id")

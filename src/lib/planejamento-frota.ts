@@ -10,54 +10,6 @@
  */
 import { histFleet, type PacePayload, type PaceRow } from "./occupancy-pace";
 
-/** SUV Executive 7 e 8 lugares são o mesmo carro (pedido do usuário em 16/12/2026): no planejamento viram uma categoria só. */
-const UNIR: Record<string, string> = {
-  "SUV Executive 7 Seats": "SUV Executive",
-  "SUV Executive 8 Seats": "SUV Executive",
-};
-export const catPlano = <T extends string | null>(c: T): T => ((c && UNIR[c]) ?? c) as T;
-
-/** O ritmo publicado com as categorias unidas: linhas do mesmo dia somadas (frota, diárias, preços, trechos). */
-export function unirCategorias(p: PacePayload): PacePayload {
-  const categorias = [...new Set(p.categorias.map(catPlano))];
-  const linhas = new Map<string, PaceRow>();
-  for (const r of p.linhas) {
-    const c = catPlano(r.c);
-    const k = `${r.d}|${c}`;
-    const o = linhas.get(k);
-    if (!o) {
-      linhas.set(k, { ...r, c });
-      continue;
-    }
-    // m segue a ordem de a: sem m de um lado, completa com 0 (diária sem preço).
-    const m = o.m || r.m ? [...(o.m ?? o.a.map(() => 0)), ...(r.m ?? r.a.map(() => 0))] : undefined;
-    linhas.set(k, {
-      d: r.d,
-      c,
-      f: o.f + r.f,
-      ...(o.g != null || r.g != null ? { g: histFleet(o) + histFleet(r) } : {}),
-      a: [...o.a, ...r.a],
-      ...(o.x || r.x ? { x: [...(o.x ?? []), ...(r.x ?? [])] } : {}),
-      ...(m ? { m } : {}),
-      ...(o.v != null || r.v != null ? { v: (o.v ?? 0) + (r.v ?? 0) } : {}),
-      ...(o.p != null || r.p != null ? { p: (o.p ?? 0) + (r.p ?? 0) } : {}),
-    });
-  }
-  return {
-    ...p,
-    categorias,
-    linhas: [...linhas.values()],
-    ...(p.t
-      ? {
-          t: p.t.map(
-            ([i, a, b]) =>
-              [categorias.indexOf(catPlano(p.categorias[i]!)), a, b] as [number, number, number],
-          ),
-        }
-      : {}),
-  };
-}
-
 export const ANOS = [2024, 2025, 2026] as const;
 export const ANO_PLANO = 2027;
 export type Modo = "retirada" | "criacao";

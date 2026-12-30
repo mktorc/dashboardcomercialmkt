@@ -10,9 +10,12 @@ import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { PRICING_STUDY_EMAIL } from "@/lib/roles";
+import { nomesHq } from "@/lib/categoria";
 import { horaNY } from "@/lib/demanda-preco";
 import {
   diariasDoDia,
+  juntarDiarias,
+  juntarPlanos,
   lerDiarias,
   planejar,
   tarifasDaResposta,
@@ -118,14 +121,14 @@ export const lerDiariasHq = createServerFn({ method: "POST" })
       supabaseAdmin
         .from("our_rate_snapshots" as never)
         .select("pickup_date,source,season,collected_at")
-        .eq("category", data.category)
+        .in("category", nomesHq(data.category))
         .in("pickup_date", datas)
         .order("collected_at", { ascending: false })
         .limit(1000),
       supabaseAdmin
         .from("pricing_hq_log" as never)
         .select("at,applied")
-        .eq("category", data.category)
+        .in("category", [data.category, ...nomesHq(data.category)])
         .order("at", { ascending: false })
         .limit(200),
     ]);
@@ -148,12 +151,9 @@ export const lerDiariasHq = createServerFn({ method: "POST" })
             em: r.collected_at,
             dias: doSite ? Number(/(\d+) diárias/.exec(r.season ?? "")?.[1] ?? 7) : 1,
           });
-    return lerDiarias(
-      data.itens,
-      lidas.tarifas,
-      lidas.classId,
-      leituras,
-      (log.data ?? []) as unknown as AplicacaoHq[],
+    const aplicacoes = (log.data ?? []) as unknown as AplicacaoHq[];
+    return juntarDiarias(
+      lidas.classes.map((c) => lerDiarias(data.itens, c.tarifas, c.classId, leituras, aplicacoes)),
     );
   });
 
@@ -184,7 +184,13 @@ export const diariasDoCartao = createServerFn({ method: "POST" })
     const temporadas = (
       Array.isArray(sea.j) ? sea.j : ((sea.j as { data?: unknown[] } | null)?.data ?? [])
     ) as TemporadaHq[];
-    return diariasDoDia(data.datas, lidas.tarifas, temporadas, lidas.classId);
+    const [primeira, ...outras] = lidas.classes.map((c) =>
+      diariasDoDia(data.datas, c.tarifas, temporadas, c.classId),
+    );
+    // Classes da mesma categoria com diárias diferentes: não mostra um valor só como se fosse o das duas.
+    return primeira!.map((x, i) =>
+      outras.every((o) => o[i]!.hq === x.hq) ? x : { date: x.date, hq: null },
+    );
   });
 
 export const aplicarPrecoNoHq = createServerFn({ method: "POST" })
@@ -228,32 +234,65 @@ export const aplicarPrecoNoHq = createServerFn({ method: "POST" })
     return res;
   });
 
-/** Classe de veículo da categoria no HQ e as tarifas dela, com os dias do calendário. */
+type ClasseHq = { nome: string; classId: number; tarifas: TarifaHq[] };
+
+/** Classes de veículo da categoria no HQ (a SUV Executive tem duas) e as tarifas de cada uma, com os dias do calendário. */
 async function lerTarifas(
   call: ReturnType<typeof hq>,
   category: string,
-): Promise<{ classId: number; tarifas: TarifaHq[] } | { erro: string }> {
-  const erro = (msg: string) => ({ erro: msg });
-  // 1) Categoria do painel → classe de veículo do HQ (mesmo nome que o sync do calendário grava).
+): Promise<{ classes: ClasseHq[] } | { erro: string }> {
+  // 1) Categoria do painel → classes do HQ (mesmo nome que o sync do calendário grava).
   const cls = await call("/fleets/vehicle-classes?limit=100");
+  if (!cls.ok)
+    return { erro: `Não deu para ler as categorias do HQ: ${errText(cls.j, cls.http)}.` };
   const lista = ((cls.j as { fleets_vehicle_classes?: unknown[] } | null)?.fleets_vehicle_classes ??
     []) as { id: number; name: string; active: boolean }[];
   const norm = (s: string) => s.trim().toLowerCase();
-  const classes = lista.filter((c) => c.active && norm(c.name) === norm(category));
-  if (classes.length !== 1)
-    return erro(
-      cls.ok
-        ? `Categoria "${category}" não encontrada (ou repetida) no HQ.`
-        : `Não deu para ler as categorias do HQ: ${errText(cls.j, cls.http)}.`,
-    );
-  const classId = Number(classes[0]!.id);
+  const classes: ClasseHq[] = [];
+  for (const nome of nomesHq(category)) {
+    const achadas = lista.filter((c) => c.active && norm(c.name) === norm(nome));
+    if (achadas.length !== 1)
+      return { erro: `Categoria "${nome}" não encontrada (ou repetida) no HQ.` };
+    const classId = Number(achadas[0]!.id);
+    // 2) Tarifas da classe, com os dias do calendário, lidas agora (o id da tarifa sempre vem daqui).
+    const tr = await call(`/car-rental/rates?include_rate_calendar=1&vehicle_class_id=${classId}`);
+    const tarifas = tarifasDaResposta(tr.j);
+    if (!tr.ok || (tr.j as HqResp | null)?.success === false || tarifas.length === 0)
+      return { erro: `Não deu para ler as tarifas do HQ: ${errText(tr.j, tr.http)}.` };
+    classes.push({ nome, classId, tarifas });
+  }
+  return { classes };
+}
 
-  // 2) Tarifas da categoria, com os dias do calendário, lidas agora (o id da tarifa sempre vem daqui).
-  const tr = await call(`/car-rental/rates?include_rate_calendar=1&vehicle_class_id=${classId}`);
-  const tarifas = tarifasDaResposta(tr.j);
-  if (!tr.ok || (tr.j as HqResp | null)?.success === false || tarifas.length === 0)
-    return erro(`Não deu para ler as tarifas do HQ: ${errText(tr.j, tr.http)}.`);
-  return { classId, tarifas };
+/** Um PUT, conferido. `motivo` null = gravado; `parar`: nada mais vai passar (credencial) ou é preciso conferir no HQ. */
+async function gravar(
+  call: ReturnType<typeof hq>,
+  classId: number,
+  p: Extract<PassoPlano, { ok: true }>,
+): Promise<{ motivo: string | null; parar?: boolean }> {
+  const r = await call(`/car-rental/rates/${p.rateId}`, {
+    method: "PUT",
+    body: { season_id: p.seasonId, vehicle_class_id: classId, daily_rate: p.novo },
+  });
+  const j = (r.j ?? {}) as HqResp;
+  const volta = (j["car_rental_rate"] ?? null) as { id?: number; daily_rate?: string } | null;
+  if (!r.ok || j.success === false || !volta)
+    return {
+      motivo: `HQ recusou: ${errText(r.j, r.http)}`,
+      parar: r.http === 401 || r.http === 403,
+    };
+  // Não deveria acontecer (o id veio da leitura): o HQ criou outra tarifa. Para tudo e avisa.
+  if (Number(volta.id) !== p.rateId)
+    return {
+      motivo: `o HQ criou uma tarifa nova (id ${volta.id}) em vez de alterar a ${p.rateId}: conferir no HQ`,
+      parar: true,
+    };
+  const gravado = Number(volta.daily_rate);
+  if (Math.abs(gravado - p.novo) > 0.005)
+    return {
+      motivo: `o HQ gravou US$ ${gravado.toFixed(2)}, não US$ ${p.novo.toFixed(2)}: conferir no HQ`,
+    };
+  return { motivo: null };
 }
 
 async function aplicar(data: { category: string; itens: ItemPreco[] }): Promise<ResultadoPreco> {
@@ -268,46 +307,30 @@ async function aplicar(data: { category: string; itens: ItemPreco[] }): Promise<
   // 1 e 2) Classe da categoria e tarifas, lidas agora (o id da tarifa sempre vem daqui).
   const lidas = await lerTarifas(call, data.category);
   if ("erro" in lidas) return vazio(`${lidas.erro} Nada foi alterado.`);
-  const { classId, tarifas } = lidas;
+  const { classes } = lidas;
 
-  // 3) Plano: só os dias que passam em todas as travas.
-  const plano = planejar(data.itens, tarifas, classId);
-  const falhas = plano
-    .filter((p): p is Extract<PassoPlano, { ok: false }> => !p.ok)
-    .map((p) => ({ date: p.date, motivo: p.motivo }));
+  // 3) Plano: só os dias que passam em todas as travas, em todas as classes da categoria.
+  const plano = juntarPlanos(classes.map((c) => planejar(data.itens, c.tarifas, c.classId)));
+  const falhas = plano.flatMap((p) => (p.ok ? [] : [{ date: p.date, motivo: p.motivo }]));
   const aplicados: ResultadoPreco["aplicados"] = [];
 
-  // 4) Um PUT por dia, conferido. Credencial recusada para tudo (nada mais vai passar).
-  for (const p of plano) {
+  // 4) Um PUT por dia e classe, conferido.
+  dias: for (const p of plano) {
     if (!p.ok) continue;
-    const r = await call(`/car-rental/rates/${p.rateId}`, {
-      method: "PUT",
-      body: { season_id: p.seasonId, vehicle_class_id: classId, daily_rate: p.novo },
-    });
-    const j = (r.j ?? {}) as HqResp;
-    const volta = (j["car_rental_rate"] ?? null) as { id?: number; daily_rate?: string } | null;
-    if (!r.ok || j.success === false || !volta) {
-      falhas.push({ date: p.date, motivo: `HQ recusou: ${errText(r.j, r.http)}` });
-      if (r.http === 401 || r.http === 403) break;
-      continue;
-    }
-    if (Number(volta.id) !== p.rateId) {
-      // Não deveria acontecer (o id veio da leitura): o HQ criou outra tarifa. Para tudo e avisa.
+    for (const [i, passo] of p.passos.entries()) {
+      const r = await gravar(call, classes[i]!.classId, passo);
+      if (r.motivo == null) continue;
+      const mudaram = classes.slice(0, i).map((c) => c.nome);
       falhas.push({
         date: p.date,
-        motivo: `o HQ criou uma tarifa nova (id ${volta.id}) em vez de alterar a ${p.rateId}: conferir no HQ`,
+        motivo: mudaram.length
+          ? `mudou só em ${mudaram.join(", ")}; em ${classes[i]!.nome}, ${r.motivo}. Iguale no HQ`
+          : r.motivo,
       });
-      break;
+      if (r.parar) break dias;
+      continue dias;
     }
-    const gravado = Number(volta.daily_rate);
-    if (Math.abs(gravado - p.novo) > 0.005) {
-      falhas.push({
-        date: p.date,
-        motivo: `o HQ gravou US$ ${gravado.toFixed(2)}, não US$ ${p.novo.toFixed(2)}: conferir no HQ`,
-      });
-      continue;
-    }
-    aplicados.push({ date: p.date, de: p.hqAtual, para: p.novo });
+    aplicados.push({ date: p.date, de: p.passos[0]!.hqAtual, para: p.passos[0]!.novo });
   }
 
   const n = aplicados.length;

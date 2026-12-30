@@ -6,7 +6,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { horaNY } from "./demanda-preco";
 import { fetchAll } from "./fetch-all";
-import { addDays, type PacePayload, type PaceRow } from "./occupancy-pace";
+import { addDays, unirCategorias, type PacePayload, type PaceRow } from "./occupancy-pace";
 
 export type TrechoVivo = {
   reservation_id: string;
@@ -121,7 +121,7 @@ export function aplicarAoVivo(
   };
 }
 
-/** O ritmo publicado e, por cima, as reservas de agora. `vivoEm`: hora da leitura ao vivo; null = não deu, vale o publicado. */
+/** O ritmo publicado e, por cima, as reservas de agora, já com as categorias unidas (SUV Executive). `vivoEm`: hora da leitura ao vivo; null = não deu, vale o publicado. */
 export type Ritmo = { generated_at: string; payload: PacePayload; vivoEm: string | null };
 
 export async function ritmoAoVivo(
@@ -134,11 +134,12 @@ export async function ritmoAoVivo(
       await carregarAoVivo(db, publicado.payload.hoje),
       horaNY(new Date()).slice(0, 10),
     );
-    if (vivo) return { ...publicado, payload: vivo, vivoEm: new Date().toISOString() };
+    if (vivo)
+      return { ...publicado, payload: unirCategorias(vivo), vivoEm: new Date().toISOString() };
   } catch (e) {
     console.error("Ocupação ao vivo indisponível, usando a publicada:", e);
   }
-  return { ...publicado, vivoEm: null };
+  return { ...publicado, payload: unirCategorias(publicado.payload), vivoEm: null };
 }
 
 export async function carregarAoVivo(db: SupabaseClient, de: string): Promise<DadosVivos> {
