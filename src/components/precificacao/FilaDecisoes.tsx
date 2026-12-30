@@ -14,7 +14,12 @@ import { lerDecisao } from "@/lib/leitura-decisao";
 import { toast } from "sonner";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useServerFn } from "@tanstack/react-start";
-import { aplicarPrecoNoHq, lerDiariasHq, type ResultadoPreco } from "@/lib/hq-precos.functions";
+import {
+  aplicarPrecoNoHq,
+  diariasDoCartao,
+  lerDiariasHq,
+  type ResultadoPreco,
+} from "@/lib/hq-precos.functions";
 import {
   AlertTriangle,
   ArrowDown,
@@ -1115,6 +1120,55 @@ const DOC_DA_ACAO: Record<GrupoAcao, string> = {
 const diaDe = (iso: string) =>
   new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 
+/** De onde vem a tarifa do cartão e, quando for diferente, a diária do próprio dia no HQ (lida ao abrir o cartão). */
+function DiariaNoHq({ b, moeda }: { b: Bloco; moeda: string }) {
+  const ler = useServerFn(diariasDoCartao);
+  const itens = b.itens.filter((x) => x.tarifa != null);
+  const datas = itens.map((x) => x.date);
+  const q = useQuery({
+    queryKey: ["hq-diaria-do-dia", b.category, datas],
+    queryFn: () => ler({ data: { category: b.category, datas } }),
+    enabled: datas.length > 0,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+  if (!datas.length) return null;
+  const hq = new Map(q.data?.map((x) => [x.date, x.hq]));
+  const difere = itens.some((x) => {
+    const v = hq.get(x.date);
+    return v != null && Math.round(v) !== Math.round(x.tarifa!);
+  });
+  // Dias seguidos com a mesma diária viram um trecho só.
+  const trechos: { de: string; ate: string; v: number | null }[] = [];
+  for (const d of datas) {
+    const v = hq.get(d) ?? null;
+    const u = trechos.at(-1);
+    if (u && u.v === v && Date.parse(d) - Date.parse(u.ate) === 86400000) u.ate = d;
+    else trechos.push({ de: d, ate: d, v });
+  }
+  return (
+    <p className="text-xs tabular-nums text-muted-foreground">
+      Tarifa do cartão: média de 7 diárias a partir da retirada.
+      {q.isPending ? " Lendo a diária do dia no HQ…" : null}
+      {q.isError ? " Não deu para ler a diária do dia no HQ agora." : null}
+      {difere ? (
+        <>
+          {" "}
+          Diária do dia no HQ:{" "}
+          <span className="text-foreground">
+            {trechos
+              .map(
+                (t) =>
+                  `${t.de === t.ate ? dataCurta(t.de) : `${dataCurta(t.de)} a ${dataCurta(t.ate)}`} ${t.v == null ? "sem leitura" : dinheiro(t.v, moeda)}`,
+              )
+              .join(" · ")}
+          </span>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
 function Linha({
   b,
   aberta,
@@ -1193,7 +1247,10 @@ function Linha({
             <IconeAcao className="size-4 shrink-0" aria-hidden />
             {grupo === "acao-comercial" ? "Revisar canais" : l.titulo}
           </div>
-          <div className="text-xs tabular-nums text-muted-foreground">
+          <div
+            className="text-xs tabular-nums text-muted-foreground"
+            title="Média de 7 diárias a partir da retirada. Abra para ver a diária do dia no HQ."
+          >
             {l.para ? (
               <>
                 {l.de} → <b className="text-foreground">{l.para}</b>
@@ -1246,6 +1303,7 @@ function Linha({
               {l.alem ? <span className="text-warning"> O que fazer: {l.alem}.</span> : null}
             </p>
           ) : null}
+          <DiariaNoHq b={b} moeda={moeda} />
           <CorpoDecisao
             l={l}
             moeda={moeda}

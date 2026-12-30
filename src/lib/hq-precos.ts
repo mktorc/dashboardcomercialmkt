@@ -96,6 +96,51 @@ function porDia(tarifas: TarifaHq[], classId: number) {
   };
 }
 
+/** Temporada do HQ (GET /car-rental/seasons): fator por classe sobre a tarifa base. */
+export type TemporadaHq = {
+  id: number;
+  date_start: string;
+  date_end: string;
+  active?: boolean;
+  deleted_at?: string | null;
+  calendar_group_id?: number | null;
+  multiplier?: Record<string, string> | null;
+};
+
+/**
+ * Diária do próprio dia no HQ, só para mostrar: a do Rate Calendar; antes dele, tarifa base × fator da temporada (conferido com
+ * o site em 30/12/2026). null quando não dá para saber com certeza.
+ */
+export function diariasDoDia(
+  datas: string[],
+  tarifas: TarifaHq[],
+  temporadas: TemporadaHq[],
+  classId: number,
+): { date: string; hq: number | null }[] {
+  const achar = porDia(tarifas, classId);
+  const bases = tarifas.filter(
+    (t) =>
+      Number(t.vehicle_class_id) === classId &&
+      t.rate_type_id == null &&
+      t.season != null &&
+      t.season.calendar_group_id == null,
+  );
+  const base = bases.length === 1 ? Number(bases[0]!.daily_rate) : 0;
+  return datas.map((date) => {
+    const noDia = temporadas.filter(
+      (s) =>
+        s.active !== false &&
+        !s.deleted_at &&
+        s.calendar_group_id == null &&
+        dia(s.date_start) <= date &&
+        date <= dia(s.date_end),
+    );
+    const fator = noDia.length === 1 ? Number(noDia[0]!.multiplier?.[String(classId)]) : 0;
+    const v = achar(date).diaria ?? base * fator;
+    return { date, hq: v > 0 ? Math.round(v * 100) / 100 : null };
+  });
+}
+
 /** Diária de hoje no HQ; `motivo`: não dá para mudar; `trava`: a sugestão não vale mais (um preço digitado ainda vale). */
 export type DiariaHq = { date: string; hq: number | null; motivo?: string; trava?: string };
 /** Última leitura da nossa tarifa numa data: quando e de quantas diárias é a média (1 = calendário do HQ). */

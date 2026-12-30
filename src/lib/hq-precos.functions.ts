@@ -12,6 +12,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { PRICING_STUDY_EMAIL } from "@/lib/roles";
 import { horaNY } from "@/lib/demanda-preco";
 import {
+  diariasDoDia,
   lerDiarias,
   planejar,
   tarifasDaResposta,
@@ -22,6 +23,7 @@ import {
   type LeituraTarifa,
   type PassoPlano,
   type TarifaHq,
+  type TemporadaHq,
 } from "@/lib/hq-precos";
 
 type HqResp = Record<string, unknown> & {
@@ -153,6 +155,36 @@ export const lerDiariasHq = createServerFn({ method: "POST" })
       leituras,
       (log.data ?? []) as unknown as AplicacaoHq[],
     );
+  });
+
+/** Diária de cada dia no HQ para mostrar no cartão, ao lado da média de 7 diárias (só leitura; inclui as temporadas). */
+export const diariasDoCartao = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { category: string; datas: string[] }) => {
+    if (typeof d?.category !== "string" || !d.category.trim())
+      throw new Error("Categoria inválida");
+    if (
+      !Array.isArray(d.datas) ||
+      d.datas.length > 366 ||
+      d.datas.some((x) => !/^\d{4}-\d{2}-\d{2}$/.test(String(x)))
+    )
+      throw new Error("Datas inválidas");
+    return { category: d.category.trim(), datas: d.datas };
+  })
+  .handler(async ({ data, context }) => {
+    if (!(await podePrecificar(context))) throw new Error("Sem acesso ao módulo Precificação.");
+    const call = hq();
+    const [lidas, sea] = await Promise.all([
+      lerTarifas(call, data.category),
+      call("/car-rental/seasons?limit=100"),
+    ]);
+    if ("erro" in lidas) throw new Error(lidas.erro);
+    if (!sea.ok)
+      throw new Error(`Não deu para ler as temporadas do HQ: ${errText(sea.j, sea.http)}.`);
+    const temporadas = (
+      Array.isArray(sea.j) ? sea.j : ((sea.j as { data?: unknown[] } | null)?.data ?? [])
+    ) as TemporadaHq[];
+    return diariasDoDia(data.datas, lidas.tarifas, temporadas, lidas.classId);
   });
 
 export const aplicarPrecoNoHq = createServerFn({ method: "POST" })

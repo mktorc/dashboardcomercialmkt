@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { lerDiarias, planejar, tarifasDaResposta, validarItens, type TarifaHq } from "./hq-precos";
+import {
+  diariasDoDia,
+  lerDiarias,
+  planejar,
+  tarifasDaResposta,
+  validarItens,
+  type TarifaHq,
+} from "./hq-precos";
 
 // Formato real de GET /car-rental/rates?include_rate_calendar=1 (Midsize Sedan = classe 3, 09/02/2027 = season 60).
 const tarifa = (o: Partial<TarifaHq> & { dia?: string } = {}): TarifaHq => ({
@@ -142,6 +149,31 @@ describe("lerDiarias", () => {
       hq: null,
       motivo: expect.stringContaining("sem tarifa"),
     });
+  });
+});
+
+describe("diariasDoDia", () => {
+  const base = tarifa({
+    daily_rate: "89.4700000",
+    season: { id: 6, date_start: "2023-05-01", date_end: "2023-06-05", calendar_group_id: null },
+  });
+  const jan = {
+    id: 33,
+    date_start: "2027-01-06T00:00:00.000000Z",
+    date_end: "2027-01-31T00:00:00.000000Z",
+    multiplier: { "3": "1.25" },
+  };
+  const feb = tarifa({ dia: "2027-02-01", daily_rate: "96.7600000" });
+  const datas = ["2027-01-28", "2027-01-31", "2027-02-01"];
+  it("temporada = base × fator (também no último dia); calendário = a diária do dia", () => {
+    expect(diariasDoDia(datas, [base, feb], [jan], 3).map((x) => x.hq)).toEqual([
+      111.84, 111.84, 96.76,
+    ]);
+  });
+  it("sem temporada, com duas ou sem fator: não inventa", () => {
+    const sem = { ...jan, multiplier: { "3": "" } };
+    for (const t of [[], [jan, jan], [sem]])
+      expect(diariasDoDia(["2027-01-28"], [base], t, 3)[0]!.hq).toBeNull();
   });
 });
 
