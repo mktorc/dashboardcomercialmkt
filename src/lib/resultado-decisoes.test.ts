@@ -5,7 +5,6 @@ import {
   type Avaliacao,
   montarSugestoes,
   precoDepois,
-  resumir,
   type ContextoAvaliacao,
   type LeituraTarifa,
   type LinhaRegistro,
@@ -85,6 +84,27 @@ describe("montarSugestoes", () => {
     const novo = s.find((x) => x.pickupDate === "2027-01-11")!;
     expect(novo.snapshotDate).toBe("2026-12-01");
     expect(novo.fonteTarifa).toBeNull();
+  });
+});
+
+describe("clique em sugestão antiga", () => {
+  it("conta do dia do clique, não da primeira vez que a fila sugeriu", () => {
+    const [s] = montarSugestoes(
+      [reg({}), reg({ snapshot_date: "2026-12-19", current_rate: 96 })],
+      [
+        {
+          decided_at: "2026-12-20T15:00:00Z",
+          pickup_date_start: "2027-01-10",
+          pickup_date_end: "2027-01-10",
+          category: "Midsize Suv",
+          recommended_action: "baixar",
+          decision: "aceitou",
+          current_rate: 96,
+        },
+      ],
+    );
+    expect([s!.snapshotDate, s!.tarifa]).toEqual(["2026-12-20", 96]);
+    expect(avaliar(s!, ctx({ hoje: "2026-12-21" })).status).toBe("aguardando");
   });
 });
 
@@ -189,26 +209,6 @@ describe("leitura de antes e fonte", () => {
     ];
     expect(precoDepois(h, sug({ fonteTarifa: null }), "2026-12-10")).toBe(92);
     expect(precoDepois([h[0]!], sug({ fonteTarifa: null }), "2026-12-10")).toBe(80);
-  });
-});
-
-describe("resumir", () => {
-  it("separa seguidas, não seguidas, sem leitura e aguardando", () => {
-    const c = ctx();
-    const avs = [
-      avaliar(sug({}), c),
-      avaliar(sug({ pickupDate: "2027-01-11" }), {
-        ...c,
-        historico: [leitura({ pickupDate: "2027-01-11", rate: 100 })],
-      }),
-      avaliar(sug({ pickupDate: "2027-01-12" }), { ...c, historico: [] }),
-      avaliar(sug({ pickupDate: "2027-01-13", snapshotDate: "2026-12-08" }), c),
-    ];
-    const b = resumir(avs).find((r) => r.grupo === "baixar")!;
-    expect(b.seguidas).toEqual({ n: 1, ok: 1, variacaoMedia: 7 });
-    expect(b.naoSeguidas.n).toBe(1);
-    expect(b.semLeitura).toBe(1);
-    expect(b.aguardando).toBe(1);
   });
 });
 

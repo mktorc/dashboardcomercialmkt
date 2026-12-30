@@ -13,7 +13,8 @@ import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
 import { CFG, MIN_BASE_SEMANA } from "@/lib/demanda-preco";
 import { DEFAULT_BANDS } from "@/lib/occupancy-pace";
 import { TOL_PADRAO } from "@/lib/preco-analise";
-import { AVALIAR_APOS_DIAS, FECHOU_PP, MOV_MIN, PERDEU_PP } from "@/lib/resultado-decisoes";
+import { FOLGA_CARROS } from "@/lib/mudancas-preco";
+import { AVALIAR_APOS_DIAS } from "@/lib/resultado-decisoes";
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const ESPERADA =
@@ -126,19 +127,22 @@ export function ComoAvaliamos({ secao }: { secao: string }) {
   if (secao === "resultados")
     return (
       <Ajuda titulo="Como avaliamos">
-        <AjudaItem nome="Quando">
-          {AVALIAR_APOS_DIAS} dias depois da sugestão, ou na retirada se vier antes.
+        <AjudaItem nome="O que entrou">
+          reservas feitas a partir do dia seguinte ao Aplicar no HQ, menos as canceladas.
         </AjudaItem>
-        <AjudaItem nome="Seguida">
-          nossa tarifa mudou {pct(MOV_MIN)} ou mais na direção sugerida. Sem leitura de preço, vale
-          o clique na fila.
+        <AjudaItem nome="Previsto">
+          o que o ano mais parecido vendeu nos mesmos dias, ao preço antigo, ajustado pelo ritmo da
+          categoria nas datas em que ninguém mexeu.
         </AjudaItem>
-        <AjudaItem nome="Baixar / Revisar canais deu certo">
-          o gap (ocupação − esperada) melhorou {FECHOU_PP} p.p. ou mais.
+        <AjudaItem nome="Funcionou">
+          rendeu mais que o previsto, com folga de {FOLGA_CARROS} carro por data. Conferido{" "}
+          {AVALIAR_APOS_DIAS} dias depois, ou na retirada.
         </AjudaItem>
-        <AjudaItem nome="Subir deu certo">o gap não caiu mais de {PERDEU_PP} p.p.</AjudaItem>
+        <AjudaItem nome="Dentro do previsto">
+          a diferença é menor que essa folga: pode ser acaso, não o preço.
+        </AjudaItem>
         <AjudaItem nome="Leitura">
-          compare seguidas × não seguidas: o gap também muda com a demanda, não só com o preço.
+          é uma estimativa: a procura também muda sozinha, não só pelo preço.
         </AjudaItem>
       </Ajuda>
     );

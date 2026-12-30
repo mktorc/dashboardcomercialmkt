@@ -192,7 +192,10 @@ const diasEntre = (a: string, b: string) =>
 export const sinalMeta = (razao: number): SinalMeta =>
   razao >= 1 + META_TOLERANCIA ? "passa" : razao >= 1 - META_TOLERANCIA ? "alvo" : "abaixo";
 
-/** Meta e previsão de uma data × categoria (uma linha). null em evento, sem ano de meta com faturamento ou sem tarifa. */
+/**
+ * Meta e previsão de uma data × categoria (uma linha). null em evento, sem ano de meta com faturamento ou sem tarifa.
+ * Com `ate`, a previsão para nesse dia em vez de ir até a retirada (o que costuma entrar entre `base` e `ate`).
+ */
 export function metaFaturamento(
   model: PaceModel,
   row: PaceRow,
@@ -200,6 +203,7 @@ export function metaFaturamento(
   tarifa: number | null,
   fatorPago: number | null,
   perfil?: PerfilPreco | null,
+  ate?: string,
 ): MetaFaturamento | null {
   const date = row.d;
   const { cal, de } = model.payload;
@@ -243,7 +247,8 @@ export function metaFaturamento(
         if (addDays(hd, -lw) < de) continue;
         const fh = histFleet(h);
         // Ocupação limitada a 100% (diárias além da frota cadastrada não contam).
-        const e = Math.min(1, activeAt(h, 0) / fh) - Math.min(1, activeAt(h, lw) / fh);
+        const fim = ate ? Math.max(0, diasEntre(ate, w)) : 0;
+        const e = Math.min(1, activeAt(h, fim) / fh) - Math.min(1, activeAt(h, lw) / fh);
         entra.push(e);
         carros.push(e * fh);
         for (const o of PARECENCA_MOMENTOS) {

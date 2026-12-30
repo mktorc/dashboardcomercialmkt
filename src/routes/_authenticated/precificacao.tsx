@@ -313,7 +313,7 @@ export function PricingHubView({
                       : secao === "regras"
                         ? "Os números que a decisão usa: degraus, mínimos e piso por categoria. Mudou aqui, muda em todas as abas."
                         : secao === "resultados"
-                          ? "O que aconteceu com a ocupação depois das sugestões da fila: seguidas × não seguidas."
+                          ? "O que entrou de reserva depois de cada preço que você mudou, e o que ficou para trás."
                           : secao === "mesa"
                             ? "Os dois lados do erro de preço no passado (vender barato demais e ficar com carro parado) e se estão se repetindo agora."
                             : secao === "faixa-preco"
@@ -352,7 +352,7 @@ export function PricingHubView({
               onPorque={abrirPorque}
             />
           ) : secao === "resultados" ? (
-            <ResultadoDecisoes />
+            <ResultadoDecisoes onAbrirPrioridades={abrirPrioridades} />
           ) : secao === "regras" ? (
             <RegrasPrecificacao />
           ) : secao === "documentacao" ? (

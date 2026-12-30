@@ -53,7 +53,8 @@ import { CONFIG_PADRAO } from "@/lib/padrao-aceite";
 import { TOL_PADRAO } from "@/lib/preco-analise";
 import { DEFAULT_CRIT } from "@/lib/prioridades";
 import { useRegrasPrecificacao } from "@/lib/regras-precificacao";
-import { AVALIAR_APOS_DIAS, FECHOU_PP, PERDEU_PP } from "@/lib/resultado-decisoes";
+import { FOLGA_CARROS } from "@/lib/mudancas-preco";
+import { AVALIAR_APOS_DIAS } from "@/lib/resultado-decisoes";
 
 /** Abas que a documentação abre (as chaves do menu da Precificação). */
 export type AbaDoc =
@@ -1065,10 +1066,12 @@ function Conteudo({
             ]}
           />
           <p>
-            Depois de {AVALIAR_APOS_DIAS} dias, a aba Resultados confere a ocupação contra a
-            esperada. Um “baixar” deu certo se a diferença melhorou {FECHOU_PP} pontos ou mais. Um
-            “subir” deu certo se ela não caiu mais de {PERDEU_PP}. Compare sempre as sugestões
-            seguidas com as não seguidas, porque a procura também muda sozinha.
+            A aba Resultados acompanha cada preço mudado pelo Aplicar no HQ: soma o que entrou de
+            reserva desde o dia seguinte e compara com o previsto ao preço antigo. O previsto é o
+            que o ano mais parecido vendeu nos mesmos dias, ajustado pelo ritmo da categoria nas
+            datas em que ninguém mexeu. O veredito sai em {AVALIAR_APOS_DIAS} dias, ou na retirada.
+            Diferença de até {FOLGA_CARROS} carro por data é tratada como acaso: fica “dentro do
+            previsto”. É uma estimativa, porque a procura também muda sozinha.
           </p>
         </>
       );

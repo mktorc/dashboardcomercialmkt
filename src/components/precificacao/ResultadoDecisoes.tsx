@@ -1,75 +1,44 @@
-import { unirCategoria } from "@/lib/categoria";
-import { Ajuda } from "@/components/precificacao/Ajuda";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Carregando } from "./Carregando";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase as typedClient } from "@/integrations/supabase/client";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { ChevronDown } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip as ChartTooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Ajuda } from "@/components/precificacao/Ajuda";
 import {
   CHAVE_REGISTRO,
   TABELA_REGISTRO,
   useRegistroSugestoesLigado,
 } from "@/components/precificacao/registro-sugestoes";
+import { unirCategoria } from "@/lib/categoria";
 import { fetchAll } from "@/lib/fetch-all";
 import { gapNaBase, referenciaNaBase } from "@/lib/decisao-pipeline";
+import {
+  FOLGA_CARROS,
+  agruparMudancas,
+  deixadasPassar,
+  listarMudancas,
+  medirTodas,
+  type Deixada,
+  type GrupoMudanca,
+  type LinhaHq,
+  type Veredito,
+} from "@/lib/mudancas-preco";
 import { ESPERADA_ESTATISTICA, addDays, buildModel, usePace } from "@/lib/occupancy-pace";
-import { dataBR, gapTxt, usd } from "@/lib/pricing-format";
+import { dataBR, usd } from "@/lib/pricing-format";
+import type { Range } from "@/lib/pricing-range";
 import {
   AVALIAR_APOS_DIAS,
   avaliar,
-  deuCerto,
   montarSugestoes,
-  calibrar,
-  resumir,
-  type LinhaCalibracao,
-  type Avaliacao,
-  type GrupoSugestao,
   type LeituraTarifa,
   type LinhaClique,
   type LinhaRegistro,
-  type Placar,
 } from "@/lib/resultado-decisoes";
+import { Carregando } from "./Carregando";
 
-// pricing_suggestion_log e pricing_decisions ainda não estão nos tipos gerados.
+// pricing_suggestion_log, pricing_decisions e pricing_hq_log ainda não estão nos tipos gerados.
 const supabase = typedClient as unknown as SupabaseClient;
-
-const GRUPO_TXT: Record<GrupoSugestao, string> = {
-  baixar: "Baixar",
-  subir: "Subir",
-  "acao-comercial": "Revisar canais",
-};
-const OK_TXT: Record<GrupoSugestao, string> = {
-  baixar: "recuperaram a ocupação",
-  subir: "mantiveram o ritmo",
-  "acao-comercial": "recuperaram a ocupação",
-};
-const RESULTADO_TXT = {
-  fechou: "fechou o gap",
-  "nao-fechou": "não fechou",
-  manteve: "manteve o ritmo",
-  "perdeu-ritmo": "perdeu ritmo",
-} as const;
-const SEGUIDA_TXT = { sim: "seguida", nao: "não seguida", "sem-leitura": "sem leitura" } as const;
 
 /** Registros antigos separavam a SUV Executive em 7 e 8 lugares. */
 const unida = <T extends { category: string }>(x: T): T => ({
@@ -146,7 +115,7 @@ function useDados(ligado: boolean | undefined) {
   });
 }
 
-/** Avaliações das sugestões registradas (mesma conta da aba Resultados), para outras telas usarem. */
+/** Avaliações das sugestões registradas, para outras telas usarem. */
 export function useAvaliacoes() {
   const pace = usePace();
   const ligado = useRegistroSugestoesLigado();
@@ -172,30 +141,44 @@ export function useAvaliacoes() {
           a.s.pickupDate.localeCompare(b.s.pickupDate),
       );
   }, [model, hoje, dados.data]);
-  return { pace, ligado, dados, avs };
+  return { pace, ligado, dados, avs, model, hoje };
 }
 
-export function ResultadoDecisoes() {
-  const { pace, ligado, dados, avs } = useAvaliacoes();
-  const resumo = useMemo(() => resumir(avs), [avs]);
-  const calib = useMemo(() => calibrar(avs), [avs]);
+/** Tarifas mudadas pelo botão "Aplicar no HQ". */
+function useMudancasHq() {
+  return useQuery({
+    queryKey: ["pricing-hq-log"],
+    queryFn: async () => {
+      const r = await fetchAll((a, b) =>
+        supabase.from("pricing_hq_log").select("at,category,applied").order("id").range(a, b),
+      );
+      if (r.error) throw r.error;
+      return listarMudancas(r.data as LinhaHq[]);
+    },
+  });
+}
 
-  if (pace.isLoading || ligado.isLoading || dados.isLoading)
+type Abrir = (cat: string | null, r: Range) => void;
+
+export function ResultadoDecisoes({ onAbrirPrioridades }: { onAbrirPrioridades: Abrir }) {
+  const { pace, ligado, dados, avs, model, hoje } = useAvaliacoes();
+  const mudancas = useMudancasHq();
+  const grupos = useMemo(
+    () =>
+      model && hoje && mudancas.data ? agruparMudancas(medirTodas(model, mudancas.data, hoje)) : [],
+    [model, hoje, mudancas.data],
+  );
+  const deixadas = useMemo(
+    () => (model && hoje ? deixadasPassar(model, avs, mudancas.data ?? [], hoje) : []),
+    [model, hoje, avs, mudancas.data],
+  );
+
+  if (pace.isLoading || ligado.isLoading || dados.isLoading || mudancas.isLoading)
     return <Carregando texto="Carregando…" />;
-  if (pace.error || dados.error)
+  if (pace.error || dados.error || mudancas.error || !hoje)
     return (
       <Card className="p-6 text-sm text-destructive">Não foi possível carregar os resultados.</Card>
     );
-
-  const avaliadas = avs.filter((a) => a.status === "avaliada").length;
-  const proximo =
-    avs
-      .filter((a) => a.status === "aguardando")
-      .map((a) => a.liberaEm!)
-      .sort()[0] ?? null;
-  const semResultado = proximo
-    ? `Os primeiros resultados saem em ${dataBR(proximo)}.`
-    : `Os primeiros resultados saem ${AVALIAR_APOS_DIAS} dias depois do primeiro registro.`;
 
   return (
     <div className="space-y-4">
@@ -204,385 +187,341 @@ export function ResultadoDecisoes() {
           O registro diário das sugestões está desligado: falta rodar o SQL no Supabase.
         </p>
       )}
-      <Card className="space-y-3 p-4">
-        <div>
-          <p className="text-2xl font-semibold">
-            {avaliadas
-              ? `${avaliadas} de ${avs.length} sugestões já têm resultado`
-              : avs.length
-                ? `${avs.length} sugestões registradas, nenhuma com resultado ainda`
-                : "Nenhuma sugestão registrada ainda"}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {dados.data?.primeiroRegistro
-              ? `Registrando desde ${dataBR(dados.data.primeiroRegistro)}. `
-              : ""}
-            Cada sugestão é conferida {AVALIAR_APOS_DIAS} dias depois, ou na retirada, se vier
-            antes.
-          </p>
-        </div>
-        {avs.length ? <LinhaDoTempo avs={avs} hoje={pace.data?.payload.hoje ?? ""} /> : null}
-      </Card>
-
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="space-y-3 p-4">
-          <h2 className="font-semibold">Seguir a sugestão deu mais certo?</h2>
-          <SeguirOuNao resumo={resumo} vazio={semResultado} />
-        </Card>
-        <Card className="space-y-3 p-4">
-          <div className="flex items-center gap-1.5">
-            <h2 className="font-semibold">Que tamanho de mudança funciona</h2>
-            <Ajuda titulo="Que tamanho de mudança funciona">
-              <p>
-                Só sugestões seguidas e já avaliadas, pela mudança que de fato foi aplicada. Se
-                cortes maiores não dão mais certo que os menores, o degrau pode descer na aba Regras
-                (e vice-versa). Espere umas 20 por barra antes de mexer.
-              </p>
-            </Ajuda>
-          </div>
-          <TamanhoDoPasso linhas={calib} vazio={semResultado} />
-        </Card>
-      </div>
-
-      {avs.length ? <Lista avs={avs} /> : null}
+      <Resumo grupos={grupos} />
+      {grupos.length ? <Mudancas grupos={grupos} hoje={hoje} onAbrir={onAbrirPrioridades} /> : null}
+      <FicouParaTras itens={deixadas} hoje={hoje} onAbrir={onAbrirPrioridades} />
     </div>
   );
 }
 
-const taxa = (p: Placar) => (p.n ? Math.round((p.ok / p.n) * 100) : null);
-const COR_GRUPO: Record<GrupoSugestao, string> = {
-  baixar: "var(--info)",
-  subir: "var(--success)",
-  "acao-comercial": "var(--warning)",
-};
-/** Com menos que isto a porcentagem ainda balança muito: a barra aparece apagada. */
-const AMOSTRA_MIN = 20;
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+const num = (x: number) => x.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+const dia = (iso: string) => dataBR(iso).slice(0, 5);
+const periodo = (de: string, ate: string) => (de === ate ? dia(de) : `${dia(de)} a ${dia(ate)}`);
 
-function Vazio({ texto }: { texto: string }) {
+function Resumo({ grupos }: { grupos: GrupoMudanca[] }) {
+  const datas = grupos.reduce((n, g) => n + g.itens.length, 0);
+  // Só o que tem com o que comparar entra nos dois lados da conta.
+  const com = grupos.filter((g) => g.dinheiroPrevisto != null && g.dias > 0);
+  const entrou = com.reduce((n, g) => n + g.dinheiro, 0);
+  const previsto = com.reduce((n, g) => n + g.dinheiroPrevisto!, 0);
+  const conta = (v: Veredito) => grupos.filter((g) => g.veredito === v).length;
+  const proximo = grupos
+    .flatMap((g) => g.sai ?? [])
+    .sort()
+    .at(0);
+  const dif = Math.round(entrou) - Math.round(previsto);
+  const julgadas = conta("funcionou") + conta("empate") + conta("nao-funcionou");
   return (
-    <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-      {texto}
-    </p>
-  );
-}
-
-/** Quantas sugestões são conferidas em cada dia, por ação. Dias que já passaram, cheios; os que faltam, apagados. */
-function LinhaDoTempo({ avs, hoje }: { avs: Avaliacao[]; hoje: string }) {
-  const por = new Map<string, Record<GrupoSugestao, number>>();
-  for (const a of avs) {
-    const prazo = addDays(a.s.snapshotDate, AVALIAR_APOS_DIAS);
-    const dia = a.s.pickupDate < prazo ? a.s.pickupDate : prazo;
-    const x = por.get(dia) ?? { baixar: 0, subir: 0, "acao-comercial": 0 };
-    x[a.s.grupo]++;
-    por.set(dia, x);
-  }
-  // Os últimos 30 dias de conferência bastam: o registro cresce todo dia.
-  const dados = [...por]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .slice(-30)
-    .map(([dia, x]) => ({ dia, saiu: dia <= hoje, ...x }));
-  return (
-    <div className="space-y-2">
-      <div className="h-40 w-full">
-        <ResponsiveContainer>
-          <BarChart data={dados} margin={{ top: 4, right: 4, bottom: 0, left: -24 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-            <XAxis
-              dataKey="dia"
-              tickFormatter={(d: string) => dataBR(d).slice(0, 5)}
-              tick={{ fontSize: 11 }}
-            />
-            <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-            <ChartTooltip
-              cursor={{ fill: "var(--muted)", opacity: 0.4 }}
-              contentStyle={{ fontSize: 12 }}
-              labelFormatter={(d: string) =>
-                `${d <= hoje ? "Conferidas em" : "Serão conferidas em"} ${dataBR(d)}`
-              }
-            />
-            {(Object.keys(COR_GRUPO) as GrupoSugestao[]).map((g) => (
-              <Bar
-                key={g}
-                dataKey={g}
-                name={GRUPO_TXT[g]}
-                stackId="dia"
-                fill={COR_GRUPO[g]}
-                isAnimationActive={false}
-              >
-                {dados.map((d) => (
-                  <Cell key={d.dia} fillOpacity={d.saiu ? 1 : 0.45} />
-                ))}
-              </Bar>
-            ))}
-          </BarChart>
-        </ResponsiveContainer>
+    <Card className="space-y-2 p-4">
+      <div className="flex items-start gap-1.5">
+        <p className="text-2xl font-semibold">
+          {!datas
+            ? "Nenhuma tarifa mudada pelo painel ainda"
+            : com.length
+              ? `Entraram ${usd(entrou)} nas datas em que você mexeu`
+              : `Você mudou o preço de ${plural(datas, "diária", "diárias")}`}
+        </p>
+        <Ajuda titulo="Como esta conta é feita">
+          <p>
+            Entram só os preços mudados pelo botão Aplicar no HQ, contando as reservas a partir do
+            dia seguinte.
+          </p>
+          <p>
+            O previsto é o que o ano mais parecido vendeu nos mesmos dias, ao preço antigo, ajustado
+            pelo ritmo da categoria nas datas em que você não mexeu. É uma estimativa: diferença de
+            até {FOLGA_CARROS} carro por data pode ser acaso.
+          </p>
+        </Ajuda>
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span>Sugestões por dia em que o resultado sai:</span>
-        {(Object.keys(COR_GRUPO) as GrupoSugestao[]).map((g) => (
-          <span key={g} className="flex items-center gap-1">
-            <span className="size-2 rounded-full" style={{ background: COR_GRUPO[g] }} />
-            {GRUPO_TXT[g]}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Uma barra de 0 a 100% com o acerto e quantas decisões estão por trás. */
-function BarraAcerto({ rotulo, p, cor }: { rotulo: string; p: Placar; cor: string }) {
-  const t = taxa(p);
-  return (
-    <div className="flex items-center gap-2 text-xs tabular-nums">
-      <span className="w-20 shrink-0 text-muted-foreground">{rotulo}</span>
-      <span className="h-4 flex-1 overflow-hidden rounded bg-muted/50">
-        <span
-          className="block h-full"
-          style={{ width: `${t ?? 0}%`, background: cor, opacity: p.n < AMOSTRA_MIN ? 0.5 : 1 }}
-        />
-      </span>
-      <span className="w-24 shrink-0">
-        {t == null ? (
-          <span className="text-muted-foreground">sem resultado</span>
-        ) : (
+      <p className="text-sm text-muted-foreground">
+        {!datas ? (
+          "Quando você aplicar um preço pela fila, ele aparece aqui com as reservas que entraram depois."
+        ) : com.length ? (
           <>
-            <b className="text-sm">{t}%</b>{" "}
-            <span className="text-muted-foreground">
-              {p.ok} de {p.n}
-            </span>
+            Sem mexer no preço, a estimativa era {usd(previsto)}
+            {dif === 0 ? "." : ": "}
+            {dif === 0 ? null : (
+              <b className={dif > 0 ? "text-success" : "text-warning"}>
+                {usd(Math.abs(dif))} {dif > 0 ? "a mais" : "a menos"}
+              </b>
+            )}
+            {dif === 0 ? null : "."}
           </>
+        ) : (
+          "As reservas contam a partir do dia seguinte ao da mudança."
         )}
-      </span>
-    </div>
-  );
-}
-
-function SeguirOuNao({ resumo, vazio }: { resumo: ReturnType<typeof resumir>; vazio: string }) {
-  if (!resumo.some((r) => r.seguidas.n || r.naoSeguidas.n)) return <Vazio texto={vazio} />;
-  return (
-    <div className="space-y-4">
-      {resumo.map((r) => {
-        const s = taxa(r.seguidas);
-        const n = taxa(r.naoSeguidas);
-        return (
-          <div key={r.grupo} className="space-y-1.5">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
-              <span className="font-medium">
-                {GRUPO_TXT[r.grupo]}{" "}
-                <span className="text-xs font-normal text-muted-foreground">
-                  % que {OK_TXT[r.grupo]}
-                </span>
-              </span>
-              {s == null || n == null ? null : Math.min(r.seguidas.n, r.naoSeguidas.n) <
-                AMOSTRA_MIN ? (
-                <span className="text-xs text-muted-foreground">cedo para concluir</span>
-              ) : (
-                <span
-                  className={`text-xs font-medium ${s > n ? "text-success" : s < n ? "text-warning" : "text-muted-foreground"}`}
-                >
-                  {s > n
-                    ? `Seguir rendeu ${s - n} pontos a mais`
-                    : s < n
-                      ? `Não seguir foi ${n - s} pontos melhor: rever a regra`
-                      : "Mesmo resultado"}
-                </span>
-              )}
-            </div>
-            <BarraAcerto rotulo="Seguindo" p={r.seguidas} cor={COR_GRUPO[r.grupo]} />
-            <BarraAcerto rotulo="Não seguindo" p={r.naoSeguidas} cor="var(--muted-foreground)" />
-          </div>
-        );
-      })}
-      <p className="text-xs text-muted-foreground">
-        Barra apagada: menos de {AMOSTRA_MIN} decisões, ainda pode mudar bastante.
+        {proximo
+          ? ` ${julgadas ? "Próximo resultado" : "O primeiro resultado sai"} em ${dataBR(proximo)}.`
+          : ""}
       </p>
-    </div>
+      {julgadas ? (
+        <p className="text-sm">
+          Funcionaram: <b className="text-success">{conta("funcionou")}</b> · Não funcionaram:{" "}
+          <b className="text-warning">{conta("nao-funcionou")}</b> · Dentro do previsto:{" "}
+          {conta("empate")} · Em acompanhamento: {conta("cedo")}
+        </p>
+      ) : null}
+    </Card>
   );
 }
 
-function TamanhoDoPasso({ linhas, vazio }: { linhas: LinhaCalibracao[]; vazio: string }) {
-  if (!linhas.some((l) => l.n)) return <Vazio texto={vazio} />;
-  return (
-    <div className="space-y-4">
-      {(["baixar", "subir"] as const).map((g) => (
-        <div key={g} className="space-y-1.5">
-          <p className="text-sm font-medium">
-            {GRUPO_TXT[g]}{" "}
-            <span className="text-xs font-normal text-muted-foreground">
-              % que deu certo, pelo tamanho da mudança
-            </span>
-          </p>
-          {linhas
-            .filter((l) => l.grupo === g)
-            .map((l) => (
-              <div
-                key={l.faixa}
-                title={
-                  l.variacaoMedia == null
-                    ? undefined
-                    : `Ocupação contra a esperada depois: ${l.variacaoMedia > 0 ? "+" : ""}${l.variacaoMedia.toFixed(1)} p.p.`
-                }
-              >
-                <BarraAcerto rotulo={l.faixa} p={l} cor={COR_GRUPO[g]} />
-              </div>
-            ))}
-        </div>
-      ))}
-    </div>
-  );
+const VEREDITO: Record<Veredito, { txt: string; cor: string }> = {
+  funcionou: { txt: "Funcionou", cor: "bg-success/15 text-success" },
+  "nao-funcionou": { txt: "Não funcionou", cor: "bg-warning/15 text-warning" },
+  empate: { txt: "Dentro do previsto", cor: "bg-muted text-foreground" },
+  cedo: { txt: "Cedo para dizer", cor: "bg-muted text-muted-foreground" },
+  "sem-comparacao": { txt: "Sem comparação", cor: "bg-muted text-muted-foreground" },
+  trocada: { txt: "Preço mudou de novo", cor: "bg-muted text-muted-foreground" },
+};
+
+/** Faixa de preços do grupo: "120" ou "85–91". */
+function faixa(xs: number[]) {
+  const a = Math.round(Math.min(...xs));
+  const b = Math.round(Math.max(...xs));
+  return a === b ? `${a}` : `${a}–${b}`;
 }
 
-const PAGINA = 50;
-const TODOS = "__todos__";
+function proximoPasso(g: GrupoMudanca, passou: boolean): string {
+  const antigo = `US$ ${faixa(g.itens.map((x) => x.m.de))}`;
+  if (g.veredito === "funcionou")
+    return passou
+      ? "Deu certo: vale repetir em datas parecidas."
+      : "Manter este preço. Se a venda seguir forte, a fila sugere o próximo passo.";
+  if (g.veredito === "nao-funcionou") {
+    if (passou)
+      return g.direcao === "baixar"
+        ? "O desconto não se pagou nesta data."
+        : "O aumento não se pagou nesta data.";
+    return g.direcao === "baixar"
+      ? `O desconto não se pagou. Voltar para ${antigo} ou ver o que a fila sugere agora.`
+      : `O aumento segurou a venda. Voltar para ${antigo} ou ver o que a fila sugere agora.`;
+  }
+  if (g.veredito === "empate")
+    return g.direcao === "subir" && g.dinheiro >= g.dinheiroPrevisto!
+      ? "A venda seguiu no ritmo, com preço maior."
+      : "A diferença é pequena: não dá para dizer que foi o preço.";
+  if (g.veredito === "cedo") return `Resultado em ${dataBR(g.sai!)}.`;
+  if (g.veredito === "trocada")
+    return `Durou ${plural(g.dias, "dia", "dias")}: não deu tempo de medir.`;
+  return g.dias
+    ? "Nenhum ano anterior serve de comparação: olhar o mercado."
+    : "Mudou no dia da retirada: não há o que medir.";
+}
 
-function Lista({ avs }: { avs: Avaliacao[] }) {
+const PAGINA = 20;
+
+function Mudancas({
+  grupos,
+  hoje,
+  onAbrir,
+}: {
+  grupos: GrupoMudanca[];
+  hoje: string;
+  onAbrir: Abrir;
+}) {
   const [limite, setLimite] = useState(PAGINA);
-  const [aberta, setAberta] = useState(false);
-  const [grupo, setGrupo] = useState<string>(TODOS);
-  const [cat, setCat] = useState<string>(TODOS);
-  const lista = avs.filter(
-    (a) => (grupo === TODOS || a.s.grupo === grupo) && (cat === TODOS || a.s.category === cat),
-  );
-  if (!aberta)
-    return (
-      <button
-        type="button"
-        aria-expanded={false}
-        onClick={() => setAberta(true)}
-        className="inline-flex items-center gap-1 text-sm font-medium text-link hover:underline"
-      >
-        <ChevronDown className="size-4" aria-hidden /> Ver as {avs.length} sugestões, uma a uma
-      </button>
-    );
   return (
-    <Card className="space-y-3 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          aria-expanded
-          onClick={() => setAberta(false)}
-          className="inline-flex items-center gap-1 text-sm font-medium text-link hover:underline"
-        >
-          <ChevronDown className="size-4 rotate-180" aria-hidden /> Esconder as sugestões
-        </button>
-        <div className="flex flex-wrap gap-2">
-          <Escolha
-            rotulo="Ação"
-            value={grupo}
-            onChange={(v) => (setGrupo(v), setLimite(PAGINA))}
-            todos="Todas as ações"
-            opcoes={Object.entries(GRUPO_TXT)}
-          />
-          <Escolha
-            rotulo="Categoria"
-            value={cat}
-            onChange={(v) => (setCat(v), setLimite(PAGINA))}
-            todos="Todas as categorias"
-            opcoes={[...new Set(avs.map((a) => a.s.category))].sort().map((c) => [c, c])}
-          />
-        </div>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead className="text-left text-xs text-muted-foreground">
-            <tr>
-              <th className="py-1 font-normal">Sugerido em</th>
-              <th className="font-normal">Retirada</th>
-              <th className="font-normal">Categoria</th>
-              <th className="font-normal">Sugestão</th>
-              <th className="font-normal">Preço antes → depois</th>
-              <th className="font-normal">Seguida?</th>
-              <th className="font-normal">Gap antes → depois</th>
-              <th className="font-normal">Resultado</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lista.slice(0, limite).map((a) => (
-              <tr
-                key={`${a.s.snapshotDate}|${a.s.pickupDate}|${a.s.category}|${a.s.grupo}`}
-                className="border-t border-border"
-              >
-                <td className="py-1.5">{dataBR(a.s.snapshotDate)}</td>
-                <td>{dataBR(a.s.pickupDate)}</td>
-                <td>{a.s.category}</td>
-                <td>{GRUPO_TXT[a.s.grupo]}</td>
-                <td className="tabular-nums">
-                  {usd(a.s.tarifa)} → {usd(a.precoDepois)}
-                  {a.movPct != null ? (
-                    <span className="text-xs text-muted-foreground">
-                      {" "}
-                      ({a.movPct > 0 ? "+" : ""}
-                      {a.movPct.toFixed(0)}%)
-                    </span>
-                  ) : null}
-                </td>
-                <td>
-                  {SEGUIDA_TXT[a.seguida]}
-                  {a.comoSabe === "clique" ? (
-                    <span className="text-xs text-muted-foreground"> (clique)</span>
-                  ) : null}
-                </td>
-                <td className="tabular-nums">
-                  {a.gapAntes != null ? `${gapTxt(a.gapAntes)} → ${gapTxt(a.gapDepois)}` : "—"}
-                </td>
-                <td>
-                  <Status a={a} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {lista.length > limite ? (
+    <Card className="space-y-1 p-4">
+      <h2 className="font-semibold">Suas mudanças de preço</h2>
+      <ul className="divide-y divide-border">
+        {grupos.slice(0, limite).map((g) => {
+          const passou = g.ate < hoje;
+          const frota = g.itens[0]!.frota;
+          const agora = g.itens.reduce((n, x) => n + x.vendidosDepois, 0) / g.itens.length;
+          const v = VEREDITO[g.veredito];
+          const porData = g.itens.length > 1 ? " por data" : "";
+          return (
+            <li
+              key={g.chave}
+              className="grid gap-x-4 gap-y-1 py-3 text-sm md:grid-cols-[1fr_1fr_auto]"
+            >
+              <div>
+                <p className="font-medium">
+                  {g.category}, {periodo(g.de, g.ate)}
+                </p>
+                <p className="tabular-nums">
+                  {g.direcao === "baixar" ? "Baixou" : "Subiu"} de US${" "}
+                  {faixa(g.itens.map((x) => x.m.de))} para{" "}
+                  <b>{faixa(g.itens.map((x) => x.m.para))}</b>
+                  <span className="text-muted-foreground"> em {dia(g.dia)}</span>
+                </p>
+              </div>
+              <div className="tabular-nums">
+                {g.dias ? (
+                  <>
+                    <p>
+                      {g.entraram < 0 ? "Saíram" : "Entraram"} <b>{num(Math.abs(g.entraram))}</b>{" "}
+                      {Math.abs(g.entraram) === 1 ? "carro" : "carros"}
+                      {porData} em {plural(g.dias, "dia", "dias")}
+                      {g.previstos == null ? "" : `; o previsto era ${num(g.previstos)}`}
+                    </p>
+                    <p className="text-muted-foreground">
+                      {usd(Math.round(g.dinheiro) || 0)}
+                      {g.dinheiroPrevisto == null
+                        ? ""
+                        : ` contra ${usd(g.dinheiroPrevisto)} previstos`}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-muted-foreground">
+                    A contagem começa em {dia(addDays(g.dia, 1))}
+                  </p>
+                )}
+                <p className="text-muted-foreground">
+                  {num(agora)} de {frota} vendidos{porData}
+                </p>
+              </div>
+              <div className="flex flex-col items-start gap-1 md:w-56">
+                <span className={`rounded px-2 py-0.5 text-xs font-medium ${v.cor}`}>{v.txt}</span>
+                <span className="text-xs text-muted-foreground">{proximoPasso(g, passou)}</span>
+                {passou ? null : (
+                  <VerNaFila cat={g.category} de={g.de} ate={g.ate} hoje={hoje} onAbrir={onAbrir} />
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {grupos.length > limite ? (
         <Button size="sm" variant="outline" onClick={() => setLimite((n) => n + PAGINA)}>
-          Mostrar mais ({lista.length - limite} restantes)
+          Mostrar mais ({grupos.length - limite} restantes)
         </Button>
       ) : null}
     </Card>
   );
 }
 
-function Escolha({
-  rotulo,
-  value,
-  onChange,
-  todos,
-  opcoes,
+function VerNaFila({
+  cat,
+  de,
+  ate,
+  hoje,
+  onAbrir,
 }: {
-  rotulo: string;
-  value: string;
-  onChange: (v: string) => void;
-  todos: string;
-  opcoes: [string, string][];
+  cat: string;
+  de: string;
+  ate: string;
+  hoje: string;
+  onAbrir: Abrir;
 }) {
   return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="w-48" aria-label={rotulo}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={TODOS}>{todos}</SelectItem>
-        {opcoes.map(([v, t]) => (
-          <SelectItem key={v} value={v}>
-            {t}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <button
+      type="button"
+      aria-label={`Ver ${cat}, ${periodo(de, ate)}, na fila`}
+      onClick={() => onAbrir(cat, { from: de < hoje ? hoje : de, to: ate })}
+      className="text-xs font-medium text-link hover:underline"
+    >
+      Ver na fila →
+    </button>
   );
 }
 
-function Status({ a }: { a: Avaliacao }) {
-  if (a.status === "aguardando")
-    return <span className="text-muted-foreground">aguardando até {dataBR(a.liberaEm!)}</span>;
-  if (a.status === "sem-ocupacao")
-    return <span className="text-muted-foreground">sem ocupação para comparar</span>;
-  if (a.status === "referencia-mudou")
-    return <span className="text-muted-foreground">ano de referência mudou</span>;
+function FicouParaTras({
+  itens,
+  hoje,
+  onAbrir,
+}: {
+  itens: Deixada[];
+  hoje: string;
+  onAbrir: Abrir;
+}) {
+  const mal = itens.filter((x) => x.tipo === "vendeu-mal");
+  // Primeiro onde ainda dá para agir, com mais carro livre.
+  const parados = (x: Deixada) => x.carros * x.datas;
+  const abertas = mal.filter((x) => x.ate >= hoje).sort((a, b) => parados(b) - parados(a));
+  const passadas = mal.filter((x) => x.ate < hoje).sort((a, b) => parados(b) - parados(a));
+  const lotou = itens.filter((x) => x.tipo === "lotou-barato").sort((a, b) => b.valor - a.valor);
+  const perdido = lotou.reduce((n, x) => n + x.valor, 0);
   return (
-    <span className={deuCerto(a) ? "font-medium text-success" : "font-medium text-warning"}>
-      {RESULTADO_TXT[a.resultado!]}
-    </span>
+    <Card className="space-y-4 p-4">
+      <div>
+        <h2 className="font-semibold">O que ficou para trás</h2>
+        <p className="text-sm text-muted-foreground">
+          Sugestões da fila que não foram aplicadas, {AVALIAR_APOS_DIAS} dias ou mais depois.
+        </p>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Bloco
+          titulo="A fila pediu para baixar e a data segue vendendo mal"
+          vazio="Nenhuma data nesta situação."
+          itens={[...abertas, ...passadas]}
+          linha={(x) =>
+            x.ate < hoje
+              ? `Terminou com ${num(x.carros)} ${x.carros === 1 ? "carro parado" : "carros parados"}${x.datas > 1 ? " por dia" : ""}`
+              : `${num(x.carros)} ${x.carros === 1 ? "carro livre" : "carros livres"}${x.datas > 1 ? " por dia" : ""}`
+          }
+          hoje={hoje}
+          onAbrir={onAbrir}
+        />
+        <Bloco
+          titulo={
+            perdido >= 1
+              ? `A fila pediu para subir e a data lotou barato: ${usd(perdido)} a menos`
+              : "A fila pediu para subir e a data lotou barato"
+          }
+          vazio="Nenhuma data lotou no preço antigo depois de a fila pedir para subir."
+          itens={lotou}
+          linha={(x) => `Cerca de ${usd(x.valor)} a mais no preço sugerido`}
+          hoje={hoje}
+          onAbrir={null}
+        />
+      </div>
+    </Card>
+  );
+}
+
+const PRIMEIROS = 6;
+
+function Bloco({
+  titulo,
+  vazio,
+  itens,
+  linha,
+  hoje,
+  onAbrir,
+}: {
+  titulo: string;
+  vazio: string;
+  itens: Deixada[];
+  linha: (x: Deixada) => string;
+  hoje: string;
+  /** null: sem link (data lotada não tem o que decidir). */
+  onAbrir: Abrir | null;
+}) {
+  const [todos, setTodos] = useState(false);
+  return (
+    <div className="space-y-1">
+      <h3 className="text-sm font-medium">{titulo}</h3>
+      {itens.length ? (
+        <ul className="divide-y divide-border">
+          {(todos ? itens : itens.slice(0, PRIMEIROS)).map((x) => (
+            <li
+              key={`${x.category}|${x.de}`}
+              className="flex items-baseline justify-between gap-3 py-2 text-sm"
+            >
+              <div>
+                <p>
+                  {x.category}, {periodo(x.de, x.ate)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {linha(x)}. Sugerido desde {dia(x.desde)}.
+                </p>
+              </div>
+              {onAbrir && x.ate >= hoje ? (
+                <VerNaFila cat={x.category} de={x.de} ate={x.ate} hoje={hoje} onAbrir={onAbrir} />
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="py-2 text-sm text-muted-foreground">{vazio}</p>
+      )}
+      {itens.length > PRIMEIROS ? (
+        <Button size="sm" variant="ghost" aria-expanded={todos} onClick={() => setTodos((v) => !v)}>
+          {todos ? "Mostrar menos" : `Mostrar mais ${itens.length - PRIMEIROS}`}
+        </Button>
+      ) : null}
+    </div>
   );
 }

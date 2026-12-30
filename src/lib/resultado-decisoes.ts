@@ -92,13 +92,16 @@ const GRUPOS_OK = new Set<string>(["baixar", "subir", "acao-comercial"]);
 /**
  * Junta registro diário e cliques numa lista de sugestões. A mesma data × categoria aparece na fila vários dias seguidos: vale a
  * PRIMEIRA vez que a fila sugeriu aquela ação (contar todos os dias multiplicaria a mesma sugestão). Clique sem registro do dia
- * (registro ainda desligado) vira sugestão própria; com registro, é anexado à primeira sugestão da mesma ação.
+ * (registro ainda desligado) vira sugestão própria; com registro, a sugestão passa a contar do dia do CLIQUE (não da primeira vez
+ * na fila), com a tarifa registrada mais perto dele: antes disso o preço ainda não tinha mudado.
  */
 export function montarSugestoes(registro: LinhaRegistro[], cliques: LinhaClique[]): Sugestao[] {
   const porChave = new Map<string, Sugestao>();
   const chave = (d: string, c: string, g: string) => `${d}|${c}|${g}`;
+  const linhas = new Map<string, LinhaRegistro[]>();
   for (const r of [...registro].sort((a, b) => a.snapshot_date.localeCompare(b.snapshot_date))) {
     const k = chave(r.pickup_date, r.category, r.action_group);
+    linhas.set(k, [...(linhas.get(k) ?? []), r]);
     if (porChave.has(k)) continue;
     porChave.set(k, {
       snapshotDate: r.snapshot_date,
@@ -124,8 +127,19 @@ export function montarSugestoes(registro: LinhaRegistro[], cliques: LinhaClique[
     for (let d = c.pickup_date_start; d <= c.pickup_date_end; d = somaDias(d, 1)) {
       const k = chave(d, c.category, g);
       const s = porChave.get(k);
-      if (s) s.clique = c.decision;
-      else
+      if (s) {
+        s.clique = c.decision;
+        const r = linhas
+          .get(k)
+          ?.filter((x) => x.snapshot_date <= dia)
+          .at(-1);
+        if (r) {
+          s.snapshotDate = dia;
+          s.tarifa = r.current_rate == null ? null : Number(r.current_rate);
+          s.fonteTarifa = r.rate_source;
+          s.tarifaEm = r.rate_collected_at;
+        }
+      } else
         porChave.set(k, {
           snapshotDate: dia,
           pickupDate: d,
@@ -270,15 +284,7 @@ export function avaliar(s: Sugestao, ctx: ContextoAvaliacao): Avaliacao {
 /** Sucesso do grupo: Baixar/Revisar canais = fechou o gap; Subir = manteve o ritmo. */
 export const deuCerto = (a: Avaliacao) => a.resultado === "fechou" || a.resultado === "manteve";
 
-export type Placar = { n: number; ok: number; variacaoMedia: number | null };
-export type ResumoGrupo = {
-  grupo: GrupoSugestao;
-  seguidas: Placar;
-  naoSeguidas: Placar;
-  semLeitura: number;
-  aguardando: number;
-};
-
+type Placar = { n: number; ok: number; variacaoMedia: number | null };
 function placar(xs: Avaliacao[]): Placar {
   const v = xs.map((x) => x.variacao!).filter((x) => x != null);
   return {
@@ -286,20 +292,6 @@ function placar(xs: Avaliacao[]): Placar {
     ok: xs.filter(deuCerto).length,
     variacaoMedia: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null,
   };
-}
-
-export function resumir(avs: Avaliacao[]): ResumoGrupo[] {
-  return (["baixar", "subir", "acao-comercial"] as GrupoSugestao[]).map((grupo) => {
-    const g = avs.filter((a) => a.s.grupo === grupo);
-    const av = g.filter((a) => a.status === "avaliada");
-    return {
-      grupo,
-      seguidas: placar(av.filter((a) => a.seguida === "sim")),
-      naoSeguidas: placar(av.filter((a) => a.seguida === "nao")),
-      semLeitura: av.filter((a) => a.seguida === "sem-leitura").length,
-      aguardando: g.filter((a) => a.status === "aguardando").length,
-    };
-  });
 }
 
 /** Faixas do tamanho da mudança aplicada (|%|), para calibrar os degraus da aba Regras. */
