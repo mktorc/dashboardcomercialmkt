@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Palette,
+  CalendarCheck,
   PhoneCall,
   Repeat,
   Scale,
@@ -18,6 +19,7 @@ import {
 import { Card } from "@/components/ui/card";
 import { TRANSFER_HOURS, TURNAROUND_HOURS } from "@/lib/frota";
 import { CATEGORY_RANK, type FrotaRegras } from "@/lib/frota-config";
+import { ALOCACAO_APLICAR_DIAS, REMANEJAR_ATE_H } from "@/lib/frota-alocacao";
 import { COST, LATE_H } from "@/lib/frota-otimizador";
 
 const usd = (n: number) => `US$ ${Math.round(n).toLocaleString("pt-BR")}`;
@@ -168,6 +170,46 @@ export function ComoFunciona({
             Pesos usados na conta: transferência {COST.transfer}, upgrade {COST.upgrade} (mais o que
             deixa de faturar), trocar o carro do HQ {COST.change}, deixar sem carro{" "}
             {COST.unassigned.toLocaleString("pt-BR")}. Ganha o plano de menor soma.
+          </p>
+        </>
+      ),
+    },
+    {
+      id: "alocar",
+      titulo: "Alocação automática",
+      icon: <CalendarCheck className="size-4 text-amber-400" />,
+      corpo: (
+        <>
+          <p>
+            Com a chave ligada em <b>Regras</b>, o sistema coloca sozinho o carro das reservas que
+            estão sem carro no HQ, com retirada nos próximos <b>{ALOCACAO_APLICAR_DIAS} dias</b>.
+            Roda de manhã, à tarde e à noite.
+          </p>
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>
+              <b>Calendário:</b> encaixar a reserva logo depois da anterior, com o carro parado o
+              menor tempo possível.
+            </li>
+            <li>
+              <b>Logística:</b> entre encaixes parecidos, usar o carro que já está na cidade.
+            </li>
+          </ol>
+          <p>
+            Exemplo: um carro livre em Orlando no dia 30 vai para a reserva de Miami no dia 31, e
+            não para a de Orlando no dia 3, mesmo precisando de transferência.
+          </p>
+          <p>
+            Se uma reserva nova encaixa melhor, ele remaneja as que <b>ele mesmo</b> colocou, até{" "}
+            <b>{REMANEJAR_ATE_H}h</b> antes da retirada, e nunca deixa uma delas sem carro. Carro
+            escolhido pela equipe não muda.
+          </p>
+          <p>
+            Reserva em que nenhum carro da categoria serve fica para a aba Ações, onde pode sair um
+            upgrade. O que foi gravado aparece no <b>Registro do HQ</b> como “automático”.
+          </p>
+          <p>
+            Pesos: 1 dia parado {COST.idle}, 4 dias parados {COST.idle * 2}, transferência{" "}
+            {COST.transfer}. Na aba Ações, o carro parado não entra na conta.
           </p>
         </>
       ),

@@ -4,6 +4,8 @@ Pode usar o SYNC_CRON_TOKEN do .env.local para disparar as rotas de sincronizaç
 
 Exceção: pode usar HQ_BASE_URL, HQ_TENANT_TOKEN e HQ_USER_TOKEN do .env.local para a integração da Gestão de Frota com o HQ Rentals ("Aplicar no HQ"). Leitura (GET) liberada para investigar; escrita em reserva real (assign-vehicle, free-vehicle-class-upgrades etc.) só pelo botão do painel, com confirmação do usuário — nunca por conta própria em teste.
 
+Exceção (liberada pelo usuário em 30/12/2026): a alocação automática da frota (.github/workflows/frota-alocacao.yml) pode colocar e trocar carro em reserva real no HQ sem confirmação a cada vez, enquanto a chave "Colocar carro sozinho no HQ" (Gestão de Frota > Regras) estiver ligada. Só reservas sem carro ou com carro que a própria rotina colocou, até 24 h antes da retirada; sem upgrade.
+
 Também liberado para a Precificação ("Aplicar no HQ" da Fila de decisões): leitura (GET) liberada para investigar; escrita na tarifa real só pelo botão do painel, com confirmação do usuário — nunca por conta própria em teste.
 
 Pode usar o APIFY_TOKEN do .env.local só para LER execuções e datasets antigos da Apify (GET, sem custo). Nunca iniciar execução de robô (é pago).

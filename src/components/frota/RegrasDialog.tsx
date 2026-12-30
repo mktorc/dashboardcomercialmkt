@@ -12,6 +12,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { ALOCACAO_APLICAR_DIAS, REMANEJAR_ATE_H } from "@/lib/frota-alocacao";
 import { CATEGORY_RANK, REGRAS_PADRAO, type FrotaRegras } from "@/lib/frota-config";
 
 /** Uma regra: nome e explicação à esquerda, campo com unidade à direita. */
@@ -91,13 +93,32 @@ export function RegrasDialog({
       </DialogTrigger>
       <DialogContent className="max-h-[90vh] overflow-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Regras do upgrade e da transferência</DialogTitle>
+          <DialogTitle>Regras da frota</DialogTitle>
           <DialogDescription>
             Valem para todo mundo assim que salvar. A explicação completa está na aba Como funciona.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">
+          <Grupo titulo="Alocação automática">
+            <div className="flex items-start justify-between gap-4 py-3">
+              <div className="min-w-0">
+                <label htmlFor="alocacao" className="text-sm font-medium">
+                  Colocar carro sozinho no HQ
+                </label>
+                <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  Reservas sem carro com retirada nos próximos {ALOCACAO_APLICAR_DIAS} dias. Só
+                  troca carro que ele mesmo colocou, até {REMANEJAR_ATE_H}h antes da retirada. Não
+                  dá upgrade.
+                </p>
+              </div>
+              <Switch
+                id="alocacao"
+                checked={r.alocacaoAutomatica}
+                onCheckedChange={(v) => setR({ ...r, alocacaoAutomatica: v })}
+              />
+            </div>
+          </Grupo>
           <Grupo titulo="Upgrade grátis">
             <Campo
               id="maxDiarias"

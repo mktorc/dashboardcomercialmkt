@@ -45,6 +45,12 @@ export const COST = {
   transfer: 100,
   upgrade: 30,
   change: 2,
+  /** Carro parado, por raiz do dia (só na alocação): 1 dia custa 120 e 4 dias, 240. Maior que a
+   *  transferência, para encaixar no calendário valer mais que a logística. */
+  idle: 120,
+  /** Remanejar reserva que a rotina já alocou: encurtar um buraco de 2 dias para 1 (ganho 50) compensa;
+   *  ganho menor não, para o carro não mudar a cada rodada. */
+  realloc: 40,
   /** Conflito criado pelo próprio plano: nunca aceito. */
   forbidden: 1_000_000,
 } as const;
@@ -101,6 +107,10 @@ type PlanInput = {
   regras?: FrotaRegras;
   /** Diária média por categoria (class_label em minúsculas, US$). Sem ela, o preço não pesa. */
   diarias?: Map<string, number>;
+  /** Peso do carro parado antes de cada reserva (COST.idle na alocação). Padrão 0: não pesa. */
+  pesoParado?: number;
+  /** Alocação: custo de tirar a reserva do carro atual, que também nunca pode ficar sem carro. */
+  custoRemanejo?: number;
 };
 
 /**
@@ -240,14 +250,19 @@ function planFrotaOnce(input: PlanInput, noUpgrade: Set<string>): Plan {
   /** Custo da reserva no carro (null = categoria não serve). */
   const itemCost = (i: Item, vid: number | null): number | null => {
     // Sem carro: quanto mais cedo a retirada, pior (no empate, fica sem carro a mais tardia).
-    if (vid == null) return COST.unassigned + Math.max(0, horizon - i.start) / H / 100;
+    if (vid == null)
+      return (
+        COST.unassigned +
+        Math.max(0, horizon - i.start) / H / 100 +
+        (input.custoRemanejo && i.hq != null ? COST.forbidden : 0)
+      );
     // Fora do período em que o carro está na frota (entra depois da retirada ou sai antes da devolução).
     if (vid !== i.hq) {
       const v = byId.get(vid)!;
       if (v.entry_date && Date.parse(v.entry_date) > i.start) return null;
       if (v.exit_date && Date.parse(v.exit_date) < i.end) return null;
     }
-    const change = i.hq != null && vid !== i.hq ? COST.change : 0;
+    const change = i.hq != null && vid !== i.hq ? (input.custoRemanejo ?? COST.change) : 0;
     const rr = resRank(i);
     const vr = vRank.get(vid) ?? null;
     if (vid === i.hq) return rr != null && vr != null && vr > rr ? COST.upgrade * (vr - rr) : 0;
@@ -437,6 +452,9 @@ function planFrotaOnce(input: PlanInput, noUpgrade: Set<string>): Plan {
       )
         c += 0;
       else c += linkCost(l);
+      // Raiz: um buraco longo (que ainda dá para alugar) sai mais barato que vários curtos.
+      if (input.pesoParado && l.kind !== "conflict" && b.start > t0)
+        c += input.pesoParado * Math.sqrt((b.start - Math.max(a?.end ?? t0, t0)) / 86_400_000);
     }
     return c;
   };

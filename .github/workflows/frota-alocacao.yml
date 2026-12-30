@@ -1,0 +1,28 @@
+name: Frota — alocação automática (HQ)
+
+# Só grava no HQ com a chave ligada em Gestão de Frota > Regras. Desligada, só simula no log.
+on:
+  schedule:
+    # 08h, 14h e 20h de Brasília (11, 17 e 23 UTC). Atraso do GitHub não pesa: o plano olha 14 dias à frente.
+    - cron: '23 11,17,23 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: frota-alocacao
+  cancel-in-progress: false
+
+jobs:
+  alocar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      HQ_BASE_URL: ${{ secrets.HQ_BASE_URL }}
+      HQ_TENANT_TOKEN: ${{ secrets.HQ_TENANT_TOKEN }}
+      HQ_USER_TOKEN: ${{ secrets.HQ_USER_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --ignore-scripts
+      - run: bun scripts/sync/frota-alocacao.ts

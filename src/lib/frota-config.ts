@@ -36,7 +36,7 @@ export const REGION_SHORT: Record<Region, string> = {
   Miami: "MIA",
 };
 
-/** Regras do upgrade grátis e da volta da transferência (editáveis na tela, tabela fleet_settings). */
+/** Regras do upgrade grátis, da volta da transferência e da alocação automática (editáveis na tela, tabela fleet_settings). */
 export type FrotaRegras = {
   /** Reserva com esta quantidade de diárias ou mais não recebe upgrade. */
   maxDiariasUpgrade: number;
@@ -48,6 +48,8 @@ export type FrotaRegras = {
   janelaVoltaHoras: number;
   /** Custo estimado de uma transferência (US$): o upgrade que deixa de faturar mais que isso perde. */
   custoTransferenciaUsd: number;
+  /** Rotina que coloca carro, sozinha, nas reservas sem carro no HQ. */
+  alocacaoAutomatica: boolean;
 };
 
 export const REGRAS_PADRAO: FrotaRegras = {
@@ -56,6 +58,7 @@ export const REGRAS_PADRAO: FrotaRegras = {
   categoriasSemUpgrade: ["SUV Executive", "Luxury"],
   janelaVoltaHoras: 48,
   custoTransferenciaUsd: 150,
+  alocacaoAutomatica: false,
 };
 
 /** Junta o que veio do banco com o padrão (campos faltando ou inválidos ficam no padrão). */
@@ -74,6 +77,7 @@ export function regrasDe(raw: unknown): FrotaRegras {
     categoriasSemUpgrade: cats,
     janelaVoltaHoras: num("janelaVoltaHoras", 0),
     custoTransferenciaUsd: num("custoTransferenciaUsd", 1),
+    alocacaoAutomatica: r["alocacaoAutomatica"] === true,
   };
 }
 
