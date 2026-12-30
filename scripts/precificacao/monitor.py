@@ -20,7 +20,7 @@ nem de 9 dias (falha, que é o limite que a tela aceita no Mercado). Para as fon
 Resultado: relatório no log e em $GITHUB_STEP_SUMMARY. Se houver falha, abre (ou atualiza) uma issue "Alerta: dados de precificação"
 e a fecha sozinha quando tudo volta ao normal.
 """
-import json, os, sys, urllib.error, urllib.request
+import json, os, sys, urllib.error, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -112,11 +112,11 @@ def checar_dados():
 
     # 3. PUBLICAÇÃO — concorrentes por fonte (cada fonte tem de ter coleta recente; uma fonte parada não pode ficar escondida pela outra)
     desde = (AGORA - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S")
-    snaps = supabase(f"competitor_price_snapshots?select=collected_at,competitors(name)&collected_at=gte.{desde}&order=collected_at.desc&limit=1000")
     ultima = {}
-    for s in snaps:
-        nome = (s.get("competitors") or {}).get("name") or "—"
-        ultima.setdefault(nome, s["collected_at"])
+    for fonte in FONTES_ESPERADAS:  # uma consulta por fonte: a rodada da Rentcars (~5 mil linhas) enche qualquer limite comum
+        r = supabase(f"competitor_price_snapshots?select=collected_at,competitors!inner(name)&competitors.name=eq.{urllib.parse.quote(fonte)}&collected_at=gte.{desde}&order=collected_at.desc&limit=1")
+        if r:
+            ultima[fonte] = r[0]["collected_at"]
     for fonte in FONTES_ESPERADAS:
         if fonte not in ultima:
             reg(3, f"Concorrente: {fonte}", "falha", "sem coleta nos últimos 3 dias")
@@ -170,8 +170,9 @@ def checar_validade_cotacoes():
     ini = hoje + timedelta(days=ANTECEDENCIA_MINIMA_DIAS)
     fim = hoje + timedelta(days=HORIZONTE_COTACAO_DIAS)
     desde = (AGORA - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S")
+    # Ordem por collected_at, não por id: por id a consulta passava do tempo limite do banco (HTTP 500).
     linhas = supabase_todas(
-        f"competitor_price_snapshots?select=pickup_at,collected_at,competitors(name)&pickup_at=gte.{ini}&pickup_at=lt.{fim}&collected_at=gte.{desde}&order=id"
+        f"competitor_price_snapshots?select=pickup_at,collected_at,competitors(name)&pickup_at=gte.{ini}&pickup_at=lt.{fim}&collected_at=gte.{desde}&order=collected_at.desc,id"
     )
     ultima = {}
     for r in linhas:

@@ -22,11 +22,11 @@ def banco(ritmo_h=2, versao=3, canc=5, up_h=3, ally_h=3, nossa_h=3):
             return [{"generated_at": iso(ritmo_h), "as_of": "2026-11-10"}]
         if caminho.startswith("pricing_occupancy_pace?select=payload"):
             return [{"payload": {"versao": versao, "hoje": "2026-11-10", "linhas": linhas}}]
-        if "competitor_price_snapshots?select=collected_at,competitors" in caminho:
+        if "competitor_price_snapshots?select=collected_at,competitors!inner" in caminho:
             out = []
-            if up_h is not None:
+            if up_h is not None and "eq.UP%20Rent%20a%20Car&" in caminho:
                 out.append({"collected_at": iso(up_h), "competitors": {"name": "UP Rent a Car"}})
-            if ally_h is not None:
+            if ally_h is not None and "eq.Allycar&" in caminho:
                 out.append({"collected_at": iso(ally_h), "competitors": {"name": "Allycar"}})
             return out
         if caminho.startswith("our_rate_snapshots"):
