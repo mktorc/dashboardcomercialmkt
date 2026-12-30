@@ -433,6 +433,10 @@ function Conteudo({
             ]}
           />
           <p>
+            Ano em que a categoria tinha menos de um terço da frota de hoje não conta: 1 carro com 1
+            reserva já seria “100% ocupado”. Se nenhum ano serve, a decisão é Verificar dados.
+          </p>
+          <p>
             Carnaval e Semana Santa são comparados com o mesmo dia do feriado, e um dia comum nunca
             é comparado com um feriado. O {L("ocupacao", "sinal de ocupação")} usa sempre esse mesmo
             ano.

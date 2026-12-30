@@ -1576,6 +1576,16 @@ describe("nível sai da decisão", () => {
   });
 });
 
+describe("sem ano com frota comparável", () => {
+  it("Verificar dados, com o motivo; esgotada segue a regra normal", () => {
+    const d = decidir(ent({ frotaPequena: true }))!;
+    expect(d.acao).toBe("verificar");
+    expect(d.sugerido).toBeNull();
+    expect(d.verificarMotivo).toContain("um terço");
+    expect(decidir(ent({ frotaPequena: true, vagos: 0 }))!.acao).not.toBe("verificar");
+  });
+});
+
 describe("pilar Demanda", () => {
   it("mostra o pickup e o efeito na confiança", () => {
     const d = decidir(ent({ pickupCat: { razao: 1.3, otb: 13, otbAnoAnterior: 10 } }))!;

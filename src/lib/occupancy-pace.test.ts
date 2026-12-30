@@ -726,3 +726,37 @@ describe("esperada pela janela de 7 dias (data ±3)", () => {
     expect(metaCarros(null, 105)).toBeNull();
   });
 });
+
+describe("ano com frota pequena não serve de comparação", () => {
+  const D = "2027-02-10";
+  const base = "2026-12-30";
+  const de = (dias: number, f: number, vendidos: number, preco: number) =>
+    Array.from({ length: 7 }, (_, i) => ({
+      d: addDays(D, i - 3 - dias),
+      c: "SUV",
+      f,
+      a: Array(vendidos).fill(90),
+      m: Array(vendidos).fill(preco),
+    }));
+  const janela = (...linhas: PaceRow[][]) => {
+    const todas = linhas.flat();
+    const p = payload(todas, Object.fromEntries(todas.map((r) => [r.d, ["Alta", null, null]])));
+    const model = buildModel({
+      ...p,
+      de: "2023-06-24",
+      hoje: base,
+      params: { ...p.params, estatistica: "maximo" },
+    });
+    return windowAnalysis(model, [model.byKey.get(`${D}|SUV`)!], D, base).janela;
+  };
+  it("1 carro a US$ 186 não vence 13 carros; sem outro ano, usa e marca", () => {
+    const hoje = de(0, 17, 4, 120);
+    const umCarro = de(728, 1, 1, 186);
+    const j = janela(hoje, umCarro, de(364, 13, 11, 116));
+    expect(j.escolhido!.label).toBe("2026");
+    expect(j.frotaPequena).toBe(false);
+    const so = janela(hoje, umCarro);
+    expect(so.escolhido).not.toBeNull();
+    expect(so.frotaPequena).toBe(true);
+  });
+});

@@ -6,6 +6,7 @@
 import {
   ACAO_TXT,
   SUBIR_PASSO_PCT,
+  TEXTO_FROTA_PEQUENA,
   TEXTO_MUDANCA_PEQUENA,
   TEXTO_PADRAO_NAO_BAIXAR,
   TEXTO_SEM_HISTORICO,
@@ -93,6 +94,12 @@ function sinalOcupacao(b: Bloco): SinalLeitura {
     itens.every((x) => x.occ === "dentro") || n === 0 ? "dentro" : gap < 0 ? "abaixo" : "acima";
   const porDia = b.dias > 1 ? " por dia, em média" : "";
   const base = `${Math.round(vendidos)} de ${carros(frota)} vendidos${porDia}`;
+  if (itens.some((x) => x.verificarMotivo === TEXTO_FROTA_PEQUENA))
+    return {
+      nome: "Ocupação",
+      texto: `${base}: sem ano para comparar, a frota era muito menor`,
+      voto: "sem-dado",
+    };
   return {
     nome: "Ocupação",
     texto:
@@ -449,16 +456,23 @@ export function lerDecisao(b: Bloco, cur = "USD"): Leitura {
   const alvo = metas.length ? media(metas.map((m) => m.revMeta)) : 0;
   // Categoria nova ou parada nesta época nos anos anteriores: não há meta, e é isso que falta (não uma cotação).
   const semMeta = b.itens.some((x) => x.verificarMotivo === TEXTO_SEM_HISTORICO);
+  const frotaPequena = b.itens.some((x) => x.verificarMotivo === TEXTO_FROTA_PEQUENA);
   const verificar =
     g !== "verificar"
       ? null
-      : semMeta
+      : frotaPequena
         ? {
-            curto: "sem meta nesta época",
+            curto: "sem ano para comparar",
             oQueFazer:
-              "Esta categoria não vendeu nesta época nos anos anteriores: não há melhor ano para bater. Decidir olhando o mercado.",
+              "Nos anos anteriores a frota desta categoria era menor que um terço da de hoje: não há melhor ano que sirva de comparação. Decidir olhando o mercado.",
           }
-        : motivoVerificar(b);
+        : semMeta
+          ? {
+              curto: "sem meta nesta época",
+              oQueFazer:
+                "Esta categoria não vendeu nesta época nos anos anteriores: não há melhor ano para bater. Decidir olhando o mercado.",
+            }
+          : motivoVerificar(b);
   return {
     escolha,
     titulo: mudar

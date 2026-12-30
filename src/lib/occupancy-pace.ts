@@ -431,8 +431,9 @@ export type DayPace = {
 export const COBERTURA_MIN = 0.9;
 /** Cobertura mínima de uma data de referência (parcela da frota atual com linha nela). 0 = desligado por enquanto: vale a de maior faturamento por veículo. */
 export const REF_COBERTURA_MIN = 0;
-/** Frota mínima da época, em parcela da atual da categoria (1 carro alugado = 100% e vira meta para 10). 0 = desligado por enquanto. */
-export const REF_FROTA_MIN = 0;
+/** Frota mínima da época, em parcela da atual da categoria abaixo disso o ano não serve de comparação
+ * (SUV Executive em fev/2024: 1 carro com 1 reserva de US$ 186 era o "melhor ano" para 17 carros). */
+export const REF_FROTA_MIN = 1 / 3;
 
 /** Diferença de frota (da época contra a atual) acima da qual o painel avisa. 0,15 = 15%. */
 export const FROTA_AVISO_LIMITE = 0.15;
@@ -524,12 +525,20 @@ export type JanelaRef = {
   /** Categorias da data analisada cobertas pelo ano escolhido (base do gap) e a frota atual delas. */
   cov: PaceRow[];
   capCov: number;
+  /** Nenhum ano teve frota comparável (REF_FROTA_MIN): a esperada vem de poucos carros e não sustenta decisão de preço. */
+  frotaPequena: boolean;
 };
 
 const mean = (xs: number[]) => (xs.length ? sum(xs) / xs.length : null);
 
 /** Uma data histórica `d` de referência para as linhas atuais `cur` (mesmas categorias), lida na antecedência L. */
-function buildRefItem(model: PaceModel, cur: PaceRow[], d: string, L: number): RefItem {
+function buildRefItem(
+  model: PaceModel,
+  cur: PaceRow[],
+  d: string,
+  L: number,
+  frotaMin: number,
+): RefItem {
   const capacity = sum(cur.map((r) => r.f));
   const truncated = L > 0 && addDays(d, -L) < model.payload.de;
   const base0 = {
@@ -553,7 +562,7 @@ function buildRefItem(model: PaceModel, cur: PaceRow[], d: string, L: number): R
     .map((r) => ({ r, h: model.byKey.get(`${d}|${r.c}`) }))
     .filter((x): x is { r: PaceRow; h: PaceRow } => !!x.h && histFleet(x.h) > 0);
   if (!all.length) return { ...base0, motivo: "sem dados" };
-  const ok = all.filter((x) => histFleet(x.h) >= REF_FROTA_MIN * x.r.f);
+  const ok = all.filter((x) => histFleet(x.h) >= frotaMin * x.r.f);
   const pairs = ok.length ? ok : all;
   const capCov = sum(ok.map((x) => x.r.f));
   const cobertura = capacity ? capCov / capacity : 0;
@@ -587,7 +596,7 @@ function buildRefItem(model: PaceModel, cur: PaceRow[], d: string, L: number): R
     motivo: truncated
       ? "sem registro de vendas nessa antecedência"
       : !ok.length
-        ? "frota da época menor que a metade da atual"
+        ? "frota da época menor que um terço da atual"
         : cobertura < REF_COBERTURA_MIN
           ? `cobre só ${Math.round(cobertura * 100)}% da frota atual`
           : null,
@@ -598,9 +607,9 @@ function buildRefItem(model: PaceModel, cur: PaceRow[], d: string, L: number): R
   };
 }
 
-/** Item com dado final (existem linhas históricas): conta na escolha do ano, mesmo sem leitura na antecedência L. */
+/** Item com dado final (existem linhas históricas, com frota comparável): conta na escolha do ano, mesmo sem leitura na antecedência L. */
 const temDados = (it: RefItem | undefined): it is RefItem =>
-  !!it && it.hist.length > 0 && it.occFinal != null;
+  !!it && it.cov.length > 0 && it.occFinal != null;
 
 /**
  * Esperada pela JANELA de 7 dias (a data ±3). Cada dia da janela usa as referências de hoje (mesmo dia da semana 364 e 728 dias antes;
@@ -617,6 +626,7 @@ export function windowAnalysis(
   date: string,
   base: string,
   L?: number,
+  frotaMin = REF_FROTA_MIN,
 ): { items: RefItem[]; janela: JanelaRef } {
   const vazio: JanelaRef = {
     dias: [date],
@@ -632,6 +642,7 @@ export function windowAnalysis(
     fleetAtual: null,
     cov: [],
     capCov: 0,
+    frotaPequena: false,
   };
   if (!rows.length) return { items: [], janela: vazio };
   const { cal } = model.payload;
@@ -670,7 +681,7 @@ export function windowAnalysis(
       // Dia comum não se compara com feriado: o Carnaval de 2026 caiu no dia da semana de uma data comum de 2027.
       if (!isEvent && ehEvento(x.d)) continue;
       rotulos.set(x.key, x.label);
-      m.set(x.key, buildRefItem(model, cur, x.d, lw));
+      m.set(x.key, buildRefItem(model, cur, x.d, lw, frotaMin));
     }
     porDia.set(w, m);
   }
@@ -679,6 +690,11 @@ export function windowAnalysis(
   const chaves = [...rotulos.keys()].filter((k) =>
     dias.some((w) => temDados(porDia.get(w)?.get(k))),
   );
+  // Nenhum ano com frota comparável: mostra o que há, marcado, em vez de a data sumir da fila.
+  if (!chaves.length && frotaMin > 0) {
+    const r = windowAnalysis(model, rows, date, base, L, 0);
+    return { ...r, janela: { ...r.janela, frotaPequena: r.janela.escolhido != null } };
+  }
   if (isEvent) chaves.sort((a, b) => Number(b) - Number(a));
   else chaves.sort((a, b) => Number(a) - Number(b));
   const comuns = dias.filter(
@@ -760,6 +776,7 @@ export function windowAnalysis(
       fleetAtual: mean(usados.map((i) => i.fleetAtual)),
       cov,
       capCov: sum(cov.map((r) => r.f)),
+      frotaPequena: false,
     },
   };
 }

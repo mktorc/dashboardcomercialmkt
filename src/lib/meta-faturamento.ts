@@ -11,6 +11,7 @@ import {
   addDays,
   histFleet,
   PERIODOS_ANTERIORES,
+  REF_FROTA_MIN,
   referenceDates,
   revenueRow,
   soldAt,
@@ -209,7 +210,7 @@ export function metaFaturamento(
   const lead = Math.max(0, diasEntre(base, date));
   const { janela } = windowAnalysis(model, [row], date, base);
   const esc = janela.escolhido;
-  if (!esc || esc.revMedio == null || !(esc.revMedio > 0)) return null;
+  if (!esc || janela.frotaPequena || esc.revMedio == null || !(esc.revMedio > 0)) return null;
 
   // Referências de cada dia da janela, por ano (chave) e a data histórica.
   const refsDe = (w: string): { k: string; ano: string; hd: string }[] =>
@@ -237,6 +238,7 @@ export function metaFaturamento(
         if (!hd) continue;
         const h = model.byKey.get(`${hd}|${row.c}`);
         if (!cur || !h || !(cur.f > 0) || !(histFleet(h) > 0)) continue;
+        if (histFleet(h) < REF_FROTA_MIN * cur.f) continue;
         const lw = Math.max(0, diasEntre(base, w));
         if (addDays(hd, -lw) < de) continue;
         const fh = histFleet(h);

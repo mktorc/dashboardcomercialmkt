@@ -18,7 +18,7 @@ import {
 import { faixasPreco, type PontoEpoca, type SinalOcupacao, type SinalRitmo } from "./preco-analise";
 
 /** Versão da regra gravada com cada decisão (mude ao alterar a tabela de ações ou os parâmetros padrão). */
-export const RULE_VERSION = "2026-12-30.2"; // 12-30.2: nossa tarifa passa a ser a diária do próprio dia no HQ (era a média de 7 diárias da cotação do site). 12-30.1: Subir além do degrau só com pelo menos 1 carro inteiro faltando (menor conta entre % da frota e nº de carros do ano parecido) e sem passar de 30% acima do mercado confiável; degraus de 10% e 15% pedem 2 e 3 carros a mais. 12-12.4: uma quantidade só de carros por entrar (a do previsto, ano mais parecido) também no dinheiro em jogo; a média das datas encerradas só diz quando; desconto e limite calculados pelo grupo de dias seguidos que pedem baixar. 12-12.3: ocupação no ritmo com faturamento previsto abaixo da meta → Subir até 8% rumo à diária do melhor ano, só quando a falta vem da diária (mesma quantidade de carros, sem mercado nem histórico pedindo baixar). 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
+export const RULE_VERSION = "2026-12-30.3"; // 12-30.3: ano com frota menor que um terço da de hoje não serve de melhor ano nem de previsão; sem nenhum ano comparável, Verificar dados. 12-30.2: nossa tarifa passa a ser a diária do próprio dia no HQ (era a média de 7 diárias da cotação do site). 12-30.1: Subir além do degrau só com pelo menos 1 carro inteiro faltando (menor conta entre % da frota e nº de carros do ano parecido) e sem passar de 30% acima do mercado confiável; degraus de 10% e 15% pedem 2 e 3 carros a mais. 12-12.4: uma quantidade só de carros por entrar (a do previsto, ano mais parecido) também no dinheiro em jogo; a média das datas encerradas só diz quando; desconto e limite calculados pelo grupo de dias seguidos que pedem baixar. 12-12.3: ocupação no ritmo com faturamento previsto abaixo da meta → Subir até 8% rumo à diária do melhor ano, só quando a falta vem da diária (mesma quantidade de carros, sem mercado nem histórico pedindo baixar). 12-12.2: o desconto não passa do ponto em que a meta ainda é possível (vendendo todos os carros livres); sem desconto que caiba, Revisar canais. 12-12.1: fila e nível pelo dinheiro em jogo nos próximos 14 dias (distância da meta, limitada aos carros que ainda dá para vender); Subir conta só o aumento; ações e preços sugeridos iguais. 12-11.7: meta de faturamento (passar o melhor ano por veículo) com previsão pela curva mais parecida; ocupação à frente → Subir 8/10/15%; atrás mas faturamento no alvo → Manter. 12-11.6: faixa histórica convertida para a tarifa do site (pago ≈ 85–90% da tarifa), atraso forte com nós abaixo do mercado fica em Revisar canais, confiança baixa reduz a urgência, "Decidir hoje" na ordem do nível. 12-11.5: sem cascata (5 dias), piso de preço, carros mínimos nos degraus, % inteiro por bloco, regras editáveis. 12-11.4: mudança mínima 5% (era US$ 5). 12-11.3: degraus 8/10/15% pelo atraso, pickup reforça, subir 15% a 30 p.p. acima, época por categoria, mínimo US$ 5, firmeza do subir pela captura. 12-11.2: 30 p.p.+ abaixo → Baixar pelo menos 15% (Revisar canais também). 12-11.1: 15 p.p.+ abaixo do esperado solta as travas "já esgotou cedo" e "época que lota". 12-10.3: mercado com preferDirect (site direto antes do comparador), igual à Competitividade
 
 export type DecisaoConfig = {
   /** Mercado "alinhado": ± % contra a mediana. */
@@ -457,6 +457,8 @@ export const epocaTxt = (x: EpocaLota) =>
 
 export type PadraoMesa = { tipo: "repetindo"; subirPct: number } | { tipo: "nao-baixar" };
 
+export const TEXTO_FROTA_PEQUENA =
+  "nos anos anteriores a frota desta categoria era menor que um terço da de hoje: a comparação não vale; decidir pelo mercado";
 export const TEXTO_SEM_HISTORICO =
   "sem venda desta categoria nesta época nos anos anteriores: não há meta para comparar; decidir pelo mercado";
 export const TEXTO_VERIFICAR_EQUIV =
@@ -786,6 +788,8 @@ export type DecisaoEntrada = {
   viz?: VizDecisao | null;
   /** Nossa tarifa mudou 5%+ nos últimos dias (% e quando): segura outra mudança no mesmo sentido. */
   mudancaRecente?: { pct: number; em: string | null } | null;
+  /** Nenhum ano anterior com frota comparável (ver REF_FROTA_MIN). */
+  frotaPequena?: boolean;
   /** Há quantos dias a nossa tarifa foi lida. */
   tarifaIdadeDias?: number | null;
   /** Piso de preço da data (o maior entre o da categoria e o mínimo histórico da época). */
@@ -950,6 +954,11 @@ export function decidir(e: DecisaoEntrada, cfg: DecisaoConfig = DECISAO_PADRAO):
       regra = { acao: "verificar", forca: "baixa", umPilar: regra.umPilar };
       verificarMotivo = TEXTO_VERIFICAR_EQUIV;
     }
+  }
+  // Só há anos com frota muito menor (1 carro com 1 reserva é "100%"): nem o ritmo nem a meta servem de base.
+  if (e.frotaPequena && e.vagos > 0) {
+    verificarMotivo = TEXTO_FROTA_PEQUENA;
+    regra = { acao: "verificar", forca: "baixa", umPilar: regra.umPilar };
   }
   // Sem faturamento nos anos anteriores (categoria nova ou parada nesta época): o "esperado" é zero e qualquer venda parece
   // "acima". Sem meta não há base para Subir/Baixar: Verificar, decidindo pelo mercado.
@@ -2170,7 +2179,8 @@ export function cabecalho(b: Bloco): { titulo: string; sub: string } {
 export function porqueMeta(b: Bloco): string | null {
   const d = b.itens[0];
   if (!d) return null;
-  if (d.verificarMotivo === TEXTO_SEM_HISTORICO) return `Verificar: ${TEXTO_SEM_HISTORICO}`;
+  if (d.verificarMotivo === TEXTO_SEM_HISTORICO || d.verificarMotivo === TEXTO_FROTA_PEQUENA)
+    return `Verificar: ${d.verificarMotivo}`;
   if (d.manterMotivo?.includes("o preço compensa")) return d.manterMotivo;
   // Manter por uma trava (mês que esgota cedo, época que lota, dia isolado, mudança recente…): o motivo antes da previsão.
   if (d.acao === "manter" && d.manterMotivo && d.metaMotivo)

@@ -56,6 +56,13 @@ describe("leitura da decisão", () => {
       "O desconto se paga com 1 carro além do previsto. Para bater 2025, precisa vender os 5 carros livres.",
     );
   });
+  it("frota de antes muito menor: não compara com o melhor ano", () => {
+    const l = ler({ frotaPequena: true, meta: null });
+    expect(l.sinais[0]).toMatchObject({ voto: "sem-dado" });
+    expect(l.sinais[0]!.texto).toContain("sem ano para comparar");
+    expect(l.conclusao).toContain("menor que um terço");
+    expect(JSON.stringify(l)).not.toContain("a menos que o melhor ano");
+  });
   it("hoje, previsto e meta na mesma régua; o que falta no bloco e a parte dos próximos 14 dias", () => {
     const l = ler();
     expect([l.meta!.hoje, l.meta!.previsto, l.meta!.alvo]).toEqual([48.15, 49.29, 63.16]);

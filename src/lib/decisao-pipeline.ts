@@ -392,6 +392,7 @@ export function criarDecisor(ctx: {
           tarifaIdadeDias: p.ourCollectedAt ? ageDays(p.ourCollectedAt, now) : null,
           pisoPreco: pisoDe(cfg, ctx.minimos, r.category, r.date, r.lead),
           meta,
+          frotaPequena: jan.frotaPequena,
           semHistorico:
             !!jan.escolhido &&
             (jan.escolhido.revMedio === 0 ||
