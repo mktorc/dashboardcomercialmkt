@@ -204,6 +204,11 @@ export function ComoFunciona({
             escolhido pela equipe não muda.
           </p>
           <p>
+            Na aba Ações, a troca de um carro escolhido pela equipe aparece com o aviso{" "}
+            <b>troca opcional</b> e quantas viagens ela evita. Para manter o carro, use o lápis (
+            <b>Feito com ajuste</b>) e escolha “Mantive o carro atual”.
+          </p>
+          <p>
             Reserva em que nenhum carro da categoria serve fica para a aba Ações, onde pode sair um
             upgrade. O que foi gravado aparece no <b>Registro do HQ</b> como “automático”.
           </p>

@@ -38,6 +38,8 @@ import {
   type DoneRow,
 } from "@/lib/frota-ajustes";
 import { carName } from "@/lib/frota-sugestao";
+import type { RegistroCarro } from "@/lib/frota-alocacao";
+import { trocasOpcionais } from "@/lib/frota-equipe";
 import { AjusteDialog, type AjusteInput } from "@/components/frota/AjusteDialog";
 import { aplicarNoHq } from "@/lib/hq-frota.functions";
 import { useServerFn } from "@tanstack/react-start";
@@ -167,13 +169,23 @@ async function loadFrota() {
     from: (t: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
     rpc: (f: string) => any; // eslint-disable-line @typescript-eslint/no-explicit-any
   };
-  const [cfg, dia, log] = await Promise.all([
+  const [cfg, dia, log, carros] = await Promise.all([
     Promise.resolve(db.from("fleet_settings").select("regras").eq("id", 1).maybeSingle()).catch(
       () => ({ data: null }),
     ),
     Promise.resolve(db.rpc("frota_diarias")).catch(() => ({ data: null })),
     Promise.resolve(
       db.from("fleet_hq_log").select("*").order("at", { ascending: false }).limit(100),
+    ).catch(() => ({ data: null })),
+    // Quem colocou o carro de cada reserva (rotina ou equipe).
+    Promise.resolve(
+      db
+        .from("fleet_hq_log")
+        .select("reservation_id, vehicle_id, user_email")
+        .eq("ok", true)
+        .order("at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1000),
     ).catch(() => ({ data: null })),
   ]);
   const regras = regrasDe((cfg as { data: { regras?: unknown } | null }).data?.regras);
@@ -185,7 +197,19 @@ async function loadFrota() {
     if (r.car_category && Number(r.diaria) > 0)
       diarias.set(r.car_category.trim().toLowerCase(), Number(r.diaria));
   const hqLog = ((log as { data: unknown }).data ?? []) as HqLogRow[];
-  return { locations, vehicles, segments: segmentsReal, done, customers, regras, diarias, hqLog };
+  // null = registro não carregou: não dá para saber quem colocou, e o aviso não aparece.
+  const carrosLog = (carros as { data: RegistroCarro[] | null }).data;
+  return {
+    locations,
+    vehicles,
+    segments: segmentsReal,
+    done,
+    customers,
+    regras,
+    diarias,
+    hqLog,
+    carrosLog,
+  };
 }
 
 /** Relógio que avança a cada minuto (contagem regressiva). */
@@ -236,6 +260,17 @@ function FrotaPage() {
     });
     const frota = { transfers: plano.transfers, shortages: plano.shortages };
     const actions = actionsFromPlan(plano, now);
+    const opcionais = q.data.carrosLog
+      ? trocasOpcionais({
+          actions,
+          vehicles,
+          segments,
+          locations,
+          now,
+          log: q.data.carrosLog,
+          pins: pinsOf(ajustes),
+        })
+      : undefined;
     const position = fleetPosition(vehicles, segments, locations, now);
     const timeline = buildTimeline({
       vehicles,
@@ -270,6 +305,7 @@ function FrotaPage() {
     return {
       ...frota,
       actions,
+      opcionais,
       plano,
       ajustes,
       position,
@@ -670,6 +706,7 @@ function FrotaPage() {
                   onAdjust={setAjustando}
                   changes={mudancas.change}
                   chainFor={chainFor}
+                  opcionais={result.opcionais}
                   onApply={aplicarAcao}
                   typeFilter={tipo}
                   onTypeFilter={setTipo}
@@ -751,6 +788,7 @@ function FrotaPage() {
               onDone={feito}
               onAdjust={setAjustando}
               onApply={aplicarAcao}
+              opcionais={result.opcionais}
               now={clock}
             />
             <AjusteDialog

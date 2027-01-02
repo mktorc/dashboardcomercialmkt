@@ -16,6 +16,7 @@ import {
   Repeat,
   Truck,
   UserCheck,
+  Users,
 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,7 @@ import {
 } from "@/lib/frota-texto";
 import { URG } from "@/components/frota/shared";
 import { isUpgradeAction, whatsappText, type PlanChange } from "@/lib/frota-extras";
+import { textoTrocaOpcional, type TrocaOpcional } from "@/lib/frota-equipe";
 
 export type { ResInfo };
 
@@ -214,6 +216,7 @@ export function ActionCard({
   onAdjust,
   change,
   chain,
+  opcional,
   onApply,
 }: {
   a: Action;
@@ -224,6 +227,8 @@ export function ActionCard({
   change?: PlanChange | undefined;
   /** Cadeia de reescalas da qual a ação faz parte (uma linha por elo). */
   chain?: string[] | undefined;
+  /** O carro atual foi a equipe que escolheu e ele atende: avisa que a troca é opcional. */
+  opcional?: TrocaOpcional | undefined;
   /** "Feito com ajuste": abre o formulário do que foi feito no lugar da sugestão. */
   onAdjust?: ((a: Action) => void) | undefined;
   /** "Aplicar no HQ": troca o carro da reserva direto no HQ. */
@@ -365,6 +370,13 @@ export function ActionCard({
               </Button>
             </div>
           </div>
+
+          {opcional && (
+            <p className="mt-2 flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-300">
+              <Users className="mt-px size-3.5 shrink-0" />
+              <span>{textoTrocaOpcional(opcional)}</span>
+            </p>
+          )}
 
           {confirmar && !podeAplicar && (
             <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-sky-600/50 bg-sky-600/10 px-3 py-2 text-sm">
@@ -610,6 +622,7 @@ export function FilaAcoes({
   onAdjust,
   changes,
   chainFor,
+  opcionais,
   onApply,
   typeFilter,
   onTypeFilter,
@@ -625,6 +638,7 @@ export function FilaAcoes({
   onAdjust?: ((a: Action) => void) | undefined;
   changes?: Map<string, PlanChange> | undefined;
   chainFor?: ((a: Action) => string[]) | undefined;
+  opcionais?: Map<string, TrocaOpcional> | undefined;
   onApply?: ((a: Action) => Promise<boolean>) | undefined;
   typeFilter: TypeFilter;
   onTypeFilter: (t: TypeFilter) => void;
@@ -733,6 +747,7 @@ export function FilaAcoes({
                   onAdjust={onAdjust}
                   change={changes?.get(a.reservationId)}
                   chain={chainFor?.(a)}
+                  opcional={opcionais?.get(a.reservationId)}
                   onApply={onApply}
                 />
               ))}

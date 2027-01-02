@@ -12,6 +12,7 @@ import type { Action } from "@/lib/frota-acoes";
 import type { Bar, Timeline, UnassignedItem } from "@/lib/frota-timeline";
 import { fmt } from "@/components/frota/shared";
 import { ActionCard, type ResInfo } from "@/components/frota/FilaAcoes";
+import type { TrocaOpcional } from "@/lib/frota-equipe";
 
 export type Selection =
   { kind: "car"; vehicleId: number } | { kind: "reservation"; reservationId: string } | null;
@@ -62,6 +63,7 @@ export function PainelFrota({
   onDone,
   onAdjust,
   onApply,
+  opcionais,
   now,
 }: {
   selection: Selection;
@@ -72,6 +74,7 @@ export function PainelFrota({
   onDone: (a: Action) => void;
   onAdjust?: ((a: Action) => void) | undefined;
   onApply?: ((a: Action) => Promise<boolean>) | undefined;
+  opcionais?: Map<string, TrocaOpcional> | undefined;
   now: number;
 }) {
   let body: React.ReactNode = null;
@@ -90,6 +93,7 @@ export function PainelFrota({
           onDone={onDone}
           onAdjust={onAdjust}
           onApply={onApply}
+          opcional={opcionais?.get(a.reservationId)}
         />
       ))
     );

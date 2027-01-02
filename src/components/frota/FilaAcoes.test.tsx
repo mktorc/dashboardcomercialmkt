@@ -131,6 +131,24 @@ describe("filtro por tipo", () => {
   });
 });
 
+it("aviso de troca opcional só no cartão da reserva indicada", () => {
+  const html = renderToStaticMarkup(
+    <FilaAcoes
+      actions={actions}
+      now={NOW.getTime()}
+      resInfo={resInfo}
+      onDone={() => {}}
+      opcionais={new Map([["X2", { viagens: 1, junto: [] }]])}
+      typeFilter="todas"
+      onTypeFilter={() => {}}
+      regionFilter="todas"
+      dayResolved={false}
+      defaultOpen={{ hoje: true, amanha: true, programado: true }}
+    />,
+  );
+  expect(html.match(/troca opcional, evita 1 viagem/g)).toHaveLength(1);
+});
+
 describe("textos do card", () => {
   const get = (t: ActionType) =>
     describeAction(

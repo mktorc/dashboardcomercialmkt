@@ -123,6 +123,23 @@ export function planejarAlocacao(input: {
 
 export const AUTOMATICO = "automático";
 
+/** Registro do HQ com sucesso. As listas vêm do mais novo para o mais antigo. */
+export type RegistroCarro = {
+  reservation_id: string;
+  vehicle_id: number;
+  user_email: string | null;
+};
+
+/** Diz se o carro que está na reserva foi a rotina que colocou (último registro com sucesso). */
+export function carroDaRotina(log: RegistroCarro[]) {
+  const ultimo = new Map<string, RegistroCarro>();
+  for (const l of log) if (!ultimo.has(l.reservation_id)) ultimo.set(l.reservation_id, l);
+  return (reservationId: string, vehicleId: number | null): boolean => {
+    const l = ultimo.get(reservationId);
+    return l?.user_email === AUTOMATICO && l.vehicle_id === vehicleId;
+  };
+}
+
 /**
  * Reservas que a rotina pode mudar de carro: o carro atual foi ela que colocou (último registro com
  * sucesso), a retirada é daqui a mais de REMANEJAR_ATE_H e ninguém marcou a transferência como feita.
@@ -130,26 +147,22 @@ export const AUTOMATICO = "automático";
 export function remanejaveisDe(input: {
   segments: FrotaSegment[];
   /** Registros do HQ com sucesso, do mais novo para o mais antigo. */
-  log: { reservation_id: string; vehicle_id: number; user_email: string | null }[];
+  log: RegistroCarro[];
   /** Chaves de fleet_transfers_done. */
   feitos: Set<string>;
   now: Date;
 }): Set<string> {
-  const ultimo = new Map<string, (typeof input.log)[number]>();
-  for (const l of input.log) if (!ultimo.has(l.reservation_id)) ultimo.set(l.reservation_id, l);
+  const daRotina = carroDaRotina(input.log);
   const limite = input.now.getTime() + REMANEJAR_ATE_H * 3_600_000;
   return new Set(
     input.segments
-      .filter((s) => {
-        const l = ultimo.get(s.reservation_id);
-        return (
-          l?.user_email === AUTOMATICO &&
-          l.vehicle_id === s.vehicle_id &&
+      .filter(
+        (s) =>
+          daRotina(s.reservation_id, s.vehicle_id) &&
           Date.parse(s.pick_up_at) > limite &&
           !input.feitos.has(`${s.vehicle_id}|${s.reservation_id}`) &&
-          !input.feitos.has(`ajuste|${s.reservation_id}`)
-        );
-      })
+          !input.feitos.has(`ajuste|${s.reservation_id}`),
+      )
       .map((s) => s.reservation_id),
   );
 }
