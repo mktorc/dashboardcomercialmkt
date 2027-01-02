@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
   Bar,
   BarChart,
@@ -899,6 +899,43 @@ export function ComercialPage({
   );
 }
 
+/** Entrega a largura real ao gráfico, para ele se adaptar ao espaço (celular ou janela estreita). */
+function LarguraDoGrafico({ children }: { children: (largura: number) => ReactElement }) {
+  const [largura, setLargura] = useState(0);
+  return (
+    <ResponsiveContainer width="100%" height="100%" onResize={(w) => setLargura(w)}>
+      {children(largura)}
+    </ResponsiveContainer>
+  );
+}
+
+/** Mês curto ("fev"), com o ano embaixo só no primeiro mês e em janeiro. */
+function TickMesCompacto({
+  x = 0,
+  y = 0,
+  index = 0,
+  payload,
+}: {
+  x?: number;
+  y?: number;
+  index?: number;
+  payload?: { value: string };
+}) {
+  const [mes, ano] = String(payload?.value ?? "").split("/");
+  return (
+    <text x={x} y={y} textAnchor="middle" fontSize={11} fill="var(--muted-foreground)">
+      <tspan x={x} dy="0.71em">
+        {mes}
+      </tspan>
+      {ano && (index === 0 || mes === "jan") ? (
+        <tspan x={x} dy="1.3em">
+          {ano}
+        </tspan>
+      ) : null}
+    </text>
+  );
+}
+
 function MonthlyBarChart({
   title,
   data,
@@ -956,80 +993,105 @@ function MonthlyBarChart({
       expandable
       render={(expanded) => (
         <div className="mt-4 w-full" style={{ height: expanded ? "70vh" : 284, minHeight: 0 }}>
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={data}
-              maxBarSize={112}
-              margin={{ top: 22, right: 24, left: 0, bottom: 8 }}
-            >
-              <CartesianGrid stroke="var(--border)" />
-              <XAxis
-                dataKey={dataKey === "rate" ? "label" : "mes"}
-                interval={0}
-                minTickGap={8}
-                {...axis}
-              />
-              <YAxis
-                {...axis}
-                allowDecimals={!integerAxis}
-                tickFormatter={(value: number) =>
-                  currencyAxis
-                    ? usdAxis(value)
-                    : percentageAxis || dataKey === "rate" || dataKey === "conversao"
-                      ? `${Math.round(value * 100)}%`
-                      : value.toLocaleString("pt-BR")
-                }
-              />
-              <Tooltip
-                contentStyle={tooltipStyle}
-                formatter={(value: number, name: string) => [formatter(value), name]}
-              />
-              {comparisonKey ? <Legend {...legendProps} /> : null}
-              {comparisonKey ? (
-                <Bar
-                  isAnimationActive={false}
-                  dataKey={comparisonKey}
-                  name={comparisonName}
-                  fill={CHART_SECONDARY}
-                  radius={[4, 4, 0, 0]}
-                />
-              ) : null}
-              <Bar
-                isAnimationActive={false}
-                dataKey={dataKey}
-                name={valueName}
-                fill={CHART_PRIMARY}
-                radius={[4, 4, 0, 0]}
-              >
-                {comparisonKey ? (
-                  <LabelList
-                    dataKey={dataKey}
-                    content={(props) => {
-                      const row = (data as Record<string, unknown>[])[props.index ?? -1];
-                      const prev = Number(row?.[comparisonKey]);
-                      const curr = Number(row?.[dataKey]);
-                      if (!row || !Number.isFinite(prev) || !(prev > 0) || !Number.isFinite(curr))
-                        return null;
-                      const variation = chartChange(curr, prev);
-                      const good = lowerIsBetter ? variation <= 0 : variation >= 0;
-                      return (
-                        <text
-                          x={Number(props.x) + Number(props.width) / 2}
-                          y={Number(props.y) - 6}
-                          textAnchor="middle"
-                          fontSize={11}
-                          fontWeight={600}
-                          fill={good ? CHART_PRIMARY : "var(--destructive)"}
-                        >
-                          {`${variation > 0 ? "+" : ""}${variation.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${isRatio ? " p.p." : "%"}`}
-                        </text>
-                      );
-                    }}
+          <LarguraDoGrafico>
+            {(largura) => {
+              // No celular cada mês tem ~25px: rótulos lado a lado se atropelam.
+              const compacto = largura > 0 && (largura - 84) / Math.max(1, data.length) < 64;
+              return (
+                <BarChart
+                  data={data}
+                  maxBarSize={112}
+                  margin={
+                    compacto
+                      ? { top: comparisonKey ? 56 : 22, right: 4, left: 0, bottom: 8 }
+                      : { top: 22, right: 24, left: 0, bottom: 8 }
+                  }
+                >
+                  <CartesianGrid stroke="var(--border)" />
+                  <XAxis
+                    dataKey={dataKey === "rate" ? "label" : "mes"}
+                    interval={0}
+                    minTickGap={8}
+                    {...axis}
+                    {...(compacto ? { tick: <TickMesCompacto />, height: 36 } : {})}
                   />
-                ) : null}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+                  <YAxis
+                    {...axis}
+                    {...(compacto ? { width: 48 } : {})}
+                    allowDecimals={!integerAxis}
+                    tickFormatter={(value: number) =>
+                      currencyAxis
+                        ? usdAxis(value)
+                        : percentageAxis || dataKey === "rate" || dataKey === "conversao"
+                          ? `${Math.round(value * 100)}%`
+                          : value.toLocaleString("pt-BR")
+                    }
+                  />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    formatter={(value: number, name: string) => [formatter(value), name]}
+                  />
+                  {comparisonKey ? <Legend {...legendProps} /> : null}
+                  {comparisonKey ? (
+                    <Bar
+                      isAnimationActive={false}
+                      dataKey={comparisonKey}
+                      name={comparisonName}
+                      fill={CHART_SECONDARY}
+                      radius={[4, 4, 0, 0]}
+                    />
+                  ) : null}
+                  <Bar
+                    isAnimationActive={false}
+                    dataKey={dataKey}
+                    name={valueName}
+                    fill={CHART_PRIMARY}
+                    radius={[4, 4, 0, 0]}
+                  >
+                    {comparisonKey ? (
+                      <LabelList
+                        dataKey={dataKey}
+                        content={(props) => {
+                          const row = (data as Record<string, unknown>[])[props.index ?? -1];
+                          const prev = Number(row?.[comparisonKey]);
+                          const curr = Number(row?.[dataKey]);
+                          if (
+                            !row ||
+                            !Number.isFinite(prev) ||
+                            !(prev > 0) ||
+                            !Number.isFinite(curr)
+                          )
+                            return null;
+                          const variation = chartChange(curr, prev);
+                          const good = lowerIsBetter ? variation <= 0 : variation >= 0;
+                          const x = Number(props.x) + Number(props.width) / 2;
+                          const y = Number(props.y) - 6;
+                          return (
+                            <text
+                              x={x}
+                              y={y}
+                              {...(compacto
+                                ? {
+                                    textAnchor: "start",
+                                    dominantBaseline: "central",
+                                    transform: `rotate(-90 ${x} ${y})`,
+                                  }
+                                : { textAnchor: "middle" })}
+                              fontSize={11}
+                              fontWeight={600}
+                              fill={good ? CHART_PRIMARY : "var(--destructive)"}
+                            >
+                              {`${variation > 0 ? "+" : ""}${variation.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}${isRatio ? " p.p." : "%"}`}
+                            </text>
+                          );
+                        }}
+                      />
+                    ) : null}
+                  </Bar>
+                </BarChart>
+              );
+            }}
+          </LarguraDoGrafico>
         </div>
       )}
     />
